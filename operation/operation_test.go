@@ -180,3 +180,33 @@ func TestEncodeOutput_AnyOutHasNoSchema(t *testing.T) {
 		t.Errorf("EncodeOutput(nil) = %s, %v; want nil, nil", got, err)
 	}
 }
+
+type bigIDIn struct {
+	ID int64 `json:"id"`
+}
+
+type bigIDOut struct {
+	ID int64 `json:"id"`
+}
+
+func TestDecodeAndEncodeOutput_KeepLargeIntegersExact(t *testing.T) {
+	const big = int64(9007199254740993) // 2^53 + 1, not representable as float64
+	op := operation.New("echo_id", "echoes an id", operation.Read,
+		func(_ context.Context, in bigIDIn) (bigIDOut, error) {
+			return bigIDOut{ID: in.ID}, nil
+		})
+	in, err := op.Decode([]byte(`{"id":9007199254740993}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if got := in.(*bigIDIn).ID; got != big {
+		t.Fatalf("decoded ID = %d, want %d", got, big)
+	}
+	out, err := op.EncodeOutput(bigIDOut{ID: big})
+	if err != nil {
+		t.Fatalf("EncodeOutput: %v", err)
+	}
+	if string(out) != `{"id":9007199254740993}` {
+		t.Fatalf("encoded output = %s, want the ID unrounded", out)
+	}
+}

@@ -20,6 +20,10 @@
 //	                        commands or rest. Sources may use net/http and the
 //	                        MCP SDK (esi and sso speak HTTP, analytics holds
 //	                        the MCP middleware).
+//	PURE_IMPORTS_LAYER      a pure or operation package imports a source, domain
+//	                        or contract package of the module beyond the
+//	                        documented edges (industry may import nav and
+//	                        market).
 //	CLI_IMPORTS_DOMAIN      cli imports a module package other than operation.
 //
 // The matching rule for mcp (it may import domain packages) is deliberately not
@@ -91,9 +95,16 @@ var (
 	}
 )
 
+// pureMayImport lists the module packages a pure or contract package may
+// import, keyed by the importer's top-level directory. industry builds on nav
+// (security bands) and market (order books); everything else imports none.
+var pureMayImport = map[string]map[string]bool{
+	"industry": {"nav": true, "market": true},
+}
+
 // Finding is one audit line.
 type Finding struct {
-	Kind   string // DOMAIN_IMPORTS_ADAPTER or CLI_IMPORTS_DOMAIN
+	Kind   string // DOMAIN_IMPORTS_ADAPTER, PURE_IMPORTS_LAYER or CLI_IMPORTS_DOMAIN
 	File   string // slash-separated, relative to the audit root
 	Import string // the import path
 }
@@ -187,7 +198,7 @@ func Audit(root string) ([]Finding, error) {
 		}
 		for _, im := range f.Imports {
 			imp := strings.Trim(im.Path.Value, `"`)
-			if kind := classify(r, imp, mod); kind != "" {
+			if kind := classify(r, top, imp, mod); kind != "" {
 				out = append(out, Finding{Kind: kind, File: rel, Import: imp})
 			}
 		}
@@ -207,12 +218,17 @@ func Audit(root string) ([]Finding, error) {
 
 // classify returns the finding kind for one import in a package of role r, or
 // "" when the import is allowed.
-func classify(r role, imp, mod string) string {
+func classify(r role, top, imp, mod string) string {
 	pkg, internal := modulePackage(imp, mod)
 	switch r {
 	case roleDomain, rolePure, roleContract:
 		if internal && inList(adaptersAndRoots, pkg) {
 			return "DOMAIN_IMPORTS_ADAPTER"
+		}
+		if internal && (r == rolePure || r == roleContract) && !pureMayImport[top][pkg] {
+			// Pure and contract packages take plain data: they import no
+			// other module package beyond the documented edges.
+			return "PURE_IMPORTS_LAYER"
 		}
 		for _, b := range bannedExternal {
 			if hasPathPrefix(imp, b) {

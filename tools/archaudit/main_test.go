@@ -131,3 +131,16 @@ func TestRepoRespectsBoundaries(t *testing.T) {
 		t.Errorf("%s (domain, pure and operation packages must not import adapters, the MCP SDK, urfave/cli or net/http; cli may import only operation)", f)
 	}
 }
+
+func TestAuditFlagsPureAndContractImportingLayers(t *testing.T) {
+	got := audit(t, "pure_layers")
+	want := []string{
+		"PURE_IMPORTS_LAYER cargo/c.go example.com/fx/nav",
+		"PURE_IMPORTS_LAYER industry/i.go example.com/fx/config",
+		"PURE_IMPORTS_LAYER nav/n.go example.com/fx/sde",
+		"PURE_IMPORTS_LAYER operation/o.go example.com/fx/character",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got %q, want %q (industry may import nav and market)", got, want)
+	}
+}
