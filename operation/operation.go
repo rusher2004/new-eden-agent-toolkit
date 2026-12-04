@@ -152,21 +152,33 @@ func (o Operation) Decode(raw []byte) (any, error) {
 	if o.decodeInto == nil {
 		return nil, fmt.Errorf("%w: operation %q was not built with operation.New", ErrInvalidInput, o.Name)
 	}
+	// v feeds the validator, which reads JSON numbers as float64. exact holds
+	// the same arguments with numbers kept as json.Number, so an integer above
+	// 2^53 reaches In unrounded; validation never sees it.
 	var v any = map[string]any{}
+	var exact any = map[string]any{}
 	if len(raw) > 0 {
 		m := map[string]any{}
 		if err := json.Unmarshal(raw, &m); err != nil {
 			return nil, fmt.Errorf("%w: %s: unmarshaling arguments: %w", ErrInvalidInput, o.Name, err)
 		}
 		v = m
+		em, err := unmarshalExact(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s: unmarshaling arguments: %w", ErrInvalidInput, o.Name, err)
+		}
+		exact = em
 	}
 	if err := o.inputResolved.ApplyDefaults(&v); err != nil {
+		return nil, fmt.Errorf("%w: %s: applying schema defaults: %w", ErrInvalidInput, o.Name, err)
+	}
+	if err := o.inputResolved.ApplyDefaults(&exact); err != nil {
 		return nil, fmt.Errorf("%w: %s: applying schema defaults: %w", ErrInvalidInput, o.Name, err)
 	}
 	if err := o.inputResolved.Validate(&v); err != nil {
 		return nil, fmt.Errorf("%w: %s: validating arguments: %w", ErrInvalidInput, o.Name, err)
 	}
-	withDefaults, err := json.Marshal(v)
+	withDefaults, err := json.Marshal(exact)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: marshaling arguments with defaults: %w", ErrInvalidInput, o.Name, err)
 	}
@@ -204,8 +216,15 @@ func (o Operation) EncodeOutput(out any) (json.RawMessage, error) {
 	if o.outputResolved == nil {
 		return data, nil
 	}
+	// v feeds the validator (float64 numbers); exact is the same value with
+	// numbers kept as json.Number, so IDs above 2^53 are not rounded on the
+	// way out.
 	var v any
 	if err := json.Unmarshal(data, &v); err != nil {
+		return nil, fmt.Errorf("%s: unmarshaling output: %w", o.Name, err)
+	}
+	exact, err := unmarshalExact(data)
+	if err != nil {
 		return nil, fmt.Errorf("%s: unmarshaling output: %w", o.Name, err)
 	}
 	applied := false
@@ -213,10 +232,17 @@ func (o Operation) EncodeOutput(out any) (json.RawMessage, error) {
 		if err := o.outputResolved.ApplyDefaults(&v); err != nil {
 			return nil, fmt.Errorf("%s: applying output schema defaults: %w", o.Name, err)
 		}
+		if err := o.outputResolved.ApplyDefaults(&exact); err != nil {
+			return nil, fmt.Errorf("%s: applying output schema defaults: %w", o.Name, err)
+		}
 		applied = true
 	} else if v == nil && o.outputResolved.Schema().Type == "object" {
 		v = map[string]any{}
+		exact = map[string]any{}
 		if err := o.outputResolved.ApplyDefaults(&v); err != nil {
+			return nil, fmt.Errorf("%s: applying output schema defaults: %w", o.Name, err)
+		}
+		if err := o.outputResolved.ApplyDefaults(&exact); err != nil {
 			return nil, fmt.Errorf("%s: applying output schema defaults: %w", o.Name, err)
 		}
 		applied = true
@@ -227,11 +253,23 @@ func (o Operation) EncodeOutput(out any) (json.RawMessage, error) {
 	if !applied {
 		return data, nil
 	}
-	data, err = json.Marshal(v)
+	data, err = json.Marshal(exact)
 	if err != nil {
 		return nil, fmt.Errorf("%s: marshaling output with defaults: %w", o.Name, err)
 	}
 	return data, nil
+}
+
+// unmarshalExact decodes JSON into an untyped value keeping numbers as
+// json.Number, so integers above 2^53 survive a decode and re-encode.
+func unmarshalExact(raw []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	return v, nil
 }
 
 // InputSchema is the JSON schema of the operation's input. Callers must not
