@@ -132,3 +132,81 @@ func TestProgress_ReachesSink(t *testing.T) {
 	// Without a sink, Progress is a no-op and must not panic.
 	operation.Progress(context.Background(), "ignored")
 }
+
+func TestEncodeOutput_MarshalsOutput(t *testing.T) {
+	op := newDoubleOp()
+	got, err := op.EncodeOutput(doubleOut{B: 3})
+	if err != nil {
+		t.Fatalf("EncodeOutput: %v", err)
+	}
+	if string(got) != `{"b":3}` {
+		t.Errorf("EncodeOutput = %s, want {\"b\":3}", got)
+	}
+}
+
+func TestEncodeOutput_RejectsOutputNotMatchingSchema(t *testing.T) {
+	op := newDoubleOp()
+	// A value of the wrong type marshals to JSON the schema rejects (b missing).
+	if _, err := op.EncodeOutput(struct {
+		C int `json:"c"`
+	}{C: 1}); err == nil {
+		t.Fatal("EncodeOutput of a value lacking required b returned no error")
+	}
+}
+
+func TestEncodeOutput_TypedNilPointerIsElementZero(t *testing.T) {
+	op := operation.New("ptr", "", operation.Read,
+		func(context.Context, doubleIn) (*doubleOut, error) { return nil, nil })
+	got, err := op.EncodeOutput((*doubleOut)(nil))
+	if err != nil {
+		t.Fatalf("EncodeOutput: %v", err)
+	}
+	if string(got) != `{"b":0}` {
+		t.Errorf("EncodeOutput(nil *doubleOut) = %s, want {\"b\":0}", got)
+	}
+}
+
+func TestEncodeOutput_AnyOutHasNoSchema(t *testing.T) {
+	op := operation.New("anyout", "", operation.Read,
+		func(context.Context, doubleIn) (any, error) { return nil, nil })
+	got, err := op.EncodeOutput([]int{1, 2})
+	if err != nil {
+		t.Fatalf("EncodeOutput: %v", err)
+	}
+	if string(got) != `[1,2]` {
+		t.Errorf("EncodeOutput = %s, want [1,2]", got)
+	}
+	if got, err := op.EncodeOutput(nil); err != nil || got != nil {
+		t.Errorf("EncodeOutput(nil) = %s, %v; want nil, nil", got, err)
+	}
+}
+
+type bigIDIn struct {
+	ID int64 `json:"id"`
+}
+
+type bigIDOut struct {
+	ID int64 `json:"id"`
+}
+
+func TestDecodeAndEncodeOutput_KeepLargeIntegersExact(t *testing.T) {
+	const big = int64(9007199254740993) // 2^53 + 1, not representable as float64
+	op := operation.New("echo_id", "echoes an id", operation.Read,
+		func(_ context.Context, in bigIDIn) (bigIDOut, error) {
+			return bigIDOut{ID: in.ID}, nil
+		})
+	in, err := op.Decode([]byte(`{"id":9007199254740993}`))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if got := in.(*bigIDIn).ID; got != big {
+		t.Fatalf("decoded ID = %d, want %d", got, big)
+	}
+	out, err := op.EncodeOutput(bigIDOut{ID: big})
+	if err != nil {
+		t.Fatalf("EncodeOutput: %v", err)
+	}
+	if string(out) != `{"id":9007199254740993}` {
+		t.Fatalf("encoded output = %s, want the ID unrounded", out)
+	}
+}
