@@ -21,14 +21,15 @@ import (
 )
 
 func TestCLIPathsCoverOperations(t *testing.T) {
+	table := cli.DefaultTable()
 	seen := map[string]string{}
 	for _, op := range commands.Catalog() {
 		if strings.TrimSpace(op.Description) == "" {
 			t.Errorf("%s has no description", op.Name)
 		}
-		path, ok := cli.Paths[op.Name]
+		path, ok := table.Paths[op.Name]
 		if !ok {
-			t.Errorf("%s has no entry in cli.Paths", op.Name)
+			t.Errorf("%s has no entry in the cli table", op.Name)
 			continue
 		}
 		if len(path) < 2 {
@@ -42,8 +43,8 @@ func TestCLIPathsCoverOperations(t *testing.T) {
 		seen[key] = op.Name
 		for i := 1; i < len(path); i++ {
 			group := strings.Join(path[:i], " ")
-			if strings.TrimSpace(cli.Groups[group]) == "" {
-				t.Errorf("%s: group %q has no help in cli.Groups", op.Name, group)
+			if strings.TrimSpace(table.Groups[group]) == "" {
+				t.Errorf("%s: group %q has no help in the cli table", op.Name, group)
 			}
 		}
 	}
@@ -74,16 +75,14 @@ func parityOp() operation.Operation {
 }
 
 func TestCLIAndMCPReturnTheSameJSON(t *testing.T) {
-	cli.Paths["parity_demo"] = []string{"parity", "demo"}
-	cli.Groups["parity"] = "parity demo"
-	t.Cleanup(func() {
-		delete(cli.Paths, "parity_demo")
-		delete(cli.Groups, "parity")
-	})
+	table := cli.Table{
+		Paths:  map[string][]string{"parity_demo": {"parity", "demo"}},
+		Groups: map[string]string{"parity": "parity demo"},
+	}
 	ops := []operation.Operation{parityOp()}
 
 	// Through the CLI.
-	cmds, err := cli.Build(ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
+	cmds, err := cli.Build(table, ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
 		return ops, func() error { return nil }, nil
 	})
 	if err != nil {
@@ -266,7 +265,7 @@ func TestCLI_UnknownCommandIsExit2WithJSONError(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 
-	for _, args := range [][]string{{"bogus"}, {"loyalty", "bogus"}} {
+	for _, args := range [][]string{{"bogus"}, {"loyalty", "bogus"}, {"--bogus"}, {"loyalty", "--bogus"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			stdout, stderr, code := runNeat(t, args...)
 			if code != 2 {

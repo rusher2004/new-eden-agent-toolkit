@@ -18,7 +18,7 @@ import (
 // operations are built by cliSources only when a leaf command runs, so
 // neat --help and a group's --help open no file, keychain or network.
 func cliCommands(version, clientID string) ([]*cli.Command, error) {
-	cmds, err := neatcli.Build(Catalog(), func(ctx context.Context, warn func(string)) ([]operation.Operation, func() error, error) {
+	cmds, err := neatcli.Build(neatcli.DefaultTable(), Catalog(), func(ctx context.Context, warn func(string)) ([]operation.Operation, func() error, error) {
 		return cliSources(ctx, version, clientID, warn)
 	})
 	if err != nil {

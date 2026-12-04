@@ -1,6 +1,6 @@
 // Package cli is the command line adapter: it builds neat's urfave/cli
 // command tree from operation.Operation values. Each operation is a leaf
-// command at its Paths entry; its flags come from its input struct, it writes
+// command at its table.Paths entry; its flags come from its input struct, it writes
 // its result as JSON on stdout, and it reports a failure as {"error": "..."}
 // on stderr with exit code 1, or 2 for a usage error. Stdout holds nothing
 // but the result; stderr holds progress lines, warnings as
@@ -42,16 +42,16 @@ const (
 // {"warning": "..."}.
 type Source = func(ctx context.Context, warn func(msg string)) (ops []operation.Operation, closeFn func() error, err error)
 
-// Build returns the top-level group commands for describe, the operations
+// Build returns the top-level group commands for describe, named by table, the operations
 // whose names, descriptions and input types give the commands, help and
 // flags. source is called only when a leaf runs; the leaf runs the operation
 // of the same name from what it returns.
 //
-// It fails when a described operation has no Paths entry or no description,
+// It fails when a described operation has no table.Paths entry or no description,
 // when two operations share a path, when a path is both a leaf and a group,
-// when a group has no Groups entry, or when two input fields of one
+// when a group has no table.Groups entry, or when two input fields of one
 // operation would take the same flag.
-func Build(describe []operation.Operation, source Source) ([]*urfave.Command, error) {
+func Build(table Table, describe []operation.Operation, source Source) ([]*urfave.Command, error) {
 	var (
 		errs   []error
 		top    []*urfave.Command
@@ -59,9 +59,9 @@ func Build(describe []operation.Operation, source Source) ([]*urfave.Command, er
 		leaves = map[string]string{} // joined path -> operation name
 	)
 	for _, op := range describe {
-		path, ok := Paths[op.Name]
+		path, ok := table.Paths[op.Name]
 		if !ok {
-			errs = append(errs, fmt.Errorf("operation %q has no command path in cli.Paths", op.Name))
+			errs = append(errs, fmt.Errorf("operation %q has no command path in the cli table", op.Name))
 			continue
 		}
 		if len(path) < 2 {
@@ -83,7 +83,7 @@ func Build(describe []operation.Operation, source Source) ([]*urfave.Command, er
 			errs = append(errs, err)
 			continue
 		}
-		parent, err := group(path[:len(path)-1], groups, &top)
+		parent, err := group(table, path[:len(path)-1], groups, &top)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -103,17 +103,17 @@ func Build(describe []operation.Operation, source Source) ([]*urfave.Command, er
 }
 
 // group returns the group command at path, creating it and its ancestors.
-func group(path []string, groups map[string]*urfave.Command, top *[]*urfave.Command) (*urfave.Command, error) {
+func group(table Table, path []string, groups map[string]*urfave.Command, top *[]*urfave.Command) (*urfave.Command, error) {
 	var parent *urfave.Command
 	for i := range path {
 		key := strings.Join(path[:i+1], " ")
 		g, ok := groups[key]
 		if !ok {
-			usage, ok := Groups[key]
+			usage, ok := table.Groups[key]
 			if !ok {
-				return nil, fmt.Errorf("command group %q has no help in cli.Groups", key)
+				return nil, fmt.Errorf("command group %q has no help in the cli table", key)
 			}
-			g = &urfave.Command{Name: path[i], Usage: usage, Action: HelpOrUnknown}
+			g = &urfave.Command{Name: path[i], Usage: usage, Action: HelpOrUnknown, OnUsageError: UsageError}
 			groups[key] = g
 			if parent == nil {
 				*top = append(*top, g)
@@ -143,6 +143,13 @@ func HelpOrUnknown(_ context.Context, cmd *urfave.Command) error {
 		return nil
 	}
 	return fail(cmd, fmt.Errorf("unknown command %q for %q; run %q for the list", cmd.Args().First(), cmd.FullName(), cmd.FullName()+" --help"), exitUsage)
+}
+
+// UsageError is the OnUsageError of a command that only groups others (and of
+// the root): a bad flag is a usage error, {"error": "..."} on stderr and exit
+// 2, as it is for a leaf.
+func UsageError(_ context.Context, cmd *urfave.Command, err error, _ bool) error {
+	return fail(cmd, err, exitUsage)
 }
 
 func sortCommands(cmds []*urfave.Command) {

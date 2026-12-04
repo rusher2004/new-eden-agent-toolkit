@@ -21,7 +21,7 @@ import (
 // JSON error and returns an exit error with an empty message.
 //
 // Root panics if the operation commands can't be built (an operation with no
-// cli.Paths entry, two sharing a path): that is a programming error in fixed
+// cli table entry, two sharing a path): that is a programming error in fixed
 // tables, caught by TestCLIPathsCoverOperations, like operation.New's panic
 // on an underivable schema.
 func Root(version, clientID, aptabaseAppKey string, analyticsDebug bool) *cli.Command {
@@ -41,6 +41,8 @@ func Root(version, clientID, aptabaseAppKey string, analyticsDebug bool) *cli.Co
 		// neat alone shows help; neat <unknown> is a usage error, exit 2 with
 		// {"error": ...} on stderr, like an unknown command under a group.
 		Action: neatcli.HelpOrUnknown,
+		// A bad flag at the root is a usage error too: JSON on stderr, exit 2.
+		OnUsageError: neatcli.UsageError,
 		// The caller maps exit codes; urfave's default would call os.Exit.
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},
 	}

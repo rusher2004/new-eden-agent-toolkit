@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -59,24 +58,12 @@ func demoOp() operation.Operation {
 		})
 }
 
-// withPaths adds entries to cli.Paths and cli.Groups for the test's length.
-func withPaths(t *testing.T, paths map[string][]string, groups map[string]string) {
-	t.Helper()
-	maps.Copy(cli.Paths, paths)
-	maps.Copy(cli.Groups, groups)
-	t.Cleanup(func() {
-		for name := range paths {
-			delete(cli.Paths, name)
-		}
-		for name := range groups {
-			delete(cli.Groups, name)
-		}
-	})
-}
-
-func withDemoPath(t *testing.T) {
-	t.Helper()
-	withPaths(t, map[string][]string{demoName: {"demo", "lookup"}}, map[string]string{"demo": "demo commands"})
+// demoTable maps the demo operation to "demo lookup".
+func demoTable() cli.Table {
+	return cli.Table{
+		Paths:  map[string][]string{demoName: {"demo", "lookup"}},
+		Groups: map[string]string{"demo": "demo commands"},
+	}
 }
 
 // staticSource returns ops as the run-time operations, counting calls.
@@ -123,7 +110,7 @@ func run(t *testing.T, cmds []*urfave.Command, stdin string, args ...string) res
 func build(t *testing.T, ops ...operation.Operation) []*urfave.Command {
 	t.Helper()
 	var calls int
-	cmds, err := cli.Build(ops, staticSource(&calls, ops...))
+	cmds, err := cli.Build(demoTable(), ops, staticSource(&calls, ops...))
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -148,7 +135,6 @@ func errorLine(t *testing.T, stderr string) string {
 }
 
 func TestBuild_RunsOperationWithFlags(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--character", "7", "--corporation", "1000167")
 	if res.code != 0 {
 		t.Fatalf("exit %d, stderr %q", res.code, res.stderr)
@@ -160,7 +146,6 @@ func TestBuild_RunsOperationWithFlags(t *testing.T) {
 }
 
 func TestBuild_FlagNames(t *testing.T) {
-	withDemoPath(t)
 	cmds := build(t, demoOp())
 	leaf := cmds[0].Command("lookup")
 	if leaf == nil {
@@ -195,7 +180,6 @@ func TestBuild_FlagNamingRule(t *testing.T) {
 	}
 	op := operation.New(demoName, demoDescription, operation.Read,
 		func(context.Context, namingIn) (demoOut, error) { return demoOut{}, nil })
-	withDemoPath(t)
 	leaf := build(t, op)[0].Command("lookup")
 	var got []string
 	for _, f := range leaf.Flags {
@@ -208,7 +192,6 @@ func TestBuild_FlagNamingRule(t *testing.T) {
 }
 
 func TestBuild_RepeatableSliceFlag(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--character", "7", "--types", "34", "--types", "35")
 	if res.code != 0 {
 		t.Fatalf("exit %d, stderr %q", res.code, res.stderr)
@@ -220,7 +203,6 @@ func TestBuild_RepeatableSliceFlag(t *testing.T) {
 }
 
 func TestBuild_JSONFromStdin(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), `{"characterId":7,"nested":{"note":"hi"}}`, "demo", "lookup", "--json", "-")
 	if res.code != 0 {
 		t.Fatalf("exit %d, stderr %q", res.code, res.stderr)
@@ -234,7 +216,6 @@ func TestBuild_JSONFromStdin(t *testing.T) {
 }
 
 func TestBuild_JSONInline(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--json", `{"characterId":8}`)
 	if res.code != 0 {
 		t.Fatalf("exit %d, stderr %q", res.code, res.stderr)
@@ -245,12 +226,11 @@ func TestBuild_JSONInline(t *testing.T) {
 }
 
 func TestBuild_EmptyOrMalformedStdinIsUsageError(t *testing.T) {
-	withDemoPath(t)
 	for name, stdin := range map[string]string{"empty": "", "blank": " \n", "malformed": `{"characterId":`, "not an object": `[7]`} {
 		t.Run(name, func(t *testing.T) {
 			var calls int
 			ops := []operation.Operation{demoOp()}
-			cmds, err := cli.Build(ops, staticSource(&calls, ops...))
+			cmds, err := cli.Build(demoTable(), ops, staticSource(&calls, ops...))
 			if err != nil {
 				t.Fatalf("Build: %v", err)
 			}
@@ -270,7 +250,6 @@ func TestBuild_EmptyOrMalformedStdinIsUsageError(t *testing.T) {
 }
 
 func TestBuild_NonNumericAndOutOfRangeIDIsUsageError(t *testing.T) {
-	withDemoPath(t)
 	for _, v := range []string{"abc", "99999999999"} {
 		t.Run(v, func(t *testing.T) {
 			res := run(t, build(t, demoOp()), "", "demo", "lookup", "--character", v)
@@ -288,7 +267,6 @@ func TestBuild_NonNumericAndOutOfRangeIDIsUsageError(t *testing.T) {
 }
 
 func TestBuild_UnknownFlagIsUsageError(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--character", "7", "--bogus", "1")
 	if res.code != 2 {
 		t.Errorf("exit %d, want 2 (stderr %q)", res.code, res.stderr)
@@ -297,7 +275,6 @@ func TestBuild_UnknownFlagIsUsageError(t *testing.T) {
 }
 
 func TestBuild_PositionalArgumentIsUsageError(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--character", "7", "extra")
 	if res.code != 2 {
 		t.Errorf("exit %d, want 2 (stderr %q)", res.code, res.stderr)
@@ -308,7 +285,6 @@ func TestBuild_PositionalArgumentIsUsageError(t *testing.T) {
 }
 
 func TestBuild_JSONWithFlagsIsUsageError(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--json", `{"characterId":7}`, "--corporation", "1")
 	if res.code != 2 {
 		t.Errorf("exit %d, want 2 (stderr %q)", res.code, res.stderr)
@@ -319,7 +295,6 @@ func TestBuild_JSONWithFlagsIsUsageError(t *testing.T) {
 }
 
 func TestBuild_MissingRequiredIsUsageError(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--corporation", "1")
 	if res.code != 2 {
 		t.Errorf("exit %d, want 2 (stderr %q)", res.code, res.stderr)
@@ -332,7 +307,6 @@ func TestBuild_MissingRequiredIsUsageError(t *testing.T) {
 }
 
 func TestBuild_MissingRequiredWithJSONNamesTheField(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--json", `{"corporationId":1}`)
 	if res.code != 2 {
 		t.Errorf("exit %d, want 2 (stderr %q)", res.code, res.stderr)
@@ -343,7 +317,6 @@ func TestBuild_MissingRequiredWithJSONNamesTheField(t *testing.T) {
 }
 
 func TestBuild_OperationErrorIsExit1(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--character", "13")
 	if res.code != 1 {
 		t.Errorf("exit %d, want 1 (stderr %q)", res.code, res.stderr)
@@ -357,7 +330,6 @@ func TestBuild_OperationErrorIsExit1(t *testing.T) {
 }
 
 func TestBuild_InvalidInputFromRunIsExit2(t *testing.T) {
-	withDemoPath(t)
 	op := operation.New(demoName, demoDescription, operation.Read,
 		func(context.Context, demoIn) (demoOut, error) {
 			return demoOut{}, errors.Join(operation.ErrInvalidInput, errors.New("no such corporation"))
@@ -369,9 +341,8 @@ func TestBuild_InvalidInputFromRunIsExit2(t *testing.T) {
 }
 
 func TestBuild_SourceErrorIsExit1(t *testing.T) {
-	withDemoPath(t)
 	ops := []operation.Operation{demoOp()}
-	cmds, err := cli.Build(ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
+	cmds, err := cli.Build(demoTable(), ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
 		return nil, nil, errors.New("config unreadable")
 	})
 	if err != nil {
@@ -403,9 +374,8 @@ func warningLine(t *testing.T, line string) string {
 }
 
 func TestBuild_CloseErrorAfterSuccessIsWarning(t *testing.T) {
-	withDemoPath(t)
 	closed := 0
-	cmds, err := cli.Build([]operation.Operation{demoOp()}, failingClose(&closed, demoOp()))
+	cmds, err := cli.Build(demoTable(), []operation.Operation{demoOp()}, failingClose(&closed, demoOp()))
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -429,7 +399,6 @@ func TestBuild_CloseErrorAfterSuccessIsWarning(t *testing.T) {
 }
 
 func TestBuild_CloseErrorAfterFailureJoinsAndKeepsExitCode(t *testing.T) {
-	withDemoPath(t)
 	for name, tc := range map[string]struct {
 		op   operation.Operation
 		code int
@@ -443,7 +412,7 @@ func TestBuild_CloseErrorAfterFailureJoinsAndKeepsExitCode(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			closed := 0
-			cmds, err := cli.Build([]operation.Operation{tc.op}, failingClose(&closed, tc.op))
+			cmds, err := cli.Build(demoTable(), []operation.Operation{tc.op}, failingClose(&closed, tc.op))
 			if err != nil {
 				t.Fatalf("Build: %v", err)
 			}
@@ -468,9 +437,8 @@ func TestBuild_CloseErrorAfterFailureJoinsAndKeepsExitCode(t *testing.T) {
 }
 
 func TestBuild_SourceWarningIsJSONLine(t *testing.T) {
-	withDemoPath(t)
 	ops := []operation.Operation{demoOp()}
-	cmds, err := cli.Build(ops, func(_ context.Context, warn func(string)) ([]operation.Operation, func() error, error) {
+	cmds, err := cli.Build(demoTable(), ops, func(_ context.Context, warn func(string)) ([]operation.Operation, func() error, error) {
 		warn(`cache "x" unavailable`)
 		return ops, nil, nil
 	})
@@ -502,7 +470,6 @@ func TestBuild_ProgressFromManyGoroutines(t *testing.T) {
 			wg.Wait()
 			return demoOut{CharacterID: in.CharacterID, Types: []int64{}}, nil
 		})
-	withDemoPath(t)
 	res := run(t, build(t, op), "", "demo", "lookup", "--character", "7")
 	if res.code != 0 {
 		t.Fatalf("exit %d, stderr %q", res.code, res.stderr)
@@ -516,7 +483,6 @@ func TestBuild_ZeroFieldInput(t *testing.T) {
 	type emptyIn struct{}
 	op := operation.New(demoName, demoDescription, operation.Read,
 		func(context.Context, emptyIn) (demoOut, error) { return demoOut{CharacterID: 1, Types: []int64{}}, nil })
-	withDemoPath(t)
 	cmds := build(t, op)
 	leaf := cmds[0].Command("lookup")
 	var names []string
@@ -541,7 +507,6 @@ func TestBuild_ZeroFieldInput(t *testing.T) {
 }
 
 func TestBuild_UnknownCommandUnderGroupIsUsageError(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "bogus")
 	if res.code != 2 {
 		t.Errorf("exit %d, want 2 (stderr %q)", res.code, res.stderr)
@@ -558,7 +523,6 @@ func TestBuild_UnknownCommandUnderGroupIsUsageError(t *testing.T) {
 }
 
 func TestBuild_PrettyFlag(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--character", "7", "--pretty")
 	if res.code != 0 {
 		t.Fatalf("exit %d, stderr %q", res.code, res.stderr)
@@ -570,7 +534,6 @@ func TestBuild_PrettyFlag(t *testing.T) {
 }
 
 func TestBuild_StdoutHoldsOnlyResult(t *testing.T) {
-	withDemoPath(t)
 	res := run(t, build(t, demoOp()), "", "demo", "lookup", "--character", "7")
 	if res.code != 0 {
 		t.Fatalf("exit %d, stderr %q", res.code, res.stderr)
@@ -585,14 +548,13 @@ func TestBuild_StdoutHoldsOnlyResult(t *testing.T) {
 }
 
 func TestBuild_HelpDoesNotCallSource(t *testing.T) {
-	withDemoPath(t)
 	ops := []operation.Operation{demoOp()}
 	panicking := func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
 		panic("source called for help")
 	}
 	for _, args := range [][]string{{"--help"}, {"demo", "--help"}, {"demo", "lookup", "--help"}, {"demo"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
-			cmds, err := cli.Build(ops, panicking)
+			cmds, err := cli.Build(demoTable(), ops, panicking)
 			if err != nil {
 				t.Fatalf("Build: %v", err)
 			}
@@ -605,7 +567,7 @@ func TestBuild_HelpDoesNotCallSource(t *testing.T) {
 			}
 		})
 	}
-	cmds, err := cli.Build(ops, panicking)
+	cmds, err := cli.Build(demoTable(), ops, panicking)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -621,7 +583,6 @@ func TestBuild_HelpDoesNotCallSource(t *testing.T) {
 }
 
 func TestBuild_WriteOperationHelpSaysChangesState(t *testing.T) {
-	withDemoPath(t)
 	op := operation.New(demoName, demoDescription, operation.Write,
 		func(context.Context, demoIn) (demoOut, error) { return demoOut{}, nil })
 	cmds := build(t, op)
@@ -635,7 +596,7 @@ func TestBuild_OperationWithoutPathIsError(t *testing.T) {
 	op := operation.New("unmapped_demo", "Not in the table.", operation.Read,
 		func(context.Context, demoIn) (demoOut, error) { return demoOut{}, nil })
 	var calls int
-	_, err := cli.Build([]operation.Operation{op}, staticSource(&calls, op))
+	_, err := cli.Build(demoTable(), []operation.Operation{op}, staticSource(&calls, op))
 	if err == nil || !strings.Contains(err.Error(), "unmapped_demo") {
 		t.Fatalf("Build error = %v, want one naming unmapped_demo", err)
 	}
@@ -644,10 +605,12 @@ func TestBuild_OperationWithoutPathIsError(t *testing.T) {
 func TestBuild_SharedPathIsError(t *testing.T) {
 	other := operation.New("demo_other", "Another demo.", operation.Read,
 		func(context.Context, demoIn) (demoOut, error) { return demoOut{}, nil })
-	withPaths(t, map[string][]string{demoName: {"demo", "lookup"}, "demo_other": {"demo", "lookup"}},
-		map[string]string{"demo": "demo commands"})
+	table := cli.Table{
+		Paths:  map[string][]string{demoName: {"demo", "lookup"}, "demo_other": {"demo", "lookup"}},
+		Groups: map[string]string{"demo": "demo commands"},
+	}
 	var calls int
-	_, err := cli.Build([]operation.Operation{demoOp(), other}, staticSource(&calls))
+	_, err := cli.Build(table, []operation.Operation{demoOp(), other}, staticSource(&calls))
 	if err == nil || !strings.Contains(err.Error(), "demo lookup") {
 		t.Fatalf("Build error = %v, want one naming the shared path", err)
 	}
@@ -660,18 +623,17 @@ func TestBuild_DuplicateFlagNameIsError(t *testing.T) {
 	}
 	op := operation.New(demoName, demoDescription, operation.Read,
 		func(context.Context, clashIn) (demoOut, error) { return demoOut{}, nil })
-	withDemoPath(t)
 	var calls int
-	_, err := cli.Build([]operation.Operation{op}, staticSource(&calls))
+	_, err := cli.Build(demoTable(), []operation.Operation{op}, staticSource(&calls))
 	if err == nil || !strings.Contains(err.Error(), "--character") {
 		t.Fatalf("Build error = %v, want one naming --character", err)
 	}
 }
 
 func TestBuild_GroupWithoutUsageIsError(t *testing.T) {
-	withPaths(t, map[string][]string{demoName: {"nogroup", "lookup"}}, nil)
+	table := cli.Table{Paths: map[string][]string{demoName: {"nogroup", "lookup"}}}
 	var calls int
-	_, err := cli.Build([]operation.Operation{demoOp()}, staticSource(&calls))
+	_, err := cli.Build(table, []operation.Operation{demoOp()}, staticSource(&calls))
 	if err == nil || !strings.Contains(err.Error(), "nogroup") {
 		t.Fatalf("Build error = %v, want one naming the group", err)
 	}
