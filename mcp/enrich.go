@@ -36,23 +36,12 @@ type systemNameCache interface {
 // resolveTypeNames's exact contract: dedup, drop a miss or error rather than
 // erroring, never fall back to a live ESI call.
 var resolveSystemNames = func(ctx context.Context, sdeStore systemNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		s, ok, err := sdeStore.System(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = s.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.System, bool, error) {
+		return sdeStore.System(ctx, userAgent, id)
+	}, func(v sde.System) string { return v.Name })
 }
 
 // regionNameCache is the minimal read-only view of sde.Store.Region() that
@@ -117,23 +106,12 @@ type stationNameCache interface {
 // sde.Station.Name is a plain string (station names are generated
 // server-side, never localized) -- not a map[string]string like System's.
 var resolveStationNames = func(ctx context.Context, sdeStore stationNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		s, ok, err := sdeStore.Station(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = s.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Station, bool, error) {
+		return sdeStore.Station(ctx, userAgent, id)
+	}, func(v sde.Station) string { return v.Name })
 }
 
 // planetNameCache is the minimal read-only view of sde.Store.Planet() that
@@ -173,23 +151,12 @@ type moonNameCache interface {
 // resolveMoonNames follows resolveStationNames's plain-string shape --
 // sde.Moon.Name is also a plain string, not a localized map.
 var resolveMoonNames = func(ctx context.Context, sdeStore moonNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		m, ok, err := sdeStore.Moon(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = m.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Moon, bool, error) {
+		return sdeStore.Moon(ctx, userAgent, id)
+	}, func(v sde.Moon) string { return v.Name })
 }
 
 // raceNameCache is the minimal read-only view of sde.Store.Race() that
@@ -199,23 +166,12 @@ type raceNameCache interface {
 }
 
 var resolveRaceNames = func(ctx context.Context, sdeStore raceNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		r, ok, err := sdeStore.Race(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = r.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Race, bool, error) {
+		return sdeStore.Race(ctx, userAgent, id)
+	}, func(v sde.Race) string { return v.Name })
 }
 
 // bloodlineNameCache is the minimal read-only view of sde.Store.Bloodline()
@@ -225,23 +181,12 @@ type bloodlineNameCache interface {
 }
 
 var resolveBloodlineNames = func(ctx context.Context, sdeStore bloodlineNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		b, ok, err := sdeStore.Bloodline(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = b.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Bloodline, bool, error) {
+		return sdeStore.Bloodline(ctx, userAgent, id)
+	}, func(v sde.Bloodline) string { return v.Name })
 }
 
 // factionNameCache is the minimal read-only view of sde.Store.Faction() that
@@ -251,23 +196,12 @@ type factionNameCache interface {
 }
 
 var resolveFactionNames = func(ctx context.Context, sdeStore factionNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		f, ok, err := sdeStore.Faction(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = f.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Faction, bool, error) {
+		return sdeStore.Faction(ctx, userAgent, id)
+	}, func(v sde.Faction) string { return v.Name })
 }
 
 // groupNameCache is the minimal read-only view of sde.Store.Group() that
