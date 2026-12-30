@@ -219,6 +219,7 @@ func (s *Store) openAndVerify(path string) (*sql.DB, error) {
 // renames independently over dbPath, so whichever finishes last "wins",
 // same as before, but neither corrupts the other's data en route.
 func (s *Store) downloadDump(ctx context.Context, userAgent string) (err error) {
+	slog.Default().InfoContext(ctx, "sde: downloading EVE's static data (about 180 MB); this happens on first use and when the data changes")
 	body, err := fetchBytes(ctx, s.dumpURL, userAgent)
 	if err != nil {
 		return fmt.Errorf("download dump: %w", err)
@@ -234,7 +235,7 @@ func (s *Store) downloadDump(ctx context.Context, userAgent string) (err error) 
 		return fmt.Errorf("create temp dump file: %w", err)
 	}
 	tmpPath := tmp.Name()
-	if _, err := io.Copy(tmp, gz); err != nil {
+	if _, err := io.Copy(tmp, ctxReader{ctx: ctx, r: gz}); err != nil {
 		return errors.Join(fmt.Errorf("decompress dump: %w", err), discardTemp(tmp, tmpPath))
 	}
 	if err := tmp.Sync(); err != nil {
@@ -247,6 +248,20 @@ func (s *Store) downloadDump(ctx context.Context, userAgent string) (err error) 
 		return errors.Join(fmt.Errorf("replace dump file: %w", err), removeTemp(tmpPath))
 	}
 	return nil
+}
+
+// ctxReader fails a read once ctx is done, so decompressing the dump stops
+// when neat is interrupted and the temp file is removed.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }
 
 // fetchRemoteVersion does a lightweight HEAD request to check a URL's

@@ -1,5 +1,8 @@
 # neat plugin — changelog
 
+## 0.22.0
+- A command line preview: `neat loyalty points --character <id>` and `neat loyalty store-offers --corporation <id>` print the same JSON as the `list_character_loyalty_points` and `list_loyalty_store_offers` tools. Output is compact JSON on stdout (`--pretty` to indent); errors and warnings are JSON on stderr, and bad input exits with code 2. The first command that needs EVE's static data says it is downloading it, and Ctrl-C stops it cleanly. More commands will follow; until then, keep using the MCP tools.
+
 ## 0.21.1
 - No change for players. Internal: the loyalty tools now run on a shared operation layer, and a new check keeps the packages' import boundaries from drifting, and IDs pass through the operation layer intact: large ones without rounding, and whole numbers written as `7.0` or `7e0` are still accepted.
 

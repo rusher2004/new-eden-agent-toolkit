@@ -117,6 +117,8 @@ Some tools change things in EVE: sending mail, editing contacts, fittings and fl
 
 The [tool reference](docs/reference/tools.md) lists every tool.
 
+**Command line (preview):** a few tools also run straight from the terminal, with no Claude involved: `neat loyalty points --character <id>` and `neat loyalty store-offers --corporation <id>`. Results are JSON on stdout. More will follow; run `neat --help` to see what's there.
+
 ### Industry planning
 
 For build plans, neat needs to know things ESI can't tell it: which rigs your structure has and what taxes it charges, which ship you haul with, which areas you avoid. Claude asks you for these the first time and saves them as named profiles, so you only describe each structure or freighter once. Every number in a plan comes from neat's calculations against EVE's own data, not from Claude's guesswork, and you can check a facility against a real job in game to calibrate its fees.

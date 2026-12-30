@@ -6,10 +6,13 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ulikunitz/xz"
@@ -530,5 +533,44 @@ func TestSync_EsiScrapeFetchFails_DumpStillSucceeds(t *testing.T) {
 	}
 	if store.graphicSofDNA != nil {
 		t.Errorf("graphicSofDNA = %v, want nil after a failed esi-scrape fetch", store.graphicSofDNA)
+	}
+}
+
+// cancelAfterBody cancels once the response body has been read in full, so the
+// interruption lands after the download, while the dump is decompressed.
+type cancelAfterBody struct{ cancel context.CancelFunc }
+
+func (c cancelAfterBody) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err := errors.Join(err, resp.Body.Close()); err != nil {
+		return nil, err
+	}
+	c.cancel()
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return resp, nil
+}
+
+func TestDownloadDump_CancelledWhileDecompressing_LeavesNoTempFile(t *testing.T) {
+	store, _ := testServers(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	old := httpClient
+	httpClient = &http.Client{Transport: cancelAfterBody{cancel}}
+	t.Cleanup(func() { httpClient = old })
+
+	err := store.downloadDump(ctx, testUserAgent)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "decompress dump") {
+		t.Fatalf("downloadDump = %v, want a cancellation while decompressing", err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(store.dbPath))
+	if err != nil {
+		t.Fatalf("read cache dir: %v", err)
+	}
+	for _, e := range entries {
+		t.Errorf("%s was left behind", e.Name())
 	}
 }
