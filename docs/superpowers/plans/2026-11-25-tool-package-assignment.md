@@ -62,7 +62,7 @@ Columns: **Command** is the full path. **Owner flag selects** is filled only whe
 - **`build`** (working name) for industry jobs, blueprints, mining, facility profiles and build planning: `industry/` is the pure industry package. The CLI group stays `industry`.
 - **`itemstats`** (working name) for dogma attributes, effects and mutated items: `dogma/` is the pure dogma evaluator. The spec lists `dogma` as a domain candidate but names only `market` and `industry` as collisions; this is a third. The CLI group stays `dogma`.
 
-No other proposed package collides with an existing directory. `character` and `universe` already exist as domain packages and grow; `loyalty` is already migrated.
+No other proposed package collides with an existing directory. `character` and `universe` already exist as domain packages and grow; `loyalty` and all of `character` are already migrated.
 
 ## Commands that merge several operations behind owner flags
 
@@ -121,22 +121,22 @@ The spec's rules say verbs come from a fixed set (`list`, `get`, `save`, `delete
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_characters` | `neat character list` |  |  | read | tree |  |
-| `add_character` | `neat character add` |  | --character (optional: re-authorize), --scope-groups | write | tree | Blocks on the browser; progress to stderr (operation.Progress). |
-| `remove_character` | `neat character remove` |  | --character | write | tree |  |
-| `update_character_details` | `neat character update` |  | --character-ids, --account, --notes, --rename-account | write | tree |  |
-| `list_scope_groups` | `neat character scope-groups` |  |  | read | tree | Bare noun leaf. |
-| `get_character` | `neat character get` |  | --character (any character; public) | read | tree | Public: --character names a target, not a logged-in owner. |
-| `get_character_roles` | `neat character roles` |  | --character | read | tree |  |
-| `list_character_titles` | `neat character titles` |  | --character | read | tree |  |
-| `list_character_medals` | `neat character medals` |  | --character | read | tree |  |
-| `list_character_standings` | `neat character standings` |  | --character | read | tree |  |
-| `get_character_portrait` | `neat character portrait` |  | --character (any character; public) | read | tree |  |
-| `list_character_notifications` | `neat character notifications` |  | --character | read | tree |  |
-| `list_character_notification_contacts` | `neat character contact-notifications` |  | --character | read | decided | Not in the tree; `character notifications` is a leaf so it can't also be a group. Alternative: `contact notifications` in `contact`. |
-| `get_character_affiliations` | `neat character affiliations lookup` |  | --character-ids (public) | read | tree |  |
-| `list_character_corporation_history` | `neat character corporation-history` |  | --character (any character; public) | read | tree |  |
-| `list_character_agents_research` | `neat character agents-research` |  | --character | read | tree | Package not obvious: R&D agent research feeds datacores for invention (`build`). Kept in `character` per the tree. |
+| `list_characters` | `neat character list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `add_character` | `neat character add` |  | --character (optional: re-authorize), --scope-groups | write | tree | Blocks on the browser; progress to stderr (operation.Progress). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `remove_character` | `neat character remove` |  | --character | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `update_character_details` | `neat character update` |  | --character-ids, --account, --notes; `renameAccount` (an object) only through --json | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_scope_groups` | `neat character scope-groups` |  |  | read | tree | Bare noun leaf. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character` | `neat character get` |  | --character (any character; public) | read | tree | Public: --character names a target, not a logged-in owner. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_roles` | `neat character roles` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_titles` | `neat character titles` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_medals` | `neat character medals` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_standings` | `neat character standings` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_portrait` | `neat character portrait` |  | --character (any character; public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_notifications` | `neat character notifications` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_notification_contacts` | `neat character contact-notifications` |  | --character | read | decided | Not in the tree; `character notifications` is a leaf so it can't also be a group. Alternative: `contact notifications` in `contact`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_affiliations` | `neat character affiliations lookup` |  | --character-ids (public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_corporation_history` | `neat character corporation-history` |  | --character (any character; public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_agents_research` | `neat character agents-research` |  | --character | read | tree | Package not obvious: R&D agent research feeds datacores for invention (`build`). Kept in `character` per the tree. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `skill` (3)
 
