@@ -1,5 +1,8 @@
 # neat plugin — changelog
 
+## 0.22.1
+- No change for players. Internal: text that points at another tool is now worded for whoever reads it (tool names over MCP, commands and flags in the command line preview), and the command line can rename a flag and pick between operations that share a command by the owner flag given.
+
 ## 0.22.0
 - A command line preview: `neat loyalty points --character <id>` and `neat loyalty store-offers --corporation <id>` print the same JSON as the `list_character_loyalty_points` and `list_loyalty_store_offers` tools. Output is compact JSON on stdout (`--pretty` to indent); errors and warnings are JSON on stderr, and bad input exits with code 2. The first command that needs EVE's static data says it is downloading it, and Ctrl-C stops it cleanly. More commands will follow; until then, keep using the MCP tools.
 
