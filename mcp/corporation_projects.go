@@ -12,7 +12,7 @@
 //
 // Pagination note: list_corporation_project_contributors and list_corporation_projects use ESI's
 // cursor-based pagination (after/before/limit, mutually-exclusive after/before) instead of the
-// page-number style used by every other paginated tool in this project (see mcp/contracts.go).
+// page-number style used by every other paginated tool in this project (see contract/contract.go).
 // Input fields After/Before/Limit are optional (zero value omits the query param); output fields
 // NextAfter/NextBefore surface the response Cursor's After/Before pointers so a caller can walk
 // forward or backward.

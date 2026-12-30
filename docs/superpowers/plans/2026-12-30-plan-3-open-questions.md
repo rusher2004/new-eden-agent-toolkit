@@ -117,3 +117,10 @@ These don't change a command, except where noted.
 5. The planning tools last: `route`, `haul`, `ship`, `logistics` and `build`. They share one planner in `mcp/` and their texts name each other.
 
 Plan 4 (several neat processes running safely together) has to land before the docs point agents at the CLI, whatever the order here.
+
+## Carried from the plan 2 final review
+
+- Ctrl-C on `neat character add` returns only `context canceled` (exit 1), though each login that completed is already saved. Name the saved characters in the error (`sso/oauth.go`, after `s.wait`).
+- `TestCLIHelpHasNoPlaceholdersOrToolNames` only checks names in `table.Commands`, so a mention of a not-yet-migrated tool passes. At the start of plan 3, check against the full `listTools` output.
+- Errors placed inside OUTPUT (e.g. the overview's `unread`) are not worded for the CLI, because `ErrorText` covers only returned errors. Once those planners move, such text must use `operation.ErrorText(err, operation.NamesFrom(ctx))`.
+- The `open` acting-character helper is identical in `contract` and `corporation` and similar in `character`. Hoist it into `character` as a generic function before adding more areas (keep the small names interfaces per package).

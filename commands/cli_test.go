@@ -807,3 +807,64 @@ func TestCLI_ContractHelpNamesTheListCommand(t *testing.T) {
 		})
 	}
 }
+
+// TestCLI_MissingScopeErrorFlagsParse runs `neat character add` with a stubbed
+// add_character that fails with a MissingScopeError, then feeds the
+// scope-group flag the error tells the user to pass back through the same
+// command, so the wording is checked against the real parser.
+func TestCLI_MissingScopeErrorFlagsParse(t *testing.T) {
+	var gotInput string
+	var failing bool
+	ops := commands.Catalog()
+	for i, op := range ops {
+		if op.Name != "add_character" {
+			continue
+		}
+		ops[i].Run = func(_ context.Context, in any) (any, error) {
+			if failing {
+				return nil, &esi.MissingScopeError{CharacterID: 7, Scope: "esi-wallet.read_character_wallet.v1", Group: "wallet"}
+			}
+			b, err := json.Marshal(in)
+			gotInput = string(b)
+			return nil, err
+		}
+	}
+	source := func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
+		return ops, nil, nil
+	}
+	run := func(args ...string) (string, int) {
+		cmds, err := cli.Build(cli.DefaultTable(), commands.Catalog(), source)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		var errOut bytes.Buffer
+		root := &urfave.Command{Name: "neat", Commands: cmds, Writer: &bytes.Buffer{}, ErrWriter: &errOut, ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
+		code := 0
+		if err := root.Run(context.Background(), append([]string{"neat"}, args...)); err != nil {
+			var ec urfave.ExitCoder
+			if !errors.As(err, &ec) {
+				t.Fatalf("Run(%v) = %v", args, err)
+			}
+			code = ec.ExitCode()
+		}
+		return errOut.String(), code
+	}
+
+	failing = true
+	stderr, code := run("character", "add", "--character", "7")
+	if code != 1 {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	const wantText = "call neat character add with --character 7 and --scope-groups wallet and have them"
+	if !strings.Contains(stderr, wantText) {
+		t.Fatalf("stderr %q lacks %q", stderr, wantText)
+	}
+
+	failing = false
+	if stderr, code := run("character", "add", "--character", "7", "--scope-groups", "wallet"); code != 0 {
+		t.Fatalf("the flags the error names were rejected: exit %d, stderr %q", code, stderr)
+	}
+	if !strings.Contains(gotInput, `"scopeGroups":["wallet"]`) || !strings.Contains(gotInput, `"characterId":7`) {
+		t.Errorf("input = %s, want characterId 7 and scopeGroups [wallet]", gotInput)
+	}
+}
