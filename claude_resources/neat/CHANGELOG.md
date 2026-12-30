@@ -1,5 +1,8 @@
 # neat plugin — changelog
 
+## 0.24.0
+- The command line preview gains `neat corporation`: `get`, `icons`, `alliance-history` and `npc list` work for any corporation, and `members`, `members-limit`, `member-titles`, `member-tracking`, `roles`, `roles-history`, `titles`, `standings`, `divisions`, `shareholders`, `facilities`, `medals` and `medals-issued` read your own corporation as the character you name with `--character`, who needs the matching in-game roles. They print the same JSON as the matching tools. Run `neat corporation --help` for the list.
+
 ## 0.23.0
 - The command line preview gains `neat character`: `list`, `add`, `update`, `remove` and `scope-groups` manage the characters logged in to neat, and `get`, `roles`, `titles`, `medals`, `standings`, `notifications`, `contact-notifications`, `portrait`, `corporation-history`, `agents-research` and `affiliations lookup` look things up about a character. They print the same JSON as the matching tools. Run `neat character --help` for the list.
 - Run the commands that change saved characters (`add`, `update` and `remove`) one at a time, and not while Claude or another neat is running: two copies of neat saving at once can lose one of the changes. A later version will lift this.
