@@ -11,7 +11,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
 	"reflect"
+	"strconv"
+	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 )
@@ -178,7 +182,7 @@ func (o Operation) Decode(raw []byte) (any, error) {
 	if err := o.inputResolved.Validate(&v); err != nil {
 		return nil, fmt.Errorf("%w: %s: validating arguments: %w", ErrInvalidInput, o.Name, err)
 	}
-	withDefaults, err := json.Marshal(exact)
+	withDefaults, err := json.Marshal(plainIntegers(exact))
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: marshaling arguments with defaults: %w", ErrInvalidInput, o.Name, err)
 	}
@@ -270,6 +274,51 @@ func unmarshalExact(raw []byte) (any, error) {
 		return nil, err
 	}
 	return v, nil
+}
+
+// plainIntegers rewrites, in a value unmarshalExact returned, every whole
+// number written with a fraction or an exponent (7.0, 7e0) as plain digits.
+// The schema accepts those as integers, but encoding/json refuses to decode
+// them into an integer field.
+func plainIntegers(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, e := range v {
+			v[k] = plainIntegers(e)
+		}
+	case []any:
+		for i, e := range v {
+			v[i] = plainIntegers(e)
+		}
+	case json.Number:
+		return plainInteger(v)
+	}
+	return v
+}
+
+// plainInteger returns n as plain digits when it is a whole number, and n
+// itself when it is a fraction, already plain, or too large for any integer
+// type.
+func plainInteger(n json.Number) json.Number {
+	if !strings.ContainsAny(n.String(), ".eE") {
+		return n
+	}
+	// 1e19 is above every int64; from there on only a float field can hold n.
+	// The bound also keeps the exact conversion below small.
+	f, err := n.Float64()
+	if err != nil || f != math.Trunc(f) || math.Abs(f) >= 1e19 {
+		return n
+	}
+	if f == 0 {
+		return "0"
+	}
+	// Exact, so 9007199254740993.0 is not rounded through float64.
+	if r, ok := new(big.Rat).SetString(n.String()); ok && r.IsInt() {
+		return json.Number(r.Num().String())
+	}
+	// A fraction too small for float64 to hold: validation, which reads
+	// float64, saw a whole number, so use the one it saw.
+	return json.Number(strconv.FormatFloat(f, 'f', -1, 64))
 }
 
 // InputSchema is the JSON schema of the operation's input. Callers must not

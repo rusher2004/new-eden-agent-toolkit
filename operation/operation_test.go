@@ -3,6 +3,7 @@ package operation_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -208,5 +209,52 @@ func TestDecodeAndEncodeOutput_KeepLargeIntegersExact(t *testing.T) {
 	}
 	if string(out) != `{"id":9007199254740993}` {
 		t.Fatalf("encoded output = %s, want the ID unrounded", out)
+	}
+}
+
+// JSON has one number type, so a caller may write a whole number as 7.0 or
+// 7e0. The schema accepts those as integers, and so must the decode into In.
+func TestDecode_AcceptsWholeNumbersInAnyNotation(t *testing.T) {
+	type input struct {
+		ID    int64   `json:"id"`
+		IDs   []int32 `json:"ids,omitempty"`
+		Ratio float64 `json:"ratio,omitempty"`
+	}
+	op := operation.New("demo", "Demo.", operation.Read, func(_ context.Context, in input) (input, error) { return in, nil })
+
+	tests := []struct {
+		name, raw string
+		want      input
+	}{
+		{"trailing zero", `{"id":7.0}`, input{ID: 7}},
+		{"zero exponent", `{"id":7e0}`, input{ID: 7}},
+		{"positive exponent", `{"id":1.5E3}`, input{ID: 1500}},
+		{"negative exponent", `{"id":-700e-2}`, input{ID: -7}},
+		{"zero", `{"id":0.0}`, input{ID: 0}},
+		{"underflow to zero", `{"id":1e-999999999}`, input{ID: 0}},
+		{"above 2^53 stays exact", `{"id":9007199254740993.0}`, input{ID: 9007199254740993}},
+		{"inside an array", `{"id":1,"ids":[2.0,3e1]}`, input{ID: 1, IDs: []int32{2, 30}}},
+		{"fraction in a float field", `{"id":1,"ratio":0.25}`, input{ID: 1, Ratio: 0.25}},
+		{"whole number in a float field", `{"id":1,"ratio":2.0}`, input{ID: 1, Ratio: 2}},
+		{"large float", `{"id":1,"ratio":1e300}`, input{ID: 1, Ratio: 1e300}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in, err := op.Decode([]byte(tt.raw))
+			if err != nil {
+				t.Fatalf("Decode(%s): %v", tt.raw, err)
+			}
+			out, err := op.Run(t.Context(), in)
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if !reflect.DeepEqual(out, tt.want) {
+				t.Errorf("Decode(%s) = %+v, want %+v", tt.raw, out, tt.want)
+			}
+		})
+	}
+
+	if _, err := op.Decode([]byte(`{"id":7.5}`)); !errors.Is(err, operation.ErrInvalidInput) {
+		t.Errorf("Decode of a fraction for an integer: got %v, want ErrInvalidInput", err)
 	}
 }

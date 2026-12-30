@@ -1,7 +1,7 @@
 # neat plugin — changelog
 
 ## 0.21.1
-- No change for players. Internal: the loyalty tools now run on a shared operation layer, and a new check keeps the packages' import boundaries from drifting, and large IDs pass through the operation layer without rounding.
+- No change for players. Internal: the loyalty tools now run on a shared operation layer, and a new check keeps the packages' import boundaries from drifting, and IDs pass through the operation layer intact: large ones without rounding, and whole numbers written as `7.0` or `7e0` are still accepted.
 
 ## 0.21.0
 - No change for players. Internal groundwork for a command line interface: new `operation`, `character` and `universe` packages.
