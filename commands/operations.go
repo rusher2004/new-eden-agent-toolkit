@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
+	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
 	"github.com/rusher2004/new-eden-agent-toolkit/loyalty"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/sso"
@@ -26,6 +27,7 @@ func Operations(d toolDeps) []operation.Operation {
 	return slices.Concat(
 		character.NewAccounts(login, d.store, sso.RemoveCharacter).Operations(),
 		character.NewInfo(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
+		corporation.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		loyalty.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 	)
 }
