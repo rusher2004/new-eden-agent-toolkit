@@ -1,6 +1,7 @@
-// Package character answers questions about the characters neat has logged
-// in. It imports only the standard library and config, so domain packages and
-// the MCP tools share one implementation of the logged-in check.
+// Package character answers questions about EVE characters: which ones neat has
+// logged in (Known, the one check domain packages and the MCP tools share),
+// and what ESI says about them. Info's operations are exposed by the MCP
+// server and the CLI through operation.Operation.
 package character
 
 import (

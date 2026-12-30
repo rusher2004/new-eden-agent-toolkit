@@ -159,36 +159,6 @@ var resolveMoonNames = func(ctx context.Context, sdeStore moonNameCache, userAge
 	}, func(v sde.Moon) string { return v.Name })
 }
 
-// raceNameCache is the minimal read-only view of sde.Store.Race() that
-// resolveRaceNames needs.
-type raceNameCache interface {
-	Race(ctx context.Context, userAgent string, id int64) (sde.Race, bool, error)
-}
-
-var resolveRaceNames = func(ctx context.Context, sdeStore raceNameCache, userAgent string, ids []int64) map[int64]string {
-	if sdeStore == nil {
-		return nil
-	}
-	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Race, bool, error) {
-		return sdeStore.Race(ctx, userAgent, id)
-	}, func(v sde.Race) string { return v.Name })
-}
-
-// bloodlineNameCache is the minimal read-only view of sde.Store.Bloodline()
-// that resolveBloodlineNames needs.
-type bloodlineNameCache interface {
-	Bloodline(ctx context.Context, userAgent string, id int64) (sde.Bloodline, bool, error)
-}
-
-var resolveBloodlineNames = func(ctx context.Context, sdeStore bloodlineNameCache, userAgent string, ids []int64) map[int64]string {
-	if sdeStore == nil {
-		return nil
-	}
-	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Bloodline, bool, error) {
-		return sdeStore.Bloodline(ctx, userAgent, id)
-	}, func(v sde.Bloodline) string { return v.Name })
-}
-
 // factionNameCache is the minimal read-only view of sde.Store.Faction() that
 // resolveFactionNames needs.
 type factionNameCache interface {

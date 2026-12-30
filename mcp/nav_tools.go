@@ -7,6 +7,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
+	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
@@ -152,7 +153,7 @@ func (p *planner) badStandingAlliances(ctx context.Context, pilotID int32) (map[
 		return out, fmt.Errorf("character contacts: %w", err)
 	}
 	add(mine)
-	aff, err := getCharacterAffiliations(ctx, p.openPublicESI(), []int64{int64(pilotID)})
+	aff, err := character.Affiliations(ctx, p.openPublicESI(), []int64{int64(pilotID)})
 	if err != nil || len(aff) == 0 {
 		return out, nil
 	}

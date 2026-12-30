@@ -285,3 +285,16 @@ func TestListJumpClones_UnopenableClientIsAWarning(t *testing.T) {
 		t.Errorf("out = %+v, want both characters' clones unread with the open error", out)
 	}
 }
+
+// fakeCharacterAffiliationsESI fakes the call character.Affiliations makes; a
+// nil characterAffiliations fails as an unfaked call.
+type fakeCharacterAffiliationsESI struct {
+	characterAffiliations func(ctx context.Context, characterIDs []int64) ([]esiapi.CharactersAffiliationPostInner, error)
+}
+
+func (f fakeCharacterAffiliationsESI) CharacterAffiliations(ctx context.Context, characterIDs []int64) ([]esiapi.CharactersAffiliationPostInner, error) {
+	if f.characterAffiliations == nil {
+		return nil, errNotFaked
+	}
+	return f.characterAffiliations(ctx, characterIDs)
+}
