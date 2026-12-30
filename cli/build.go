@@ -65,9 +65,13 @@ func Build(table Table, describe []operation.Operation, source Source) ([]*urfav
 		groups = map[string]*urfave.Command{}
 		leaves = map[string]string{} // joined path -> operation name
 	)
-	names := newCommandNames(table, describe)
+	names, flagErrs := newCommandNames(table, describe)
 	errs = append(errs, checkReferences(describe)...)
 	for _, op := range describe {
+		if err, bad := flagErrs[op.Name]; bad {
+			errs = append(errs, err)
+			continue
+		}
 		path, ok := table.Paths[op.Name]
 		if !ok {
 			errs = append(errs, fmt.Errorf("operation %q has no command path in the cli table", op.Name))
@@ -477,14 +481,16 @@ type commandNames struct {
 	flags map[string]map[string]string // operation -> JSON field -> flag name
 }
 
-func newCommandNames(table Table, describe []operation.Operation) commandNames {
+// newCommandNames also returns, per operation whose flags can't be derived,
+// the error that says why; Build reports it and skips that operation.
+func newCommandNames(table Table, describe []operation.Operation) (commandNames, map[string]error) {
 	n := commandNames{paths: table.Paths, flags: map[string]map[string]string{}}
+	failed := map[string]error{}
 	for _, op := range describe {
-		// Placeholder text doesn't change a flag's name. A failure to derive
-		// the flags is reported by leafCommand, which derives them again, so
-		// it isn't repeated here.
+		// Placeholder text doesn't change a flag's name.
 		flags, err := inputFlags(op, plainNames{})
 		if err != nil {
+			failed[op.Name] = fmt.Errorf("operation %q: derive flag names: %w", op.Name, err)
 			continue
 		}
 		m := make(map[string]string, len(flags))
@@ -493,7 +499,7 @@ func newCommandNames(table Table, describe []operation.Operation) commandNames {
 		}
 		n.flags[op.Name] = m
 	}
-	return n
+	return n, failed
 }
 
 func (n commandNames) Op(name string) string {
@@ -519,15 +525,23 @@ func (plainNames) Input(_, field string) string { return field }
 // isn't in the catalog, so an area can't land before the ones its text points
 // at.
 func checkReferences(describe []operation.Operation) []error {
-	known := make(map[string]bool, len(describe))
+	known := make(map[string]operation.Operation, len(describe))
 	for _, op := range describe {
-		known[op.Name] = true
+		known[op.Name] = op
 	}
 	var errs []error
 	for _, op := range describe {
 		for _, ref := range operation.References(op) {
-			if !known[ref.Op] {
+			target, ok := known[ref.Op]
+			if !ok {
 				errs = append(errs, fmt.Errorf("operation %q: its text refers to operation %q, which is not in the catalog", op.Name, ref.Op))
+				continue
+			}
+			if ref.Kind != operation.RefInput {
+				continue
+			}
+			if schema := target.InputSchema(); schema == nil || schema.Properties[ref.Field] == nil {
+				errs = append(errs, fmt.Errorf("operation %q: its text refers to input %q of operation %q, which has no such input", op.Name, ref.Field, ref.Op))
 			}
 		}
 	}

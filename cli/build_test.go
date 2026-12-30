@@ -806,3 +806,12 @@ func TestBuild_OutputIsNotRendered(t *testing.T) {
 		t.Errorf("stdout %q does not keep %q", res.stdout, literal)
 	}
 }
+
+func TestBuild_ReferenceToUnknownInputFails(t *testing.T) {
+	op := refOp("Look up a character. Pass {{in demo_lookup.characterID}}.", okRef)
+	var calls int
+	_, err := cli.Build(demoTable(), []operation.Operation{op}, staticSource(&calls, op))
+	if err == nil || !strings.Contains(err.Error(), demoName) || !strings.Contains(err.Error(), "characterID") {
+		t.Fatalf("Build error = %v, want one naming %s and characterID", err, demoName)
+	}
+}
