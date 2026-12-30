@@ -37,8 +37,21 @@ func TestRender_ReplacesPlaceholders(t *testing.T) {
 	}
 }
 
-type tagIn struct {
+type tagUnknownKindIn struct {
 	A string `json:"a" jsonschema:"{{tool x}}"`
+}
+
+type tagMissingNameIn struct {
+	A string `json:"a" jsonschema:"{{op }}"`
+}
+
+type tagInNoFieldIn struct {
+	A string `json:"a" jsonschema:"{{in add_character}}"`
+}
+
+func newWithTagIn[In any]() {
+	operation.New("bad_op", "fine", operation.Read,
+		func(_ context.Context, _ In) (okIn, error) { return okIn{}, nil })
 }
 
 type okIn struct {
@@ -48,14 +61,13 @@ type okIn struct {
 func TestNew_PanicsOnMalformedPlaceholder(t *testing.T) {
 	run := func(_ context.Context, _ okIn) (okIn, error) { return okIn{}, nil }
 	cases := map[string]func(){
-		"unknown kind in description": func() { operation.New("bad_op", "see {{tool x}}", operation.Read, run) },
-		"missing name":                func() { operation.New("bad_op", "see {{op }}", operation.Read, run) },
-		"in without field":            func() { operation.New("bad_op", "see {{in add_character}}", operation.Read, run) },
-		"unclosed":                    func() { operation.New("bad_op", "see {{op x", operation.Read, run) },
-		"struct tag": func() {
-			operation.New("bad_op", "fine", operation.Read,
-				func(_ context.Context, _ tagIn) (okIn, error) { return okIn{}, nil })
-		},
+		"unknown kind in description":    func() { operation.New("bad_op", "see {{tool x}}", operation.Read, run) },
+		"missing name":                   func() { operation.New("bad_op", "see {{op }}", operation.Read, run) },
+		"in without field":               func() { operation.New("bad_op", "see {{in add_character}}", operation.Read, run) },
+		"unclosed":                       func() { operation.New("bad_op", "see {{op x", operation.Read, run) },
+		"unknown kind in struct tag":     newWithTagIn[tagUnknownKindIn],
+		"missing name in struct tag":     newWithTagIn[tagMissingNameIn],
+		"in without field in struct tag": newWithTagIn[tagInNoFieldIn],
 	}
 	for name, f := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -64,8 +76,12 @@ func TestNew_PanicsOnMalformedPlaceholder(t *testing.T) {
 				if r == nil {
 					t.Fatal("New did not panic")
 				}
-				if !strings.Contains(fmt.Sprint(r), "bad_op") {
-					t.Errorf("panic %q does not name the operation", r)
+				msg := fmt.Sprint(r)
+				if !strings.Contains(msg, "bad_op") {
+					t.Errorf("panic %q does not name the operation", msg)
+				}
+				if !strings.Contains(msg, "placeholder") {
+					t.Errorf("panic %q is not from the placeholder check", msg)
 				}
 			}()
 			f()
@@ -151,6 +167,9 @@ func TestErrorText_RewordsWrappedError(t *testing.T) {
 	joined := errors.Join(errors.New("other"), fmt.Errorf("ctx: %w", w))
 	if got, want := operation.ErrorText(joined, n), "other\nctx: run <add_character> first"; got != want {
 		t.Errorf("joined = %q, want %q", got, want)
+	}
+	if got := operation.ErrorText(nil, n); got != "" {
+		t.Errorf("nil = %q, want empty", got)
 	}
 	plain := errors.New("boom")
 	if got := operation.ErrorText(plain, n); got != "boom" {

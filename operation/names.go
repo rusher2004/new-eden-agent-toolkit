@@ -138,8 +138,7 @@ func walkSchema(s *jsonschema.Schema, f func(*jsonschema.Schema)) {
 	}
 	f(s)
 	v := reflect.ValueOf(s).Elem()
-	for i := range v.NumField() {
-		fv := v.Field(i)
+	for _, fv := range v.Fields() {
 		if !fv.CanInterface() {
 			continue
 		}
@@ -230,10 +229,14 @@ type Worded interface {
 // Context wrapped around it ("list members: ...") is kept. An error with no
 // Worded in it gives err.Error().
 func ErrorText(err error, n Names) string {
+	if err == nil {
+		return ""
+	}
 	full := err.Error()
 	var w Worded
-	if !errors.As(err, &w) {
+	if !errors.As(err, &w) || w.Error() == "" {
 		return full
 	}
+	// Only the first occurrence of the worded text is replaced.
 	return strings.Replace(full, w.Error(), w.ErrorFor(n), 1)
 }
