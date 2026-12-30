@@ -1,16 +1,30 @@
 package cli
 
+// Command is one operation's place in the CLI.
+type Command struct {
+	// Path is one or more groups, then the leaf.
+	Path []string
+	// Owner is the input field that selects this operation when several
+	// operations share Path.
+	Owner string
+	// Flags renames flags, field (its JSON name) to flag name (kebab-case,
+	// without dashes), where the derived name isn't wanted. Help, errors and
+	// text placeholders all show the renamed flag; --json keeps the field
+	// names.
+	Flags map[string]string
+}
+
 // Table names the CLI's commands: each operation's command path and each
 // group's help. Build takes one, so tests can build their own without
 // touching the real table.
 type Table struct {
-	// Paths links each operation name to its command path: one or more
-	// groups, then the leaf. Build fails for a described operation with no
-	// entry here, or when two operations share a path.
-	Paths map[string][]string
+	// Commands links each operation name to its command. Build fails for a
+	// described operation with no entry here, or when two operations share a
+	// path.
+	Commands map[string]Command
 	// Groups is each group's one-line help, keyed by its path joined with
 	// spaces ("loyalty", or "market hub" for a nested group). Build fails for
-	// a group in Paths with no entry here.
+	// a group in a Command's Path with no entry here.
 	Groups map[string]string
 }
 
@@ -18,9 +32,9 @@ type Table struct {
 // naming lives. Each call returns fresh maps.
 func DefaultTable() Table {
 	return Table{
-		Paths: map[string][]string{
-			"list_character_loyalty_points": {"loyalty", "points"},
-			"list_loyalty_store_offers":     {"loyalty", "store-offers"},
+		Commands: map[string]Command{
+			"list_character_loyalty_points": {Path: []string{"loyalty", "points"}},
+			"list_loyalty_store_offers":     {Path: []string{"loyalty", "store-offers"}},
 		},
 		Groups: map[string]string{
 			"loyalty": "loyalty point balances and loyalty stores",

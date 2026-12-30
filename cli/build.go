@@ -1,6 +1,6 @@
 // Package cli is the command line adapter: it builds neat's urfave/cli
 // command tree from operation.Operation values. Each operation is a leaf
-// command at its table.Paths entry; its flags come from its input struct, it writes
+// command at its table.Commands entry; its flags come from its input struct, it writes
 // its result as JSON on stdout, and it reports a failure as {"error": "..."}
 // on stderr with exit code 1, or 2 for a usage error. Stdout holds nothing
 // but the result; stderr holds progress lines, warnings as
@@ -54,7 +54,7 @@ type Source = func(ctx context.Context, warn func(msg string)) (ops []operation.
 // flags. source is called only when a leaf runs; the leaf runs the operation
 // of the same name from what it returns.
 //
-// It fails when a described operation has no table.Paths entry or no description,
+// It fails when a described operation has no table.Commands entry or no description,
 // when two operations share a path, when a path is both a leaf and a group,
 // when a group has no table.Groups entry, or when two input fields of one
 // operation would take the same flag.
@@ -72,7 +72,8 @@ func Build(table Table, describe []operation.Operation, source Source) ([]*urfav
 			errs = append(errs, err)
 			continue
 		}
-		path, ok := table.Paths[op.Name]
+		command, ok := table.Commands[op.Name]
+		path := command.Path
 		if !ok {
 			errs = append(errs, fmt.Errorf("operation %q has no command path in the cli table", op.Name))
 			continue
@@ -91,7 +92,7 @@ func Build(table Table, describe []operation.Operation, source Source) ([]*urfav
 			continue
 		}
 		leaves[key] = op.Name
-		leaf, err := leafCommand(op, path[len(path)-1], source, names)
+		leaf, err := leafCommand(op, path[len(path)-1], command.Flags, source, names)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -181,8 +182,8 @@ type leaf struct {
 	names operation.Names
 }
 
-func leafCommand(op operation.Operation, name string, source Source, names operation.Names) (*urfave.Command, error) {
-	flags, err := inputFlags(op, names)
+func leafCommand(op operation.Operation, name string, renames map[string]string, source Source, names operation.Names) (*urfave.Command, error) {
+	flags, err := inputFlags(op, renames, names)
 	if err != nil {
 		return nil, err
 	}
@@ -477,18 +478,18 @@ func firstSentence(description string) string {
 // field with no flag, keeps its plain name: the caller can still tell what
 // to run, and the table gains the operation when its area migrates.
 type commandNames struct {
-	paths map[string][]string
+	paths map[string]Command
 	flags map[string]map[string]string // operation -> JSON field -> flag name
 }
 
 // newCommandNames also returns, per operation whose flags can't be derived,
 // the error that says why; Build reports it and skips that operation.
 func newCommandNames(table Table, describe []operation.Operation) (commandNames, map[string]error) {
-	n := commandNames{paths: table.Paths, flags: map[string]map[string]string{}}
+	n := commandNames{paths: table.Commands, flags: map[string]map[string]string{}}
 	failed := map[string]error{}
 	for _, op := range describe {
 		// Placeholder text doesn't change a flag's name.
-		flags, err := inputFlags(op, plainNames{})
+		flags, err := inputFlags(op, table.Commands[op.Name].Flags, plainNames{})
 		if err != nil {
 			failed[op.Name] = fmt.Errorf("operation %q: derive flag names: %w", op.Name, err)
 			continue
@@ -503,8 +504,8 @@ func newCommandNames(table Table, describe []operation.Operation) (commandNames,
 }
 
 func (n commandNames) Op(name string) string {
-	if path, ok := n.paths[name]; ok {
-		return "neat " + strings.Join(path, " ")
+	if c, ok := n.paths[name]; ok {
+		return "neat " + strings.Join(c.Path, " ")
 	}
 	return name
 }

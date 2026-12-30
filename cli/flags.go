@@ -2,7 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -18,6 +20,9 @@ const (
 	prettyFlag = "pretty"
 )
 
+// kebabCase is what a renamed flag must look like.
+var kebabCase = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
 var reservedFlags = []string{jsonFlag, prettyFlag, "help", "h"}
 
 // inputFlag is one flag derived from a field of an operation's input.
@@ -29,8 +34,9 @@ type inputFlag struct {
 
 // inputFlags derives a flag for each scalar or scalar-slice field of op's
 // input struct. Other fields get no flag; they are reachable through --json.
-// n words the placeholders in each flag's usage.
-func inputFlags(op operation.Operation, n operation.Names) ([]inputFlag, error) {
+// renames gives a field's flag name where the derived one isn't wanted. n
+// words the placeholders in each flag's usage.
+func inputFlags(op operation.Operation, renames map[string]string, n operation.Names) ([]inputFlag, error) {
 	rt := op.InputType
 	if rt != nil && rt.Kind() == reflect.Pointer {
 		rt = rt.Elem()
@@ -40,6 +46,7 @@ func inputFlags(op operation.Operation, n operation.Names) ([]inputFlag, error) 
 	}
 	schema := op.InputSchema()
 	var flags []inputFlag
+	renamed := map[string]bool{}
 	owner := map[string]string{} // flag name -> JSON name that produced it
 	var walk func(rt reflect.Type) error
 	walk = func(rt reflect.Type) error {
@@ -66,6 +73,10 @@ func inputFlags(op operation.Operation, n operation.Names) ([]inputFlag, error) 
 				jsonName = field.Name
 			}
 			name, usage := flagName(jsonName, ft), ""
+			rename, isRenamed := renames[jsonName]
+			if isRenamed {
+				name = rename
+			}
 			if schema != nil {
 				if prop := schema.Properties[jsonName]; prop != nil {
 					usage = operation.Render(prop.Description, n)
@@ -77,6 +88,12 @@ func inputFlags(op operation.Operation, n operation.Names) ([]inputFlag, error) 
 			f := flagFor(name, usage, ft)
 			if f == nil {
 				continue
+			}
+			if isRenamed {
+				renamed[jsonName] = true
+				if !kebabCase.MatchString(name) {
+					return fmt.Errorf("operation %q: input field %q renamed to --%s, which is not kebab-case (lowercase letters, digits, single hyphens)", op.Name, jsonName, name)
+				}
 			}
 			if slices.Contains(reservedFlags, name) {
 				return fmt.Errorf("operation %q: input field %q would take the reserved flag --%s", op.Name, jsonName, name)
@@ -91,6 +108,11 @@ func inputFlags(op operation.Operation, n operation.Names) ([]inputFlag, error) 
 	}
 	if err := walk(rt); err != nil {
 		return nil, err
+	}
+	for _, field := range slices.Sorted(maps.Keys(renames)) {
+		if !renamed[field] {
+			return nil, fmt.Errorf("operation %q: flag rename for %q, which is not an input field with a flag", op.Name, field)
+		}
 	}
 	return flags, nil
 }

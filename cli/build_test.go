@@ -64,8 +64,8 @@ func demoOp() operation.Operation {
 // demoTable maps the demo operation to "demo lookup".
 func demoTable() cli.Table {
 	return cli.Table{
-		Paths:  map[string][]string{demoName: {"demo", "lookup"}},
-		Groups: map[string]string{"demo": "demo commands"},
+		Commands: map[string]cli.Command{demoName: {Path: []string{"demo", "lookup"}}},
+		Groups:   map[string]string{"demo": "demo commands"},
 	}
 }
 
@@ -609,8 +609,8 @@ func TestBuild_SharedPathIsError(t *testing.T) {
 	other := operation.New("demo_other", "Another demo.", operation.Read,
 		func(context.Context, demoIn) (demoOut, error) { return demoOut{}, nil })
 	table := cli.Table{
-		Paths:  map[string][]string{demoName: {"demo", "lookup"}, "demo_other": {"demo", "lookup"}},
-		Groups: map[string]string{"demo": "demo commands"},
+		Commands: map[string]cli.Command{demoName: {Path: []string{"demo", "lookup"}}, "demo_other": {Path: []string{"demo", "lookup"}}},
+		Groups:   map[string]string{"demo": "demo commands"},
 	}
 	var calls int
 	_, err := cli.Build(table, []operation.Operation{demoOp(), other}, staticSource(&calls))
@@ -634,7 +634,7 @@ func TestBuild_DuplicateFlagNameIsError(t *testing.T) {
 }
 
 func TestBuild_GroupWithoutUsageIsError(t *testing.T) {
-	table := cli.Table{Paths: map[string][]string{demoName: {"nogroup", "lookup"}}}
+	table := cli.Table{Commands: map[string]cli.Command{demoName: {Path: []string{"nogroup", "lookup"}}}}
 	var calls int
 	_, err := cli.Build(table, []operation.Operation{demoOp()}, staticSource(&calls))
 	if err == nil || !strings.Contains(err.Error(), "nogroup") {
@@ -813,5 +813,98 @@ func TestBuild_ReferenceToUnknownInputFails(t *testing.T) {
 	_, err := cli.Build(demoTable(), []operation.Operation{op}, staticSource(&calls, op))
 	if err == nil || !strings.Contains(err.Error(), demoName) || !strings.Contains(err.Error(), "characterID") {
 		t.Fatalf("Build error = %v, want one naming %s and characterID", err, demoName)
+	}
+}
+
+type renameIn struct {
+	CorporationCharacterID int32 `json:"corporationCharacterId" jsonschema:"the character whose roles read the corporation"`
+	Other                  int32 `json:"other,omitempty"`
+}
+
+func renameOp() operation.Operation {
+	return operation.New(demoName, demoDescription, operation.Read,
+		func(_ context.Context, in renameIn) (demoOut, error) {
+			return demoOut{CharacterID: in.CorporationCharacterID, Types: []int64{}}, nil
+		})
+}
+
+func renameTable(flags map[string]string) cli.Table {
+	t := demoTable()
+	t.Commands = map[string]cli.Command{demoName: {Path: []string{"demo", "lookup"}, Flags: flags}}
+	return t
+}
+
+func buildRenamed(flags map[string]string) ([]*urfave.Command, error) {
+	op := renameOp()
+	var calls int
+	return cli.Build(renameTable(flags), []operation.Operation{op}, staticSource(&calls, op))
+}
+
+func TestBuild_RenamedFlag(t *testing.T) {
+	cmds, err := buildRenamed(map[string]string{"corporationCharacterId": "character"})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	res := run(t, cmds, "", "demo", "lookup", "--character", "7")
+	if res.code != 0 || res.stdout != `{"characterId":7,"corporationId":0,"types":[]}`+"\n" {
+		t.Errorf("renamed flag: exit %d, stdout %q, stderr %q", res.code, res.stdout, res.stderr)
+	}
+	res = run(t, cmds, "", "demo", "lookup", "--corporation-character", "7")
+	if res.code != 2 {
+		t.Errorf("derived name: exit %d, want 2 (stderr %q)", res.code, res.stderr)
+	}
+}
+
+func TestBuild_RenamedFlagInMissingInputError(t *testing.T) {
+	cmds, err := buildRenamed(map[string]string{"corporationCharacterId": "character"})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	res := run(t, cmds, "", "demo", "lookup", "--other", "1")
+	if res.code != 2 {
+		t.Errorf("exit %d, want 2 (stderr %q)", res.code, res.stderr)
+	}
+	msg := errorLine(t, res.stderr)
+	if !strings.Contains(msg, "--character") || strings.Contains(msg, "corporation-character") || strings.Contains(msg, "corporationCharacterId") {
+		t.Errorf("error %q should name --character only", msg)
+	}
+}
+
+func TestBuild_RenameProblemsFailBuild(t *testing.T) {
+	tests := []struct {
+		name  string
+		flags map[string]string
+		want  string
+	}{
+		{"unknown field", map[string]string{"nope": "x"}, "nope"},
+		{"reserved json", map[string]string{"corporationCharacterId": "json"}, "reserved"},
+		{"reserved pretty", map[string]string{"corporationCharacterId": "pretty"}, "reserved"},
+		{"reserved help", map[string]string{"corporationCharacterId": "help"}, "reserved"},
+		{"reserved h", map[string]string{"corporationCharacterId": "h"}, "reserved"},
+		{"clash", map[string]string{"corporationCharacterId": "other"}, "--other"},
+		{"upper case", map[string]string{"corporationCharacterId": "Character"}, "kebab"},
+		{"underscore", map[string]string{"corporationCharacterId": "my_char"}, "kebab"},
+		{"double hyphen", map[string]string{"corporationCharacterId": "a--b"}, "kebab"},
+		{"leading hyphen", map[string]string{"corporationCharacterId": "-a"}, "kebab"},
+		{"empty", map[string]string{"corporationCharacterId": ""}, "kebab"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := buildRenamed(tt.flags)
+			if err == nil || !strings.Contains(err.Error(), demoName) || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Build error = %v, want one naming %q and %q", err, demoName, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuild_JSONKeepsFieldNames(t *testing.T) {
+	cmds, err := buildRenamed(map[string]string{"corporationCharacterId": "character"})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	res := run(t, cmds, "", "demo", "lookup", "--json", `{"corporationCharacterId":9}`)
+	if res.code != 0 || !strings.Contains(res.stdout, `"characterId":9`) {
+		t.Errorf("--json: exit %d, stdout %q, stderr %q", res.code, res.stdout, res.stderr)
 	}
 }
