@@ -1,6 +1,6 @@
 # A command line interface for all of neat — design
 
-Status: approved by the owner, 2026-11-25, including dropping the MCP server from the plugin's default registration (see "Decisions for the owner").
+Status: approved by the owner, 2026-11-25, including dropping the MCP server from the plugin's default registration (see "Decisions for the owner"). Amended by the owner 2026-12-30: `contract public` is a group (`list|items|bids`) rather than a leaf, a more specific owner flag wins over `--character` (which is then the acting character) instead of exactly one being allowed, and the command table can rename a flag. Details: `docs/superpowers/plans/2026-11-25-tool-package-assignment.md`.
 
 ## Intent and why
 
