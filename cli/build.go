@@ -539,21 +539,28 @@ func firstSentence(description string) string {
 	return strings.TrimSuffix(s, ".")
 }
 
-// commandNames words operations as the commands the table gives them and
+// commandNames words operations as the commands the table gives them, with the
+// owner flag that selects the operation when several share the command, and
 // inputs as the flags inputFlags derives. An operation the table lacks, or a
 // field with no flag, keeps its plain name: the caller can still tell what
 // to run, and the table gains the operation when its area migrates.
 type commandNames struct {
 	paths map[string]Command
 	flags map[string]map[string]string // operation -> JSON field -> flag name
+	// shared holds the joined paths that several described operations share.
+	shared map[string]bool
 }
 
 // newCommandNames also returns, per operation whose flags can't be derived,
 // the error that says why; Build reports it and skips that operation.
 func newCommandNames(table Table, describe []operation.Operation) (commandNames, map[string]error) {
-	n := commandNames{paths: table.Commands, flags: map[string]map[string]string{}}
+	n := commandNames{paths: table.Commands, flags: map[string]map[string]string{}, shared: map[string]bool{}}
 	failed := map[string]error{}
+	seen := map[string]bool{}
 	for _, op := range describe {
+		key := strings.Join(table.Commands[op.Name].Path, " ")
+		n.shared[key] = seen[key]
+		seen[key] = true
 		// Placeholder text doesn't change a flag's name.
 		flags, err := inputFlags(op, table.Commands[op.Name].Flags, plainNames{})
 		if err != nil {
@@ -570,10 +577,15 @@ func newCommandNames(table Table, describe []operation.Operation) (commandNames,
 }
 
 func (n commandNames) Op(name string) string {
-	if c, ok := n.paths[name]; ok {
-		return "neat " + strings.Join(c.Path, " ")
+	c, ok := n.paths[name]
+	if !ok {
+		return name
 	}
-	return name
+	path := strings.Join(c.Path, " ")
+	if flag, ok := n.flags[name][c.Owner]; ok && n.shared[path] {
+		return "neat " + path + " --" + flag
+	}
+	return "neat " + path
 }
 
 func (n commandNames) Input(op, field string) string {

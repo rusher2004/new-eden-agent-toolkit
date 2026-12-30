@@ -449,6 +449,38 @@ func TestVariants_RunLikeSingleCommands(t *testing.T) {
 	}
 }
 
+// A reference to one of several operations on a path has to say which, or the
+// command it names would not run.
+func TestVariants_ReferenceKeepsOwnerFlag(t *testing.T) {
+	const text = "See {{op bids_character}}, {{op bids_corporation}} and {{op bids_public}}."
+	lookup := operation.New(demoName, text, operation.Read,
+		func(context.Context, struct{}) (bidsOut, error) { return bidsOut{}, nil })
+	table := bidsTable()
+	table.Commands[demoName] = cli.Command{Path: []string{"demo", "lookup"}}
+	table.Commands["bids_corporation"] = cli.Command{Path: bidsPath, Owner: "corporationId",
+		Flags: map[string]string{"corporationId": "corp"}}
+	for _, tc := range []struct {
+		name string
+		ops  []operation.Operation
+		want string
+	}{
+		{"shared path", []operation.Operation{lookup, bidsCharacter(), bidsCorporation(), bidsPublic()},
+			"See neat demo bids --character, neat demo bids --corp and neat demo bids."},
+		{"alone on its path", []operation.Operation{bidsCorporation(),
+			operation.New(demoName, "See {{op bids_corporation}}.", operation.Read,
+				func(context.Context, struct{}) (bidsOut, error) { return bidsOut{}, nil })},
+			"See neat demo bids."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls int
+			res := run(t, buildVariants(t, table, &calls, tc.ops...), "", "demo", "lookup", "--help")
+			if !strings.Contains(oneSpace(res.stdout), tc.want) {
+				t.Errorf("help lacks %q:\n%s", tc.want, res.stdout)
+			}
+		})
+	}
+}
+
 func TestVariants_BuildErrors(t *testing.T) {
 	type stringContractIn struct {
 		AllianceID int32  `json:"allianceId"`
