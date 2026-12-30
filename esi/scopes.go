@@ -81,10 +81,19 @@ func (e *MissingScopeError) ErrorFor(n interface {
 	Input(op, field string) string
 }) string {
 	const add = "add_character"
+	// A tool call takes a JSON array. An adapter that names the input
+	// differently from the field (a CLI flag) takes the group as a plain
+	// value, so the text says it that way: a quoted array would not parse as
+	// a group name, and brackets are a glob in some shells.
+	groups := n.Input(add, "scopeGroups")
+	value := fmt.Sprintf("%s [%q]", groups, e.Group)
+	if groups != "scopeGroups" {
+		value = fmt.Sprintf("%s %s", groups, e.Group)
+	}
 	return fmt.Sprintf("character %d hasn't granted neat the ESI scope %s (scope group %q). "+
-		"Ask the user whether to grant it; if they agree, call %s with %s %d and %s [%q] "+
+		"Ask the user whether to grant it; if they agree, call %s with %s %d and %s "+
 		"and have them log in as that character. Their existing scopes are kept.",
-		e.CharacterID, e.Scope, e.Group, n.Op(add), n.Input(add, "characterId"), e.CharacterID, n.Input(add, "scopeGroups"), e.Group)
+		e.CharacterID, e.Scope, e.Group, n.Op(add), n.Input(add, "characterId"), e.CharacterID, value)
 }
 
 // plainNames words add_character as the MCP tool, which is how Error words it.

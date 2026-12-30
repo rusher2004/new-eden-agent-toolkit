@@ -140,10 +140,16 @@ func TestMissingScopeError_ErrorFor(t *testing.T) {
 		t.Errorf("Error() = %q, want %q", e.Error(), want)
 	}
 	got := e.ErrorFor(fakeNames{})
-	for _, s := range []string{"neat character add", "--character 1001", `--scope-groups ["wallet"]`} {
+	for _, s := range []string{"neat character add", "--character 1001", "and --scope-groups wallet "} {
 		if !strings.Contains(got, s) {
 			t.Errorf("ErrorFor(cli) = %q, lacks %q", got, s)
 		}
+	}
+	if strings.Contains(got, `["wallet"]`) {
+		t.Errorf("ErrorFor(cli) = %q keeps the JSON array form", got)
+	}
+	if !strings.Contains(e.ErrorFor(plainNames{}), `scopeGroups ["wallet"]`) {
+		t.Errorf("ErrorFor(plain) = %q lost the array form", e.ErrorFor(plainNames{}))
 	}
 	if strings.Contains(got, "add_character") || strings.Contains(got, "characterId") {
 		t.Errorf("ErrorFor(cli) = %q still holds tool wording", got)
