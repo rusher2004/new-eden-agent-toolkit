@@ -7,7 +7,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -16,10 +18,12 @@ import (
 	urfave "github.com/urfave/cli/v3"
 	"github.com/zalando/go-keyring"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
 	"github.com/rusher2004/new-eden-agent-toolkit/commands"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
+	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
@@ -87,8 +91,16 @@ func TestCLIAndMCPReturnTheSameJSON(t *testing.T) {
 		Groups:   map[string]string{"parity": "parity demo"},
 	}
 	ops := []operation.Operation{parityOp()}
+	got := throughCLI(t, table, ops, "parity", "demo", "--character", "7")
+	if want := throughMCP(t, ops, "parity_demo", map[string]any{"characterId": 7}); got != want {
+		t.Errorf("CLI JSON %s differs from MCP JSON %s", got, want)
+	}
+}
 
-	// Through the CLI.
+// throughCLI runs the command args name, built from table over ops, and
+// returns the JSON line it wrote. Anything on stderr fails the test.
+func throughCLI(t *testing.T, table cli.Table, ops []operation.Operation, args ...string) string {
+	t.Helper()
 	cmds, err := cli.Build(table, ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
 		return ops, func() error { return nil }, nil
 	})
@@ -98,12 +110,19 @@ func TestCLIAndMCPReturnTheSameJSON(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	root := &urfave.Command{Name: "neat", Commands: cmds, Writer: &stdout, ErrWriter: &stderr,
 		ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
-	if err := root.Run(context.Background(), []string{"neat", "parity", "demo", "--character", "7"}); err != nil {
-		t.Fatalf("cli run: %v (stderr %q)", err, stderr.String())
+	if err := root.Run(context.Background(), append([]string{"neat"}, args...)); err != nil {
+		t.Fatalf("cli run %v: %v (stderr %q)", args, err, stderr.String())
 	}
-	cliJSON := strings.TrimSuffix(stdout.String(), "\n")
+	if stderr.Len() != 0 {
+		t.Errorf("cli run %v: stderr = %q, want empty", args, stderr.String())
+	}
+	return strings.TrimSuffix(stdout.String(), "\n")
+}
 
-	// Through MCP.
+// throughMCP calls tool on a server holding ops and returns the JSON text of
+// its result, after checking that the structured content is the same value.
+func throughMCP(t *testing.T, ops []operation.Operation, tool string, args map[string]any) string {
+	t.Helper()
 	ctx := context.Background()
 	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
 	mcp.Register(s, ops)
@@ -124,27 +143,235 @@ func TestCLIAndMCPReturnTheSameJSON(t *testing.T) {
 			t.Errorf("wait server: %v", err)
 		}
 	})
-	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: "parity_demo", Arguments: map[string]any{"characterId": 7}})
+	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		t.Fatalf("CallTool: %v", err)
+		t.Fatalf("CallTool %s: %v", tool, err)
 	}
 	if res.IsError || len(res.Content) != 1 {
-		t.Fatalf("CallTool result = %+v", res)
+		t.Fatalf("CallTool %s result = %+v", tool, res)
 	}
 	text, ok := res.Content[0].(*mcpsdk.TextContent)
 	if !ok {
-		t.Fatalf("content is %T, want *TextContent", res.Content[0])
+		t.Fatalf("%s: content is %T, want *TextContent", tool, res.Content[0])
 	}
-	if cliJSON != text.Text {
-		t.Errorf("CLI JSON %s differs from MCP JSON %s", cliJSON, text.Text)
-	}
-	// The structured content is the same value.
 	structured, err := json.Marshal(res.StructuredContent)
 	if err != nil {
-		t.Fatalf("marshal structured content: %v", err)
+		t.Fatalf("%s: marshal structured content: %v", tool, err)
 	}
-	if string(structured) != cliJSON {
-		t.Errorf("CLI JSON %s differs from MCP structured content %s", cliJSON, structured)
+	if string(structured) != text.Text {
+		t.Errorf("%s: structured content %s differs from text %s", tool, structured, text.Text)
+	}
+	return text.Text
+}
+
+// Fakes for the parity test. Each embeds a nil *esi.Client to satisfy the
+// services' whole ESI interface: a call other than the overridden ones panics.
+type fakePublicESI struct{ *esi.Client }
+
+func (fakePublicESI) CharacterDetail(_ context.Context, id int64) (*esiapi.CharactersDetail, error) {
+	return &esiapi.CharactersDetail{Name: "Pilot <&> " + strconv.FormatInt(id, 10), CorporationId: 98000001, RaceId: 1, BloodlineId: 5}, nil
+}
+
+type fakeMemberESI struct{ *esi.Client }
+
+func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
+	name := "Director"
+	return []esiapi.CharactersCharacterIdTitlesGetInner{{Name: &name}}, nil
+}
+
+func (fakeMemberESI) CorporationMembers(_ context.Context, corporationID int64) ([]int64, error) {
+	return []int64{corporationID, 7}, nil
+}
+
+// numberedNames names every ID after its number.
+type numberedNames struct{}
+
+func (numberedNames) names(kind string, ids []int64) map[int64]string {
+	out := map[int64]string{}
+	for _, id := range ids {
+		out[id] = kind + " " + strconv.FormatInt(id, 10)
+	}
+	return out
+}
+
+func (n numberedNames) TypeNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("type", ids)
+}
+
+func (n numberedNames) RaceNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("race", ids)
+}
+
+func (n numberedNames) BloodlineNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("bloodline", ids)
+}
+
+func (n numberedNames) FactionNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("faction", ids)
+}
+
+func (n numberedNames) SystemNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("system", ids)
+}
+
+func (n numberedNames) StationNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("station", ids)
+}
+
+// scopeCatalog is a login flow that only lists scope groups; it can't log
+// anyone in.
+type scopeCatalog struct{}
+
+var errNoLogin = errors.New("this test logs no one in")
+
+func (scopeCatalog) ScopeGroups() []character.ScopeGroupInfo {
+	return []character.ScopeGroupInfo{{Name: "basic", Description: "who & where", Default: true, Scopes: []string{"publicData"}}}
+}
+func (scopeCatalog) ScopesFor([]string) ([]string, error)                   { return nil, errNoLogin }
+func (scopeCatalog) GrantedGroups([]string) []string                        { return nil }
+func (scopeCatalog) GrantedScopes(context.Context, int32) ([]string, error) { return nil, errNoLogin }
+func (scopeCatalog) AddCharacters(context.Context, character.LoginOptions) ([]character.LoginCharacter, error) {
+	return nil, errNoLogin
+}
+
+func (onePilot) Update(func(*config.Config) error) ([]config.Change, error) {
+	return nil, errors.New("this test saves nothing")
+}
+
+// Operations of every migrated area, through the real command table and
+// mcp.Register over the same fakes, return byte-for-byte the same JSON.
+// Results whose text is worded per adapter (list_characters' account
+// warnings) differ on purpose; one saved character has none.
+func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
+	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
+	public := func() fakePublicESI { return fakePublicESI{} }
+	ops := slices.Concat(
+		character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations(),
+		character.NewInfo(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		contract.New(func(context.Context, int32) (*fakeContractESI, error) { return &fakeContractESI{}, nil },
+			func() *esi.Client { return nil }, onePilot{}, numberedNames{}).Operations(),
+	)
+
+	for _, tc := range []struct {
+		command string
+		tool    string
+		args    map[string]any
+		// want is something only this operation over these fakes returns.
+		want string
+	}{
+		{"character list", "list_characters", map[string]any{}, `"Test Pilot"`},
+		{"character scope-groups", "list_scope_groups", map[string]any{}, `"basic"`},
+		{"character get --character 9", "get_character", map[string]any{"characterId": 9}, `"race 1"`},
+		{"character titles --character 7", "list_character_titles", map[string]any{"characterId": 7}, `"Director"`},
+		{"corporation members --corporation 2 --character 7", "list_corporation_members",
+			map[string]any{"corporationId": 2, "characterId": 7}, `[2,7]`},
+		{"contract list --character 7", "list_character_contracts", map[string]any{"characterId": 7}, `"contractId":1,`},
+		{"contract list --corporation 2 --character 7", "list_corporation_contracts",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"contractId":2,`},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
+			fromMCP := throughMCP(t, ops, tc.tool, tc.args)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+		})
+	}
+}
+
+// commandText matches neat's own command groups in text ("neat contract"), for
+// every group of the real table.
+func commandText(t *testing.T) *regexp.Regexp {
+	t.Helper()
+	var groups []string
+	for group := range cli.DefaultTable().Groups {
+		if !strings.Contains(group, " ") {
+			groups = append(groups, regexp.QuoteMeta(group))
+		}
+	}
+	slices.Sort(groups)
+	return regexp.MustCompile(`\bneat (` + strings.Join(groups, "|") + `)\b`)
+}
+
+// What an MCP client is told never speaks of the command line, and no
+// placeholder reaches it: checked on every tool the real server lists.
+func TestMCPTextHasNoPlaceholdersOrCommands(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	data, err := listTools(context.Background(), t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools []json.RawMessage
+	if err := json.Unmarshal(data, &tools); err != nil {
+		t.Fatalf("decode tool list: %v", err)
+	}
+	if len(tools) < len(commands.Catalog()) {
+		t.Fatalf("the server lists %d tools, fewer than the %d operations", len(tools), len(commands.Catalog()))
+	}
+	command := commandText(t)
+	for _, raw := range tools {
+		var tool struct{ Name string }
+		if err := json.Unmarshal(raw, &tool); err != nil {
+			t.Fatalf("decode tool: %v", err)
+		}
+		if strings.Contains(string(raw), "{{") {
+			t.Errorf("%s shows an unrendered placeholder: %s", tool.Name, raw)
+		}
+		if found := command.FindString(string(raw)); found != "" {
+			t.Errorf("%s names the command %q: %s", tool.Name, found, raw)
+		}
+	}
+}
+
+// What the CLI's help says never names an MCP tool, and no placeholder
+// reaches it: checked on the help of every command of the real root.
+func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	var paths [][]string
+	var walk func(cmd *urfave.Command, path []string)
+	walk = func(cmd *urfave.Command, path []string) {
+		paths = append(paths, path)
+		for _, sub := range cmd.Commands {
+			walk(sub, append(slices.Clone(path), sub.Name))
+		}
+	}
+	walk(commands.Root("dev", "test-client-id", "", false), nil)
+
+	table := cli.DefaultTable()
+	seen := map[string]bool{}
+	for _, path := range paths {
+		seen[strings.Join(path, " ")] = true
+	}
+	for name, cmd := range table.Commands {
+		if !seen[strings.Join(cmd.Path, " ")] {
+			t.Errorf("the walk missed %s's command %q", name, cmd.Path)
+		}
+	}
+
+	for _, path := range paths {
+		t.Run(strings.Join(append([]string{"neat"}, path...), " "), func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, append(slices.Clone(path), "--help")...)
+			if code != 0 || stdout == "" {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+			}
+			if strings.Contains(stdout, "{{") {
+				t.Errorf("help shows an unrendered placeholder:\n%s", stdout)
+			}
+			for name := range table.Commands {
+				if strings.Contains(stdout, name) {
+					t.Errorf("help names the tool %s:\n%s", name, stdout)
+				}
+			}
+		})
 	}
 }
 
