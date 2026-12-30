@@ -344,3 +344,27 @@ func TestRegister_ProgressWithoutTokenIsLogMessage(t *testing.T) {
 		t.Errorf("result differs from the SDK's typed AddTool:\n got %s\nwant %s", g, w)
 	}
 }
+
+// A whole number written as 7.0 or 7e0 must work through Register as it does
+// through the SDK's typed AddTool.
+func TestRegister_WholeNumberNotationsMatchTypedAddTool(t *testing.T) {
+	reg, sdk := registered(t), typed(t)
+	for _, raw := range []string{`{"characterId":7}`, `{"characterId":7.0}`, `{"characterId":7e0}`} {
+		t.Run(raw, func(t *testing.T) {
+			got, err := call(t, reg, json.RawMessage(raw))
+			if err != nil {
+				t.Fatalf("Register call: %v", err)
+			}
+			want, err := call(t, sdk, json.RawMessage(raw))
+			if err != nil {
+				t.Fatalf("typed call: %v", err)
+			}
+			if want.IsError {
+				t.Fatalf("typed AddTool rejected %s: %s", raw, mustJSON(t, want))
+			}
+			if g, w := mustJSON(t, got), mustJSON(t, want); g != w {
+				t.Errorf("Register = %s, typed AddTool = %s", g, w)
+			}
+		})
+	}
+}
