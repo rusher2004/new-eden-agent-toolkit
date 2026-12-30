@@ -4,8 +4,12 @@
 // its result as JSON on stdout, and it reports a failure as {"error": "..."}
 // on stderr with exit code 1, or 2 for a usage error. Stdout holds nothing
 // but the result; stderr holds progress lines, warnings as
-// {"warning": "..."}, and the error. A failure to release the sources after
-// a successful run is a warning, not a failure. An unknown command under a
+// {"warning": "..."}, and the error. What the code below logs through slog
+// goes there too: warnings and errors as warning lines, the rest as progress.
+// Once an operation has succeeded its result is written and the exit code is
+// 0: a failure to release the sources is a warning, and a progress or warning
+// line that could not be written is dropped. SIGINT and SIGTERM cancel the
+// running operation's context, so its cleanup runs. An unknown command under a
 // group (or under the root, through HelpOrUnknown) is a usage error too.
 //
 // It imports only the standard library, urfave/cli and operation (enforced by
@@ -19,10 +23,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 
 	urfave "github.com/urfave/cli/v3"
 
@@ -191,6 +198,8 @@ func leafCommand(op operation.Operation, name string, source Source) (*urfave.Co
 		Usage:       usage,
 		Description: description,
 		Flags:       cmdFlags,
+		// A list flag is repeated, never split: a value may hold a comma.
+		DisableSliceFlagSeparator: true,
 		// Flag parse errors (a bad number, an unknown flag) come here.
 		OnUsageError: func(_ context.Context, cmd *urfave.Command, err error, _ bool) error {
 			return fail(cmd, err, exitUsage)
@@ -201,6 +210,14 @@ func leafCommand(op operation.Operation, name string, source Source) (*urfave.Co
 
 func (l leaf) action(ctx context.Context, cmd *urfave.Command) error {
 	stderr := &stderrLines{w: cmd.Root().ErrWriter}
+	defer routeLogs(stderr)()
+	// By default Go kills a process that writes to a closed stdout or stderr
+	// pipe. Receiving SIGPIPE makes the write return an error instead, so a
+	// caller that stopped reading stderr doesn't cut an operation short.
+	pipe := make(chan os.Signal, 1)
+	signal.Notify(pipe, syscall.SIGPIPE)
+	defer signal.Stop(pipe)
+
 	data, closeFn, code, err := l.run(ctx, cmd, stderr)
 	if err != nil {
 		// The operation failed: a close failure joins its error, and the exit
@@ -216,9 +233,9 @@ func (l leaf) action(ctx context.Context, cmd *urfave.Command) error {
 	if cerr := l.close(closeFn); cerr != nil {
 		stderr.warning(cerr.Error())
 	}
-	if err := stderr.Err(); err != nil {
-		return fail(cmd, fmt.Errorf("%s: %w", l.op.Name, err), exitFailure)
-	}
+	// stderr.Err is deliberately not checked: the operation is done and its
+	// result is out, so a lost progress or warning line must not make the
+	// caller retry it, and stderr is the only place to report the loss.
 	return nil
 }
 
@@ -284,6 +301,13 @@ func (l leaf) run(ctx context.Context, cmd *urfave.Command, stderr *stderrLines)
 		return nil, nil, exitUsage, err
 	}
 
+	// Only from here on: reading --json - above can't be cancelled, so Ctrl-C
+	// must keep killing the process there. Once the first signal has cancelled
+	// ctx, a second one kills the process as usual.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	defer context.AfterFunc(ctx, stop)()
+
 	ops, closeFn, err := l.source(ctx, stderr.warning)
 	if err != nil {
 		return nil, closeFn, exitFailure, fmt.Errorf("%s: open sources: %w", l.op.Name, err)
@@ -309,10 +333,8 @@ func (l leaf) run(ctx context.Context, cmd *urfave.Command, stderr *stderrLines)
 		}
 		return nil, closeFn, code, err
 	}
-	if serr := stderr.Err(); serr != nil {
-		return nil, closeFn, exitFailure, fmt.Errorf("%s: %w", op.Name, serr)
-	}
-	// The same encoding mcp.Register uses, so both adapters return the same
+	// The operation succeeded, so a failed progress or warning write is not a
+	// failure (see action). The same encoding mcp.Register uses, so both adapters return the same
 	// bytes for the same result.
 	data, err = op.EncodeOutput(out)
 	if err != nil {
@@ -327,8 +349,8 @@ func (l leaf) run(ctx context.Context, cmd *urfave.Command, stderr *stderrLines)
 // stderrLines writes a leaf's progress and warning lines on stderr. An
 // operation may report progress from several goroutines, so writes are
 // serialized. The sinks can't return an error, so the first failed write is
-// kept, later lines are dropped, and the leaf reads it with Err: a failure if
-// the operation had not already failed, joined into its error if it had.
+// kept and later lines are dropped. The leaf joins it, read with Err, into the
+// operation's error when the operation failed, and otherwise ignores it.
 type stderrLines struct {
 	mu  sync.Mutex
 	w   io.Writer

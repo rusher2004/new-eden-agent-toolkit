@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -636,5 +638,88 @@ func TestBuild_GroupWithoutUsageIsError(t *testing.T) {
 	_, err := cli.Build(table, []operation.Operation{demoOp()}, staticSource(&calls))
 	if err == nil || !strings.Contains(err.Error(), "nogroup") {
 		t.Fatalf("Build error = %v, want one naming the group", err)
+	}
+}
+
+type listIn struct {
+	Names []string `json:"names"`
+}
+
+type listOut struct {
+	Names []string `json:"names"`
+}
+
+func TestBuild_SliceFlagKeepsCommas(t *testing.T) {
+	op := operation.New(demoName, demoDescription, operation.Read,
+		func(_ context.Context, in listIn) (listOut, error) { return listOut(in), nil })
+	res := run(t, build(t, op), "", "demo", "lookup", "--names", "cheap minerals, close to staging", "--names", "b")
+	if res.code != 0 {
+		t.Fatalf("exit %d, stderr %q", res.code, res.stderr)
+	}
+	if want := `{"names":["cheap minerals, close to staging","b"]}` + "\n"; res.stdout != want {
+		t.Errorf("stdout = %q, want %q", res.stdout, want)
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("stderr is closed") }
+
+func TestBuild_LostStderrLineKeepsSuccess(t *testing.T) {
+	ops := []operation.Operation{demoOp()} // reports progress
+	cmds, err := cli.Build(demoTable(), ops, func(_ context.Context, warn func(string)) ([]operation.Operation, func() error, error) {
+		warn("a warning")
+		return ops, func() error { return errors.New("close failed") }, nil
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	var stdout bytes.Buffer
+	root := &urfave.Command{Name: "neat", Commands: cmds, Writer: &stdout, ErrWriter: failingWriter{},
+		ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
+	if err := root.Run(t.Context(), []string{"neat", "demo", "lookup", "--character", "7"}); err != nil {
+		t.Errorf("Run = %v, want success: the operation succeeded", err)
+	}
+	if want := `{"characterId":7,"corporationId":0,"types":[]}` + "\n"; stdout.String() != want {
+		t.Errorf("stdout = %q, want the result %q", stdout.String(), want)
+	}
+}
+
+const helperEnv = "NEAT_CLI_TEST_HELPER"
+
+// TestHelperProcess is not a test: TestBuild_ClosedStderrPipeKeepsResult runs
+// it as a child process, whose real stderr can be a closed pipe.
+func TestHelperProcess(t *testing.T) {
+	if os.Getenv(helperEnv) == "" {
+		t.Skip("run by TestBuild_ClosedStderrPipeKeepsResult")
+	}
+	root := &urfave.Command{Name: "neat", Commands: build(t, demoOp()), Writer: os.Stdout, ErrWriter: os.Stderr}
+	if err := root.Run(t.Context(), []string{"neat", "demo", "lookup", "--character", "7"}); err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+func TestBuild_ClosedStderrPipeKeepsResult(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatalf("close read end: %v", err)
+	}
+	var stdout bytes.Buffer
+	child := exec.Command(os.Args[0], "-test.run=^TestHelperProcess$")
+	child.Env = append(os.Environ(), helperEnv+"=1")
+	child.Stdout, child.Stderr = &stdout, w
+	runErr := child.Run()
+	if err := w.Close(); err != nil {
+		t.Errorf("close write end: %v", err)
+	}
+	if runErr != nil {
+		t.Errorf("child: %v, want exit 0", runErr)
+	}
+	if want := `{"characterId":7,"corporationId":0,"types":[]}` + "\n"; stdout.String() != want {
+		t.Errorf("stdout = %q, want the result %q", stdout.String(), want)
 	}
 }
