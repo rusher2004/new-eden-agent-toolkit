@@ -44,7 +44,8 @@ func (f inputFlag) urfaveFlag() urfave.Flag {
 }
 
 // inputFlags derives a flag for each scalar or scalar-slice field of op's
-// input struct. Other fields get no flag; they are reachable through --json.
+// input struct. Other fields get no flag; they are reachable through --json,
+// whose help names them (jsonOnly).
 // renames gives a field's flag name where the derived one isn't wanted. n
 // words the placeholders in each flag's usage.
 func inputFlags(op operation.Operation, renames map[string]string, n operation.Names) ([]inputFlag, error) {
@@ -126,6 +127,31 @@ func inputFlags(op operation.Operation, renames map[string]string, n operation.N
 		}
 	}
 	return flags, nil
+}
+
+// jsonOnly lists the inputs of all that have no flag, each once: "name", or
+// "name {field, field}" for an object.
+func jsonOnly(all []variant) []string {
+	var out []string
+	for _, v := range all {
+		schema := v.op.InputSchema()
+		if schema == nil {
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(schema.Properties)) {
+			if slices.ContainsFunc(v.flags, func(f inputFlag) bool { return f.jsonName == name }) {
+				continue
+			}
+			text := name
+			if fields := schema.Properties[name].Properties; len(fields) > 0 {
+				text += " {" + strings.Join(slices.Sorted(maps.Keys(fields)), ", ") + "}"
+			}
+			if !slices.Contains(out, text) {
+				out = append(out, text)
+			}
+		}
+	}
+	return out
 }
 
 // jsonNameOf reads the field's json tag name. ok is false for a field

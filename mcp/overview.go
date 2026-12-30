@@ -10,6 +10,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
@@ -197,7 +198,7 @@ func getLogisticsOverviewHandler[C overviewClient, P plannerPublicClient](userAg
 			groupName[t.GroupID] = t.GroupName
 		}
 
-		out := GetLogisticsOverviewOutput{Characters: []OverviewCharacter{}, Accounts: []AccountGroup{}, Warnings: accountWarnings(cfg)}
+		out := GetLogisticsOverviewOutput{Characters: []OverviewCharacter{}, Accounts: []AccountGroup{}, Warnings: character.AccountWarnings(ctx, cfg)}
 		online := map[int32]*esi.CharacterOnlineStatus{} // characters reported online
 		var allClones []GetCharacterClonesOutput
 		for _, c := range chars {

@@ -97,5 +97,4 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addContactWriteTools(s, d)
 	addMiningAndFacilityTools(s, d)
 	addMarketContractAssetTools(s, d)
-	addAdminTools(s, d)
 }

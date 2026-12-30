@@ -6,6 +6,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/loyalty"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 )
 
@@ -21,7 +22,9 @@ import (
 func Operations(d toolDeps) []operation.Operation {
 	types := universe.NewTypeNamer(d.sde, d.userAgent)
 	names := universe.NewNamer(d.sde, d.userAgent)
+	login := ssoLogin{clientID: d.clientID, userAgent: d.userAgent}
 	return slices.Concat(
+		character.NewAccounts(login, d.store, sso.RemoveCharacter).Operations(),
 		character.NewInfo(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		loyalty.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 	)

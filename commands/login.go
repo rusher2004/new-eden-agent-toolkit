@@ -4,26 +4,13 @@ import (
 	"context"
 	"fmt"
 
-	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
-	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
+	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 )
 
-// addAdminTools registers the character administration tools: the ones that
-// log characters in, list and describe them, and remove them.
-func addAdminTools(s *mcpsdk.Server, d toolDeps) {
-	login := ssoLogin{clientID: d.clientID, userAgent: d.userAgent}
-	mcp.AddAddCharacter(s, login, d.store)
-	mcp.AddListScopeGroups(s, login)
-	mcp.AddListCharacters(s, d.store)
-	mcp.AddUpdateCharacterDetails(s, d.store)
-	mcp.AddRemoveCharacter(s, d.store, sso.RemoveCharacter)
-}
-
-// ssoLogin is the ESI login flow as the mcp package's login interfaces see
-// it. It carries the ESI client ID and User-Agent that sso's functions take,
-// and converts between mcp's login types and sso's.
+// ssoLogin is the ESI login flow as character.Accounts sees it. It carries the
+// ESI client ID and User-Agent that sso's functions take, and converts between
+// character's login types and sso's.
 type ssoLogin struct {
 	clientID  string
 	userAgent string
@@ -39,16 +26,16 @@ func (l ssoLogin) GrantedScopes(ctx context.Context, characterID int32) ([]strin
 
 // ScopeGroups lists every group a login can request, marking the always
 // granted one.
-func (ssoLogin) ScopeGroups() []mcp.ScopeGroupInfo {
-	out := make([]mcp.ScopeGroupInfo, len(sso.ScopeGroups))
+func (ssoLogin) ScopeGroups() []character.ScopeGroupInfo {
+	out := make([]character.ScopeGroupInfo, len(sso.ScopeGroups))
 	for i, g := range sso.ScopeGroups {
-		out[i] = mcp.ScopeGroupInfo{Name: g.Name, Description: g.Description, Default: g.Name == sso.DefaultScopeGroup, Scopes: g.Scopes}
+		out[i] = character.ScopeGroupInfo{Name: g.Name, Description: g.Description, Default: g.Name == sso.DefaultScopeGroup, Scopes: g.Scopes}
 	}
 	return out
 }
 
-func (l ssoLogin) AddCharacters(ctx context.Context, opts mcp.LoginOptions) ([]mcp.LoginCharacter, error) {
-	ssoOpts := sso.AddOptions{Scopes: opts.Scopes}
+func (l ssoLogin) AddCharacters(ctx context.Context, opts character.LoginOptions) ([]character.LoginCharacter, error) {
+	ssoOpts := sso.AddOptions{Scopes: opts.Scopes, OnReady: opts.OnReady}
 	if opts.OnAdded != nil {
 		ssoOpts.OnAdded = func(c sso.Character) error { return opts.OnAdded(loginCharacter(c)) }
 	}
@@ -72,13 +59,13 @@ func (l ssoLogin) AddCharacters(ctx context.Context, opts mcp.LoginOptions) ([]m
 	if err != nil {
 		return nil, fmt.Errorf("log in characters: %w", err)
 	}
-	out := make([]mcp.LoginCharacter, len(chars))
+	out := make([]character.LoginCharacter, len(chars))
 	for i, c := range chars {
 		out[i] = loginCharacter(c)
 	}
 	return out, nil
 }
 
-// loginCharacter converts sso's character to mcp's; the two have the same
+// loginCharacter converts sso's character to character's; the two have the same
 // fields, so the conversion fails to compile if either one changes.
-func loginCharacter(c sso.Character) mcp.LoginCharacter { return mcp.LoginCharacter(c) }
+func loginCharacter(c sso.Character) character.LoginCharacter { return character.LoginCharacter(c) }

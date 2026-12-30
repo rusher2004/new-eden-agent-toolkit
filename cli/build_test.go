@@ -927,3 +927,50 @@ func TestBuild_RenamedFlagInHelpAndPlaceholders(t *testing.T) {
 		t.Errorf("help shows the name the rename replaced:\n%s", res.stdout)
 	}
 }
+
+type nestedOnlyIn struct {
+	AllianceID int32       `json:"allianceId"`
+	Nested     *demoNested `json:"nested,omitempty"`
+}
+
+// An input with no flag is reachable only through --json, so that flag's help
+// names it, with the fields of the object it takes, once however many of the
+// operations sharing the command have it.
+func TestBuild_JSONHelpNamesInputsWithoutFlag(t *testing.T) {
+	const want = "the only way to give nested {note}"
+	other := operation.New("demo_other", "Look up another.", operation.Read,
+		func(context.Context, nestedOnlyIn) (demoOut, error) { return demoOut{}, nil })
+	shared := demoTable()
+	shared.Commands = map[string]cli.Command{
+		demoName:     {Path: []string{"demo", "lookup"}, Owner: "characterId"},
+		"demo_other": {Path: []string{"demo", "lookup"}, Owner: "allianceId"},
+	}
+	for name, tt := range map[string]struct {
+		table cli.Table
+		ops   []operation.Operation
+	}{
+		"one operation":         {demoTable(), []operation.Operation{demoOp()}},
+		"operations sharing it": {shared, []operation.Operation{demoOp(), other}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls int
+			cmds, err := cli.Build(tt.table, tt.ops, staticSource(&calls, tt.ops...))
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			if help := run(t, cmds, "", "demo", "lookup", "--help").stdout; strings.Count(help, want) != 1 {
+				t.Errorf("help should say %q once:\n%s", want, help)
+			}
+		})
+	}
+
+	flat := operation.New(demoName, demoDescription, operation.Read,
+		func(context.Context, struct {
+			CharacterID int32 `json:"characterId"`
+		}) (demoOut, error) {
+			return demoOut{}, nil
+		})
+	if help := run(t, build(t, flat), "", "demo", "lookup", "--help").stdout; strings.Contains(help, "the only way") {
+		t.Errorf("every input has a flag, but the help says otherwise:\n%s", help)
+	}
+}
