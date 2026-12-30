@@ -24,14 +24,17 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 	want := []string{
 		"add_character", "get_character", "get_character_affiliations", "get_character_portrait",
 		"get_character_roles", "get_corporation", "get_corporation_divisions", "get_corporation_icons",
-		"get_corporation_members_limit", "list_character_agents_research", "list_character_corporation_history",
+		"get_corporation_members_limit", "list_character_agents_research", "list_character_contract_bids",
+		"list_character_contract_items", "list_character_contracts", "list_character_corporation_history",
 		"list_character_loyalty_points", "list_character_medals", "list_character_notification_contacts",
 		"list_character_notifications", "list_character_standings", "list_character_titles", "list_characters",
-		"list_corporation_alliance_history", "list_corporation_facilities", "list_corporation_medals",
+		"list_corporation_alliance_history", "list_corporation_contract_bids", "list_corporation_contract_items",
+		"list_corporation_contracts", "list_corporation_facilities", "list_corporation_medals",
 		"list_corporation_medals_issued", "list_corporation_member_titles", "list_corporation_member_tracking",
 		"list_corporation_members", "list_corporation_roles", "list_corporation_roles_history",
 		"list_corporation_shareholders", "list_corporation_standings", "list_corporation_titles",
-		"list_loyalty_store_offers", "list_npc_corporations", "list_scope_groups", "remove_character",
+		"list_loyalty_store_offers", "list_npc_corporations", "list_public_contract_bids",
+		"list_public_contract_items", "list_public_contracts", "list_scope_groups", "remove_character",
 		"update_character_details",
 	}
 	if !slices.Equal(names, want) {

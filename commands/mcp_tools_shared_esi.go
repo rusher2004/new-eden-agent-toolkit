@@ -44,11 +44,9 @@ func addBlueprintAndJobTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListIndustrySystems(s, d.userAgent, d.openPublicESI, d.sde)
 }
 
-// addMarketDataTools registers the contract, market, sovereignty, incursion
-// and universe tools that other tools also read through shared functions.
+// addMarketDataTools registers the market, sovereignty, incursion and
+// universe tools that other tools also read through shared functions.
 func addMarketDataTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListPublicContracts(s, d.openPublicESI)
-	mcp.AddListPublicContractItems(s, d.userAgent, d.openPublicESI, d.sde)
 	mcp.AddListMarketPrices(s, d.userAgent, d.openPublicESI, d.sde)
 	mcp.AddListMarketOrders(s, d.userAgent, d.openPublicESI, d.sde)
 	mcp.AddListStructureMarketOrders(s, d.userAgent, d.openESI, d.store, d.sde)

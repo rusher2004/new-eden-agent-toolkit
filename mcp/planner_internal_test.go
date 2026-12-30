@@ -298,3 +298,29 @@ func (f fakeCharacterAffiliationsESI) CharacterAffiliations(ctx context.Context,
 	}
 	return f.characterAffiliations(ctx, characterIDs)
 }
+
+// fakePublicContractsESI fakes the call contract.ListPublic makes; a nil
+// publicContracts fails as an unfaked call.
+type fakePublicContractsESI struct {
+	publicContracts func(ctx context.Context, regionID int64, page int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error)
+}
+
+func (f fakePublicContractsESI) PublicContracts(ctx context.Context, regionID int64, page int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error) {
+	if f.publicContracts == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.publicContracts(ctx, regionID, page)
+}
+
+// fakePublicContractItemsESI fakes the call contract.PublicItems makes; a nil
+// publicContractItems fails as an unfaked call.
+type fakePublicContractItemsESI struct {
+	publicContractItems func(ctx context.Context, contractID int64, page int32) ([]esiapi.ContractsPublicItemsContractIdGetInner, int32, error)
+}
+
+func (f fakePublicContractItemsESI) PublicContractItems(ctx context.Context, contractID int64, page int32) ([]esiapi.ContractsPublicItemsContractIdGetInner, int32, error) {
+	if f.publicContractItems == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.publicContractItems(ctx, contractID, page)
+}

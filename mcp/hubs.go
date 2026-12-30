@@ -11,6 +11,7 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
@@ -448,8 +449,8 @@ func (p *planner) allOrders(ctx context.Context, hub config.HubProfile, typeIDs 
 // capital ship groups in the priciest ones.
 func (p *planner) contractCheck(ctx context.Context, hub config.HubProfile) (*config.ContractCheck, error) {
 	public := p.openPublicESI()
-	all, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]Contract, int32, error) {
-		return listPublicContracts(ctx, public, hub.RegionID(), page)
+	all, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contract.Contract, int32, error) {
+		return contract.ListPublic(ctx, public, hub.RegionID(), page)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("public contracts in %s: %w", hub.Region.Name, err)
@@ -469,8 +470,8 @@ func (p *planner) contractCheck(ctx context.Context, hub config.HubProfile) (*co
 	check := &config.ContractCheck{Public: bands.Public, Over1B: bands.Over1B, Over10B: bands.Over10B}
 	var typeIDs []int64
 	for _, id := range bands.Priciest {
-		items, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]ContractItem, int32, error) {
-			return listPublicContractItems(ctx, public, id, page)
+		items, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contract.Item, int32, error) {
+			return contract.PublicItems(ctx, public, id, page)
 		})
 		if err != nil {
 			if ctx.Err() != nil {

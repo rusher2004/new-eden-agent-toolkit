@@ -7,15 +7,20 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 	"github.com/zalando/go-keyring"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
 	"github.com/rusher2004/new-eden-agent-toolkit/commands"
+	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/contract"
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 )
@@ -37,9 +42,10 @@ func TestCLIPathsCoverOperations(t *testing.T) {
 			t.Errorf("%s: path %q needs a group and a leaf", op.Name, path)
 			continue
 		}
-		key := strings.Join(path, " ")
+		// Operations may share a path when their owner flags tell them apart.
+		key := strings.TrimSpace(strings.Join(path, " ") + " " + cmd.Owner)
 		if other, dup := seen[key]; dup {
-			t.Errorf("%s and %s share the path %q", other, op.Name, key)
+			t.Errorf("%s and %s share the path and owner %q", other, op.Name, key)
 		}
 		seen[key] = op.Name
 		for i := 1; i < len(path); i++ {
@@ -373,5 +379,204 @@ func TestCLI_MissingFlagNamesTheFlag(t *testing.T) {
 	}
 	if msg := lines[0]["error"]; !strings.Contains(msg, "--character") || strings.Contains(msg, "characterId") {
 		t.Errorf("error %q should name --character and not characterId", msg)
+	}
+}
+
+// A shared contract command with no owner flag is refused before anything is
+// opened, so it can't turn into a lookup the caller didn't ask for.
+func TestCLI_ContractItemsWithoutOwnerIsUsageError(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	stdout, stderr, code := runNeat(t, "contract", "items", "--contract", "3")
+	if code != 2 {
+		t.Errorf("exit %d, want 2 (stderr %q)", code, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	lines := jsonLines(t, stderr)
+	if len(lines) != 1 {
+		t.Fatalf("stderr = %q, want one error line", stderr)
+	}
+	for _, want := range []string{"--character", "--corporation"} {
+		if msg := lines[0]["error"]; !strings.Contains(msg, want) {
+			t.Errorf("error %q does not name %s", msg, want)
+		}
+	}
+	// ESI clients come from the same sources as the config store, which
+	// creates ~/.neat when opened: an empty HOME means no request was possible.
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		t.Fatalf("read HOME: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("the usage error created %d entries under HOME, want none", len(entries))
+	}
+}
+
+// fakeContractESI answers each contract call with one record whose ID says
+// which call it was, and records the owner it was asked for.
+type fakeContractESI struct {
+	gotCorporation int64
+	gotContract    int64
+}
+
+const (
+	fromCharacter   = int64(1)
+	fromCorporation = int64(2)
+)
+
+func (f *fakeContractESI) CharacterContracts(context.Context, int32) ([]esiapi.CharactersCharacterIdContractsGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdContractsGetInner{{ContractId: fromCharacter}}, 1, nil
+}
+
+func (f *fakeContractESI) CharacterContractItems(_ context.Context, contractID int64) ([]esiapi.CharactersCharacterIdContractsContractIdItemsGetInner, error) {
+	f.gotContract = contractID
+	return []esiapi.CharactersCharacterIdContractsContractIdItemsGetInner{{RecordId: fromCharacter}}, nil
+}
+
+func (f *fakeContractESI) CharacterContractBids(_ context.Context, contractID int64) ([]esiapi.CharactersCharacterIdContractsContractIdBidsGetInner, error) {
+	f.gotContract = contractID
+	return []esiapi.CharactersCharacterIdContractsContractIdBidsGetInner{{BidId: fromCharacter}}, nil
+}
+
+func (f *fakeContractESI) CorporationContracts(_ context.Context, corporationID int64, _ int32) ([]esiapi.CorporationsCorporationIdContractsGetInner, int32, error) {
+	f.gotCorporation = corporationID
+	return []esiapi.CorporationsCorporationIdContractsGetInner{{ContractId: fromCorporation}}, 1, nil
+}
+
+func (f *fakeContractESI) CorporationContractItems(_ context.Context, corporationID, contractID int64) ([]esiapi.CharactersCharacterIdContractsContractIdItemsGetInner, error) {
+	f.gotCorporation, f.gotContract = corporationID, contractID
+	return []esiapi.CharactersCharacterIdContractsContractIdItemsGetInner{{RecordId: fromCorporation}}, nil
+}
+
+func (f *fakeContractESI) CorporationContractBids(_ context.Context, corporationID, contractID int64, _ int32) ([]esiapi.CharactersCharacterIdContractsContractIdBidsGetInner, int32, error) {
+	f.gotCorporation, f.gotContract = corporationID, contractID
+	return []esiapi.CharactersCharacterIdContractsContractIdBidsGetInner{{BidId: fromCorporation}}, 1, nil
+}
+
+// onePilot is a character registry holding character 7.
+type onePilot struct{}
+
+func (onePilot) Load() (config.Config, error) {
+	return config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}, nil
+}
+
+type noTypeNames struct{}
+
+func (noTypeNames) TypeNames(context.Context, []int64) map[int64]string { return nil }
+
+// The real command table and contract operations, over a fake ESI: --character
+// alone reads the character's contracts, and with --corporation it is the
+// character whose roles read the corporation's.
+func TestCLI_ContractOwnerSelection(t *testing.T) {
+	for _, leaf := range []string{"list", "items", "bids"} {
+		for _, tc := range []struct {
+			owner           string
+			args            []string
+			wantID          int64
+			wantCorporation int64
+		}{
+			{"character", []string{"--character", "7"}, fromCharacter, 0},
+			{"corporation", []string{"--corporation", "98000001", "--character", "7"}, fromCorporation, 98000001},
+		} {
+			t.Run(leaf+"/"+tc.owner, func(t *testing.T) {
+				client := &fakeContractESI{}
+				var opened []int32
+				ops := contract.New(
+					func(_ context.Context, id int32) (*fakeContractESI, error) {
+						opened = append(opened, id)
+						return client, nil
+					},
+					// Never called: these commands make no public request.
+					func() *esi.Client {
+						t.Error("opened a public ESI client")
+						return nil
+					},
+					onePilot{}, noTypeNames{},
+				).Operations()
+				cmds, err := cli.Build(cli.DefaultTable(), ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
+					return ops, func() error { return nil }, nil
+				})
+				if err != nil {
+					t.Fatalf("Build: %v", err)
+				}
+				var stdout, stderr bytes.Buffer
+				root := &urfave.Command{Name: "neat", Commands: cmds, Writer: &stdout, ErrWriter: &stderr,
+					ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
+				args := append([]string{"neat", "contract", leaf}, tc.args...)
+				wantContract := int64(0)
+				if leaf != "list" {
+					args = append(args, "--contract", "3")
+					wantContract = 3
+				}
+				if err := root.Run(context.Background(), args); err != nil {
+					t.Fatalf("Run(%v): %v (stderr %q)", args, err, stderr.String())
+				}
+
+				var out struct {
+					CharacterID   int32
+					CorporationID int64
+					Contracts     []struct{ ContractID int64 }
+					Items         []struct{ RecordID int64 }
+					Bids          []struct{ BidID int64 }
+				}
+				if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+					t.Fatalf("stdout %q is not JSON: %v", stdout.String(), err)
+				}
+				var ids []int64
+				for _, c := range out.Contracts {
+					ids = append(ids, c.ContractID)
+				}
+				for _, it := range out.Items {
+					ids = append(ids, it.RecordID)
+				}
+				for _, b := range out.Bids {
+					ids = append(ids, b.BidID)
+				}
+				if !slices.Equal(ids, []int64{tc.wantID}) {
+					t.Errorf("record IDs = %v, want [%d]: another operation ran (stdout %s)", ids, tc.wantID, stdout.String())
+				}
+				if out.CharacterID != 7 || out.CorporationID != tc.wantCorporation {
+					t.Errorf("output has character %d and corporation %d, want 7 and %d", out.CharacterID, out.CorporationID, tc.wantCorporation)
+				}
+				if !slices.Equal(opened, []int32{7}) {
+					t.Errorf("opened clients for characters %v, want [7]", opened)
+				}
+				if client.gotCorporation != tc.wantCorporation || client.gotContract != wantContract {
+					t.Errorf("ESI got corporation %d and contract %d, want %d and %d", client.gotCorporation, client.gotContract, tc.wantCorporation, wantContract)
+				}
+			})
+		}
+	}
+}
+
+// A contract ID's help names the command that lists the IDs, with the owner
+// flag that selects it.
+func TestCLI_ContractHelpNamesTheListCommand(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"contract", "items", "--help"}, []string{"neat contract list --character", "neat contract list --corporation"}},
+		{[]string{"contract", "bids", "--help"}, []string{"neat contract list --character", "neat contract list --corporation"}},
+		{[]string{"contract", "public", "items", "--help"}, []string{"neat contract public list"}},
+		{[]string{"contract", "public", "bids", "--help"}, []string{"neat contract public list"}},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, tc.args...)
+			if code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			// Help wraps long lines.
+			text := strings.Join(strings.Fields(stdout), " ")
+			for _, want := range tc.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("help lacks %q:\n%s", want, stdout)
+				}
+			}
+		})
 	}
 }
