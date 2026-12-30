@@ -1,6 +1,7 @@
 // Package cli is the command line adapter: it builds neat's urfave/cli
 // command tree from operation.Operation values. Each operation is a leaf
-// command at its table.Commands entry; its flags come from its input struct, it writes
+// command at its table.Commands entry, or one of several that share a leaf
+// and are selected by an owner flag (see Command.Owner); its flags come from its input struct, it writes
 // its result as JSON on stdout, and it reports a failure as {"error": "..."}
 // on stderr with exit code 1, or 2 for a usage error. Stdout holds nothing
 // but the result; stderr holds progress lines, warnings as
@@ -52,18 +53,21 @@ type Source = func(ctx context.Context, warn func(msg string)) (ops []operation.
 // Build returns the top-level group commands for describe, named by table, the operations
 // whose names, descriptions and input types give the commands, help and
 // flags. source is called only when a leaf runs; the leaf runs the operation
-// of the same name from what it returns.
+// of the same name from what it returns. Operations that share a path become
+// one leaf, which runs the one its owner flags select (see variants.go).
 //
 // It fails when a described operation has no table.Commands entry or no description,
-// when two operations share a path, when a path is both a leaf and a group,
-// when a group has no table.Groups entry, or when two input fields of one
-// operation would take the same flag.
+// when a path is both a leaf and a group, when a group has no table.Groups
+// entry, when two input fields of one operation would take the same flag, or
+// when operations that share a path have the same Command.Owner or can't be
+// merged into one command (see checkVariants and mergeFlags).
 func Build(table Table, describe []operation.Operation, source Source) ([]*urfave.Command, error) {
 	var (
 		errs   []error
 		top    []*urfave.Command
 		groups = map[string]*urfave.Command{}
-		leaves = map[string]string{} // joined path -> operation name
+		paths  []string                  // joined, in the order they first appear
+		leaves = map[string][]leafSpec{} // joined path -> the operations that share it
 	)
 	names, flagErrs := newCommandNames(table, describe)
 	errs = append(errs, checkReferences(describe)...)
@@ -87,14 +91,17 @@ func Build(table Table, describe []operation.Operation, source Source) ([]*urfav
 			continue
 		}
 		key := strings.Join(path, " ")
-		if other, dup := leaves[key]; dup {
-			errs = append(errs, fmt.Errorf("operations %q and %q share the command path %q", other, op.Name, key))
-			continue
+		if _, seen := leaves[key]; !seen {
+			paths = append(paths, key)
 		}
-		leaves[key] = op.Name
-		leaf, err := leafCommand(op, path[len(path)-1], command.Flags, source, names)
+		leaves[key] = append(leaves[key], leafSpec{op: op, command: command})
+	}
+	for _, key := range paths {
+		specs := leaves[key]
+		path := specs[0].command.Path
+		leaf, err := leafCommand(path[len(path)-1], specs, source, names)
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, fmt.Errorf("command path %q: %w", key, err))
 			continue
 		}
 		parent, err := group(table, path[:len(path)-1], groups, &top)
@@ -104,9 +111,9 @@ func Build(table Table, describe []operation.Operation, source Source) ([]*urfav
 		}
 		parent.Commands = append(parent.Commands, leaf)
 	}
-	for key, name := range leaves {
+	for _, key := range paths {
 		if _, clash := groups[key]; clash {
-			errs = append(errs, fmt.Errorf("operation %q: command path %q is also a group", name, key))
+			errs = append(errs, fmt.Errorf("operation %q: command path %q is also a group", leaves[key][0].op.Name, key))
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
@@ -182,24 +189,51 @@ type leaf struct {
 	names operation.Names
 }
 
-func leafCommand(op operation.Operation, name string, renames map[string]string, source Source, names operation.Names) (*urfave.Command, error) {
-	flags, err := inputFlags(op, renames, names)
-	if err != nil {
-		return nil, err
-	}
-	l := leaf{op: op, flags: flags, source: source, names: names}
+// leafSpec is a described operation and its place in the CLI.
+type leafSpec struct {
+	op      operation.Operation
+	command Command
+}
 
-	text := operation.Render(op.Description, names)
-	usage, description := firstSentence(text), text
-	if op.Kind == operation.Write {
+// leafCommand returns the command called name for the operations in specs,
+// which share its path.
+func leafCommand(name string, specs []leafSpec, source Source, names operation.Names) (*urfave.Command, error) {
+	all := make([]variant, 0, len(specs))
+	for _, spec := range specs {
+		flags, err := inputFlags(spec.op, spec.command.Flags, names)
+		if err != nil {
+			return nil, err
+		}
+		v, err := newVariant(leaf{op: spec.op, flags: flags, source: source, names: names}, spec.command.Owner)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v)
+	}
+	if len(all) > 1 {
+		return variantsCommand(name, all)
+	}
+	l := all[0].leaf
+	flags := make([]urfave.Flag, 0, len(l.flags))
+	for _, f := range l.flags {
+		flags = append(flags, f.urfaveFlag())
+	}
+	text := operation.Render(l.op.Description, names)
+	return newCommand(name, firstSentence(text), text, l.op.Kind, flags, l.choose), nil
+}
+
+// chooser reads a command's input and says which operation it is for. Every
+// error is a usage error.
+type chooser func(cmd *urfave.Command) (leaf, []byte, error)
+
+// newCommand returns the command that runs what choose picks, with flags and
+// the flags every leaf has.
+func newCommand(name, usage, description string, kind operation.Kind, flags []urfave.Flag, choose chooser) *urfave.Command {
+	if kind == operation.Write {
 		usage += " (changes state)"
 		description += "\n\nThis command changes state."
 	}
-	cmdFlags := make([]urfave.Flag, 0, len(flags)+2)
-	for _, f := range flags {
-		cmdFlags = append(cmdFlags, f.flag)
-	}
-	cmdFlags = append(cmdFlags,
+	flags = append(flags,
 		&urfave.StringFlag{Name: jsonFlag, Usage: "the whole input as one JSON object, or - to read it from stdin; not combined with other input flags"},
 		&urfave.BoolFlag{Name: prettyFlag, Usage: "indent the JSON output"},
 	)
@@ -207,28 +241,42 @@ func leafCommand(op operation.Operation, name string, renames map[string]string,
 		Name:        name,
 		Usage:       usage,
 		Description: description,
-		Flags:       cmdFlags,
+		Flags:       flags,
 		// A list flag is repeated, never split: a value may hold a comma.
 		DisableSliceFlagSeparator: true,
 		// Flag parse errors (a bad number, an unknown flag) come here.
-		OnUsageError: func(_ context.Context, cmd *urfave.Command, err error, _ bool) error {
-			return fail(cmd, err, exitUsage)
-		},
-		Action: l.action,
-	}, nil
+		OnUsageError: UsageError,
+		Action:       action(choose),
+	}
 }
 
-func (l leaf) action(ctx context.Context, cmd *urfave.Command) error {
-	stderr := &stderrLines{w: cmd.Root().ErrWriter}
-	defer routeLogs(stderr)()
-	// By default Go kills a process that writes to a closed stdout or stderr
-	// pipe. Receiving SIGPIPE makes the write return an error instead, so a
-	// caller that stopped reading stderr doesn't cut an operation short.
-	pipe := make(chan os.Signal, 1)
-	signal.Notify(pipe, syscall.SIGPIPE)
-	defer signal.Stop(pipe)
+// action is every leaf's action: it picks the operation, runs it and reports
+// its result or failure.
+func action(choose chooser) urfave.ActionFunc {
+	return func(ctx context.Context, cmd *urfave.Command) error {
+		stderr := &stderrLines{w: cmd.Root().ErrWriter}
+		defer routeLogs(stderr)()
+		// By default Go kills a process that writes to a closed stdout or stderr
+		// pipe. Receiving SIGPIPE makes the write return an error instead, so a
+		// caller that stopped reading stderr doesn't cut an operation short.
+		pipe := make(chan os.Signal, 1)
+		signal.Notify(pipe, syscall.SIGPIPE)
+		defer signal.Stop(pipe)
 
-	data, closeFn, code, err := l.run(ctx, cmd, stderr)
+		if cmd.Args().Present() {
+			return fail(cmd, fmt.Errorf("unexpected argument %q: input is given with flags or --json", cmd.Args().First()), exitUsage)
+		}
+		l, raw, err := choose(cmd)
+		if err != nil {
+			return fail(cmd, err, exitUsage)
+		}
+		return l.execute(ctx, cmd, raw, stderr)
+	}
+}
+
+// execute runs the operation on raw and writes its result, or its failure.
+func (l leaf) execute(ctx context.Context, cmd *urfave.Command, raw []byte, stderr *stderrLines) error {
+	data, closeFn, code, err := l.run(ctx, raw, stderr)
 	if err != nil {
 		// The operation failed: a close failure joins its error, and the exit
 		// code stays the one the failure chose.
@@ -297,18 +345,11 @@ func (l leaf) usageMessage(cmd *urfave.Command, err error, code int) error {
 	return errors.New(msg)
 }
 
-// run decodes the input, builds the sources, runs the operation and encodes
-// its output, returning the exit code that goes with an error and the
+// run decodes raw, the input, builds the sources, runs the operation and
+// encodes its output, returning the exit code that goes with an error and the
 // function that closes the sources, which the caller calls once the result is
 // written (or the failure known). closeFn is returned with an error too.
-func (l leaf) run(ctx context.Context, cmd *urfave.Command, stderr *stderrLines) (data json.RawMessage, closeFn func() error, code int, err error) {
-	if cmd.Args().Present() {
-		return nil, nil, exitUsage, fmt.Errorf("unexpected argument %q: input is given with flags or --json", cmd.Args().First())
-	}
-	raw, err := l.input(cmd)
-	if err != nil {
-		return nil, nil, exitUsage, err
-	}
+func (l leaf) run(ctx context.Context, raw []byte, stderr *stderrLines) (data json.RawMessage, closeFn func() error, code int, err error) {
 	// Validate before building any source, so bad input touches nothing.
 	if _, err := l.op.Decode(raw); err != nil {
 		return nil, nil, exitUsage, err
@@ -409,22 +450,47 @@ func (s *stderrLines) Err() error {
 	return s.err
 }
 
-// input builds the operation's input JSON from --json or the input flags.
-func (l leaf) input(cmd *urfave.Command) ([]byte, error) {
+// choose is the chooser of a command with one operation.
+func (l leaf) choose(cmd *urfave.Command) (leaf, []byte, error) {
+	var (
+		raw []byte
+		err error
+	)
+	if cmd.IsSet(jsonFlag) {
+		names := make([]string, 0, len(l.flags))
+		for _, f := range l.flags {
+			names = append(names, f.name)
+		}
+		raw, err = jsonInput(cmd, names)
+	} else {
+		raw, err = l.flagInput(cmd)
+	}
+	return l, raw, err
+}
+
+// flagInput builds the operation's input JSON from the input flags given.
+func (l leaf) flagInput(cmd *urfave.Command) ([]byte, error) {
 	obj := map[string]any{}
-	var set []string
 	for _, f := range l.flags {
 		if cmd.IsSet(f.name) {
-			set = append(set, "--"+f.name)
 			obj[f.jsonName] = cmd.Value(f.name)
 		}
 	}
-	if !cmd.IsSet(jsonFlag) {
-		raw, err := json.Marshal(obj)
-		if err != nil {
-			return nil, fmt.Errorf("%s: encode flags as input: %w", l.op.Name, err)
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		return nil, fmt.Errorf("%s: encode flags as input: %w", l.op.Name, err)
+	}
+	return raw, nil
+}
+
+// jsonInput reads the input given with --json, which none of the command's
+// input flags, inputFlags, may be combined with.
+func jsonInput(cmd *urfave.Command, inputFlags []string) ([]byte, error) {
+	var set []string
+	for _, name := range inputFlags {
+		if cmd.IsSet(name) {
+			set = append(set, "--"+name)
 		}
-		return raw, nil
 	}
 	if len(set) > 0 {
 		return nil, fmt.Errorf("--json cannot be combined with %s", strings.Join(set, ", "))

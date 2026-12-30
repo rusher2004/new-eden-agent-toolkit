@@ -4,8 +4,10 @@ package cli
 type Command struct {
 	// Path is one or more groups, then the leaf.
 	Path []string
-	// Owner is the input field that selects this operation when several
-	// operations share Path.
+	// Owner is the input field (its JSON name) that selects this operation
+	// when several share Path; at most one of them leaves it empty and runs
+	// when no owner is given. characterId gives way to any other owner given
+	// with it, being then the acting character.
 	Owner string
 	// Flags renames flags, field (its JSON name) to flag name (kebab-case,
 	// without dashes), where the derived name isn't wanted. Help, errors and
@@ -20,7 +22,7 @@ type Command struct {
 type Table struct {
 	// Commands links each operation name to its command. Build fails for a
 	// described operation with no entry here, or when two operations share a
-	// path.
+	// path and an Owner.
 	Commands map[string]Command
 	// Groups is each group's one-line help, keyed by its path joined with
 	// spaces ("loyalty", or "market hub" for a nested group). Build fails for

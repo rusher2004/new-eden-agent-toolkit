@@ -29,7 +29,18 @@ var reservedFlags = []string{jsonFlag, prettyFlag, "help", "h"}
 type inputFlag struct {
 	name     string // flag name, without dashes
 	jsonName string // the field's key in the input object
-	flag     urfave.Flag
+	usage    string // the field's description, without "(required)"
+	required bool
+	typ      reflect.Type // the field's type, without its pointer
+}
+
+// urfaveFlag is the flag as a command of its own operation shows it.
+func (f inputFlag) urfaveFlag() urfave.Flag {
+	usage := f.usage
+	if f.required {
+		usage = strings.TrimSpace(usage + " (required)")
+	}
+	return flagFor(f.name, usage, f.typ)
 }
 
 // inputFlags derives a flag for each scalar or scalar-slice field of op's
@@ -72,37 +83,37 @@ func inputFlags(op operation.Operation, renames map[string]string, n operation.N
 			if jsonName == "" {
 				jsonName = field.Name
 			}
-			name, usage := flagName(jsonName, ft), ""
+			if ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			f := inputFlag{name: flagName(jsonName, ft), jsonName: jsonName, typ: ft}
 			rename, isRenamed := renames[jsonName]
 			if isRenamed {
-				name = rename
+				f.name = rename
 			}
 			if schema != nil {
 				if prop := schema.Properties[jsonName]; prop != nil {
-					usage = operation.Render(prop.Description, n)
+					f.usage = operation.Render(prop.Description, n)
 				}
-				if slices.Contains(schema.Required, jsonName) {
-					usage = strings.TrimSpace(usage + " (required)")
-				}
+				f.required = slices.Contains(schema.Required, jsonName)
 			}
-			f := flagFor(name, usage, ft)
-			if f == nil {
+			if f.urfaveFlag() == nil {
 				continue
 			}
 			if isRenamed {
 				renamed[jsonName] = true
-				if !kebabCase.MatchString(name) {
-					return fmt.Errorf("operation %q: input field %q renamed to --%s, which is not kebab-case (lowercase letters, digits, single hyphens)", op.Name, jsonName, name)
+				if !kebabCase.MatchString(f.name) {
+					return fmt.Errorf("operation %q: input field %q renamed to --%s, which is not kebab-case (lowercase letters, digits, single hyphens)", op.Name, jsonName, f.name)
 				}
 			}
-			if slices.Contains(reservedFlags, name) {
-				return fmt.Errorf("operation %q: input field %q would take the reserved flag --%s", op.Name, jsonName, name)
+			if slices.Contains(reservedFlags, f.name) {
+				return fmt.Errorf("operation %q: input field %q would take the reserved flag --%s", op.Name, jsonName, f.name)
 			}
-			if other, dup := owner[name]; dup {
-				return fmt.Errorf("operation %q: input fields %q and %q both become flag --%s", op.Name, other, jsonName, name)
+			if other, dup := owner[f.name]; dup {
+				return fmt.Errorf("operation %q: input fields %q and %q both become flag --%s", op.Name, other, jsonName, f.name)
 			}
-			owner[name] = jsonName
-			flags = append(flags, inputFlag{name: name, jsonName: jsonName, flag: f})
+			owner[f.name] = jsonName
+			flags = append(flags, f)
 		}
 		return nil
 	}

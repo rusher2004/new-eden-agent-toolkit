@@ -908,3 +908,22 @@ func TestBuild_JSONKeepsFieldNames(t *testing.T) {
 		t.Errorf("--json: exit %d, stdout %q, stderr %q", res.code, res.stdout, res.stderr)
 	}
 }
+
+func TestBuild_RenamedFlagInHelpAndPlaceholders(t *testing.T) {
+	op := operation.New(demoName, "Look up a character. Pass {{in demo_lookup.corporationCharacterId}}.", operation.Read,
+		func(context.Context, renameIn) (demoOut, error) { return demoOut{}, nil })
+	var calls int
+	cmds, err := cli.Build(renameTable(map[string]string{"corporationCharacterId": "character"}), []operation.Operation{op}, staticSource(&calls, op))
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	res := run(t, cmds, "", "demo", "lookup", "--help")
+	for _, want := range []string{"Pass --character.", "--character int", "the character whose roles read the corporation (required)"} {
+		if !strings.Contains(res.stdout, want) {
+			t.Errorf("help lacks %q:\n%s", want, res.stdout)
+		}
+	}
+	if strings.Contains(res.stdout, "corporation-character") || strings.Contains(res.stdout, "corporationCharacterId") {
+		t.Errorf("help shows the name the rename replaced:\n%s", res.stdout)
+	}
+}
