@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -721,5 +722,87 @@ func TestBuild_ClosedStderrPipeKeepsResult(t *testing.T) {
 	}
 	if want := `{"characterId":7,"corporationId":0,"types":[]}` + "\n"; stdout.String() != want {
 		t.Errorf("stdout = %q, want the result %q", stdout.String(), want)
+	}
+}
+
+type refIn struct {
+	CharacterID int32 `json:"characterId" jsonschema:"the character, see {{in demo_lookup.characterId}}"`
+}
+
+type refOut struct {
+	Text string `json:"text"`
+}
+
+func refOp(description string, run func(context.Context, refIn) (refOut, error)) operation.Operation {
+	return operation.New(demoName, description, operation.Read, run)
+}
+
+func okRef(context.Context, refIn) (refOut, error) { return refOut{}, nil }
+
+func TestBuild_RendersPlaceholdersAsCommands(t *testing.T) {
+	op := refOp("Look up a character. Same as {{op demo_lookup}} with {{in demo_lookup.characterId}}.", okRef)
+	res := run(t, build(t, op), "", "demo", "lookup", "--help")
+	for _, want := range []string{"Same as neat demo lookup with --character.", "the character, see --character"} {
+		if !strings.Contains(res.stdout, want) {
+			t.Errorf("help lacks %q:\n%s", want, res.stdout)
+		}
+	}
+	if strings.Contains(res.stdout, "{{") {
+		t.Errorf("help still holds a placeholder:\n%s", res.stdout)
+	}
+}
+
+func TestBuild_ReferenceToUnknownOperationFails(t *testing.T) {
+	op := refOp("Look up a character. Use {{op demo_missing}} first.", okRef)
+	var calls int
+	_, err := cli.Build(demoTable(), []operation.Operation{op}, staticSource(&calls, op))
+	if err == nil || !strings.Contains(err.Error(), demoName) || !strings.Contains(err.Error(), "demo_missing") {
+		t.Fatalf("Build error = %v, want one naming %s and demo_missing", err, demoName)
+	}
+}
+
+type wordedRunErr struct{}
+
+func (wordedRunErr) Error() string { return "run add_character" }
+func (wordedRunErr) ErrorFor(n operation.Names) string {
+	return "run " + n.Op(demoName) + " with " + n.Input(demoName, "characterId")
+}
+
+func TestBuild_ErrorNamesCommand(t *testing.T) {
+	op := refOp("Look up a character.", func(context.Context, refIn) (refOut, error) {
+		return refOut{}, fmt.Errorf("lookup: %w", wordedRunErr{})
+	})
+	res := run(t, build(t, op), "", "demo", "lookup", "--character", "7")
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1", res.code)
+	}
+	if msg, want := errorLine(t, res.stderr), "lookup: run neat demo lookup with --character"; msg != want {
+		t.Errorf("error = %q, want %q", msg, want)
+	}
+}
+
+func TestBuild_MissingFromTableRendersPlainName(t *testing.T) {
+	op := refOp("Look up a character.", func(context.Context, refIn) (refOut, error) {
+		return refOut{}, wordedElsewhere{}
+	})
+	res := run(t, build(t, op), "", "demo", "lookup", "--character", "7")
+	if msg, want := errorLine(t, res.stderr), "run add_character with characterId"; msg != want {
+		t.Errorf("error = %q, want %q", msg, want)
+	}
+}
+
+type wordedElsewhere struct{}
+
+func (wordedElsewhere) Error() string { return "unused" }
+func (wordedElsewhere) ErrorFor(n operation.Names) string {
+	return "run " + n.Op("add_character") + " with " + n.Input("add_character", "characterId")
+}
+
+func TestBuild_OutputIsNotRendered(t *testing.T) {
+	const literal = "see {{op demo_lookup}}"
+	op := refOp("Look up a character.", func(context.Context, refIn) (refOut, error) { return refOut{Text: literal}, nil })
+	res := run(t, build(t, op), "", "demo", "lookup", "--character", "7")
+	if !strings.Contains(res.stdout, literal) {
+		t.Errorf("stdout %q does not keep %q", res.stdout, literal)
 	}
 }

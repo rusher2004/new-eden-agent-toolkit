@@ -69,12 +69,29 @@ type MissingScopeError struct {
 	Group string
 }
 
-func (e *MissingScopeError) Error() string {
+func (e *MissingScopeError) Error() string { return e.ErrorFor(plainNames{}) }
+
+// ErrorFor is the message worded for an adapter: n names the operation and
+// inputs it tells the caller to use ("add_character" and "characterId" for
+// MCP, a command and flags for the CLI). n is written out as the interface
+// operation.Names aliases, so this package needn't import operation, and
+// operation.Worded is still satisfied.
+func (e *MissingScopeError) ErrorFor(n interface {
+	Op(name string) string
+	Input(op, field string) string
+}) string {
+	const add = "add_character"
 	return fmt.Sprintf("character %d hasn't granted neat the ESI scope %s (scope group %q). "+
-		"Ask the user whether to grant it; if they agree, call add_character with characterId %d and scopeGroups [%q] "+
+		"Ask the user whether to grant it; if they agree, call %s with %s %d and %s [%q] "+
 		"and have them log in as that character. Their existing scopes are kept.",
-		e.CharacterID, e.Scope, e.Group, e.CharacterID, e.Group)
+		e.CharacterID, e.Scope, e.Group, n.Op(add), n.Input(add, "characterId"), e.CharacterID, n.Input(add, "scopeGroups"), e.Group)
 }
+
+// plainNames words add_character as the MCP tool, which is how Error words it.
+type plainNames struct{}
+
+func (plainNames) Op(name string) string        { return name }
+func (plainNames) Input(_, field string) string { return field }
 
 // scopeCheckTransport fails a request before it is sent when the character
 // hasn't granted the scope its endpoint needs, rather than letting ESI

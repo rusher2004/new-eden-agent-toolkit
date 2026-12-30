@@ -29,7 +29,8 @@ type inputFlag struct {
 
 // inputFlags derives a flag for each scalar or scalar-slice field of op's
 // input struct. Other fields get no flag; they are reachable through --json.
-func inputFlags(op operation.Operation) ([]inputFlag, error) {
+// n words the placeholders in each flag's usage.
+func inputFlags(op operation.Operation, n operation.Names) ([]inputFlag, error) {
 	rt := op.InputType
 	if rt != nil && rt.Kind() == reflect.Pointer {
 		rt = rt.Elem()
@@ -67,7 +68,7 @@ func inputFlags(op operation.Operation) ([]inputFlag, error) {
 			name, usage := flagName(jsonName, ft), ""
 			if schema != nil {
 				if prop := schema.Properties[jsonName]; prop != nil {
-					usage = prop.Description
+					usage = operation.Render(prop.Description, n)
 				}
 				if slices.Contains(schema.Required, jsonName) {
 					usage = strings.TrimSpace(usage + " (required)")

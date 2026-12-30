@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -366,5 +367,80 @@ func TestRegister_WholeNumberNotationsMatchTypedAddTool(t *testing.T) {
 				t.Errorf("Register = %s, typed AddTool = %s", g, w)
 			}
 		})
+	}
+}
+
+type refIn struct {
+	CharacterID int32 `json:"characterId" jsonschema:"the character, as {{in demo_lookup.characterId}} for {{op demo_lookup}}"`
+}
+
+type refOut struct {
+	Text string `json:"text" jsonschema:"echoes {{op demo_lookup}}"`
+}
+
+func TestRegister_RendersPlaceholdersAsToolNames(t *testing.T) {
+	op := operation.New(demoName, "Look up. Call {{op demo_lookup}} with {{in demo_lookup.characterId}}.", operation.Read,
+		func(context.Context, refIn) (refOut, error) { return refOut{}, nil })
+	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
+	mcp.Register(s, []operation.Operation{op})
+	got, err := session(t, s).ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ListTools: %v", err)
+	}
+	tool := got.Tools[0]
+	if want := "Look up. Call demo_lookup with characterId."; tool.Description != want {
+		t.Errorf("description = %q, want %q", tool.Description, want)
+	}
+	if in := mustJSON(t, tool.InputSchema); !strings.Contains(in, "the character, as characterId for demo_lookup") || strings.Contains(in, "{{") {
+		t.Errorf("input schema not rendered: %s", in)
+	}
+	if out := mustJSON(t, tool.OutputSchema); !strings.Contains(out, "echoes demo_lookup") || strings.Contains(out, "{{") {
+		t.Errorf("output schema not rendered: %s", out)
+	}
+	// The operation's own schemas are left as written.
+	if !strings.Contains(mustJSON(t, op.InputSchema()), "{{op demo_lookup}}") {
+		t.Error("Register rewrote the operation's own input schema")
+	}
+}
+
+// wordedErr is an error that words an operation through the adapter's Names.
+type wordedErr struct{}
+
+func (wordedErr) Error() string { return "call demo_lookup again" }
+func (wordedErr) ErrorFor(n operation.Names) string {
+	return "call " + n.Op("demo_lookup") + " again"
+}
+
+func TestRegister_ErrorsKeepToolNames(t *testing.T) {
+	err := fmt.Errorf("list members: %w", wordedErr{})
+	op := operation.New(demoName, demoDescription, operation.Read,
+		func(context.Context, demoIn) (demoOut, error) { return demoOut{}, err })
+	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
+	mcp.Register(s, []operation.Operation{op})
+	res, cerr := call(t, session(t, s), map[string]any{"characterId": 7})
+	if cerr != nil {
+		t.Fatalf("CallTool: %v", cerr)
+	}
+	if !res.IsError || len(res.Content) != 1 {
+		t.Fatalf("result = %+v, want one error content", res)
+	}
+	text := res.Content[0].(*mcpsdk.TextContent).Text
+	if text != err.Error() {
+		t.Errorf("error text = %q, want %q", text, err.Error())
+	}
+}
+
+func TestRegister_OutputIsNotRendered(t *testing.T) {
+	const literal = "see {{op demo_lookup}}"
+	op := operation.New(demoName, demoDescription, operation.Read,
+		func(context.Context, demoIn) (refOut, error) { return refOut{Text: literal}, nil })
+	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
+	mcp.Register(s, []operation.Operation{op})
+	res, err := call(t, session(t, s), map[string]any{"characterId": 7})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if text := res.Content[0].(*mcpsdk.TextContent).Text; !strings.Contains(text, literal) {
+		t.Errorf("output %s does not keep %q", text, literal)
 	}
 }

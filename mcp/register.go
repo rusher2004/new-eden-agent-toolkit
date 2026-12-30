@@ -33,23 +33,34 @@ import (
 // the operation; later ones are skipped, and the first failure is joined into
 // the tool error when the operation fails. When the operation succeeds its result is returned as is:
 // a lost progress message is not worth failing a call whose work is done.
+//
+// Operations word each other and their inputs with placeholders; here they
+// render as tool names and JSON field names (toolNames), in the description,
+// the schemas and the errors a run returns. Output is never rendered.
 func Register(s *mcpsdk.Server, ops []operation.Operation) {
 	for _, op := range ops {
 		tool := &mcpsdk.Tool{
 			Name:        op.Name,
-			Description: op.Description,
-			// Cloned: the operation's schemas are shared by every copy of it,
-			// and the server owns what it is given.
-			InputSchema: op.InputSchema().CloneSchemas(),
+			Description: operation.Render(op.Description, toolNames{}),
+			// Rendered into a copy: the operation's schemas are shared by
+			// every copy of it, and the server owns what it is given.
+			InputSchema: operation.RenderSchema(op.InputSchema(), toolNames{}),
 		}
 		// A nil *jsonschema.Schema inside the interface would make AddTool
 		// panic; leave the field nil when the operation has no output schema.
 		if out := op.OutputSchema(); out != nil {
-			tool.OutputSchema = out.CloneSchemas()
+			tool.OutputSchema = operation.RenderSchema(out, toolNames{})
 		}
 		s.AddTool(tool, handler(op))
 	}
 }
+
+// toolNames words operations as the tools they are registered as and inputs
+// as their JSON fields.
+type toolNames struct{}
+
+func (toolNames) Op(name string) string        { return name }
+func (toolNames) Input(_, field string) string { return field }
 
 func handler(op operation.Operation) mcpsdk.ToolHandler {
 	return func(ctx context.Context, req *mcpsdk.CallToolRequest) (*mcpsdk.CallToolResult, error) {
@@ -64,7 +75,7 @@ func handler(op operation.Operation) mcpsdk.ToolHandler {
 			return &res, nil
 		}
 		progress := &clientProgress{ctx: ctx, op: op.Name, session: req.Session, token: req.Params.GetProgressToken()}
-		out, err := op.Run(operation.WithProgress(ctx, progress.send), in)
+		out, err := op.Run(operation.WithProgress(operation.WithNames(ctx, toolNames{}), progress.send), in)
 		if err != nil {
 			// As the SDK's typed handler does: a structured JSON-RPC error
 			// passes through as one, anything else is a tool error. Joining a
@@ -74,7 +85,7 @@ func handler(op operation.Operation) mcpsdk.ToolHandler {
 				return nil, wireErr
 			}
 			var res mcpsdk.CallToolResult
-			res.SetError(errors.Join(err, progress.Err()))
+			res.SetError(errors.New(operation.ErrorText(errors.Join(err, progress.Err()), toolNames{})))
 			return &res, nil
 		}
 		data, err := op.EncodeOutput(out)

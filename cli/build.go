@@ -65,6 +65,8 @@ func Build(table Table, describe []operation.Operation, source Source) ([]*urfav
 		groups = map[string]*urfave.Command{}
 		leaves = map[string]string{} // joined path -> operation name
 	)
+	names := newCommandNames(table, describe)
+	errs = append(errs, checkReferences(describe)...)
 	for _, op := range describe {
 		path, ok := table.Paths[op.Name]
 		if !ok {
@@ -85,7 +87,7 @@ func Build(table Table, describe []operation.Operation, source Source) ([]*urfav
 			continue
 		}
 		leaves[key] = op.Name
-		leaf, err := leafCommand(op, path[len(path)-1], source)
+		leaf, err := leafCommand(op, path[len(path)-1], source, names)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -171,16 +173,19 @@ type leaf struct {
 	op     operation.Operation
 	flags  []inputFlag
 	source Source
+	// names words the command's help, flags and errors.
+	names operation.Names
 }
 
-func leafCommand(op operation.Operation, name string, source Source) (*urfave.Command, error) {
-	flags, err := inputFlags(op)
+func leafCommand(op operation.Operation, name string, source Source, names operation.Names) (*urfave.Command, error) {
+	flags, err := inputFlags(op, names)
 	if err != nil {
 		return nil, err
 	}
-	l := leaf{op: op, flags: flags, source: source}
+	l := leaf{op: op, flags: flags, source: source, names: names}
 
-	usage, description := firstSentence(op.Description), op.Description
+	text := operation.Render(op.Description, names)
+	usage, description := firstSentence(text), text
 	if op.Kind == operation.Write {
 		usage += " (changes state)"
 		description += "\n\nThis command changes state."
@@ -223,7 +228,10 @@ func (l leaf) action(ctx context.Context, cmd *urfave.Command) error {
 		// The operation failed: a close failure joins its error, and the exit
 		// code stays the one the failure chose.
 		err = errors.Join(err, l.close(closeFn))
-		return fail(cmd, l.usageMessage(cmd, err, code), code)
+		// An error that words operations (esi.MissingScopeError) names this
+		// adapter's commands and flags.
+		err = l.usageMessage(cmd, err, code)
+		return fail(cmd, errors.New(operation.ErrorText(err, l.names)), code)
 	}
 	if err := l.write(cmd, data); err != nil {
 		return fail(cmd, errors.Join(err, l.close(closeFn)), exitFailure)
@@ -322,7 +330,7 @@ func (l leaf) run(ctx context.Context, cmd *urfave.Command, stderr *stderrLines)
 		return nil, closeFn, exitUsage, err
 	}
 
-	out, err := op.Run(operation.WithProgress(ctx, stderr.progress), in)
+	out, err := op.Run(operation.WithProgress(operation.WithNames(ctx, l.names), stderr.progress), in)
 	if err != nil {
 		code := exitFailure
 		if errors.Is(err, operation.ErrInvalidInput) {
@@ -458,4 +466,70 @@ func firstSentence(description string) string {
 		s = s[:i]
 	}
 	return strings.TrimSuffix(s, ".")
+}
+
+// commandNames words operations as the commands the table gives them and
+// inputs as the flags inputFlags derives. An operation the table lacks, or a
+// field with no flag, keeps its plain name: the caller can still tell what
+// to run, and the table gains the operation when its area migrates.
+type commandNames struct {
+	paths map[string][]string
+	flags map[string]map[string]string // operation -> JSON field -> flag name
+}
+
+func newCommandNames(table Table, describe []operation.Operation) commandNames {
+	n := commandNames{paths: table.Paths, flags: map[string]map[string]string{}}
+	for _, op := range describe {
+		// Placeholder text doesn't change a flag's name. A failure to derive
+		// the flags is reported by leafCommand, which derives them again, so
+		// it isn't repeated here.
+		flags, err := inputFlags(op, plainNames{})
+		if err != nil {
+			continue
+		}
+		m := make(map[string]string, len(flags))
+		for _, f := range flags {
+			m[f.jsonName] = f.name
+		}
+		n.flags[op.Name] = m
+	}
+	return n
+}
+
+func (n commandNames) Op(name string) string {
+	if path, ok := n.paths[name]; ok {
+		return "neat " + strings.Join(path, " ")
+	}
+	return name
+}
+
+func (n commandNames) Input(op, field string) string {
+	if flag, ok := n.flags[op][field]; ok {
+		return "--" + flag
+	}
+	return field
+}
+
+type plainNames struct{}
+
+func (plainNames) Op(name string) string        { return name }
+func (plainNames) Input(_, field string) string { return field }
+
+// checkReferences fails for each operation whose text names an operation that
+// isn't in the catalog, so an area can't land before the ones its text points
+// at.
+func checkReferences(describe []operation.Operation) []error {
+	known := make(map[string]bool, len(describe))
+	for _, op := range describe {
+		known[op.Name] = true
+	}
+	var errs []error
+	for _, op := range describe {
+		for _, ref := range operation.References(op) {
+			if !known[ref.Op] {
+				errs = append(errs, fmt.Errorf("operation %q: its text refers to operation %q, which is not in the catalog", op.Name, ref.Op))
+			}
+		}
+	}
+	return errs
 }
