@@ -6,8 +6,9 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 )
 
-// addCorporationTools registers the corporation starbase and structure tools. The corporation's own lookups are operations of the
-// corporation package (see Operations).
+// addCorporationTools registers the corporation starbase and structure
+// tools. The corporation's own lookups are operations of the corporation
+// package (see Operations).
 func addCorporationTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListCorporationStarbases(s, d.userAgent, d.openESI, d.store, d.sde)
 	mcp.AddGetCorporationStarbase(s, d.userAgent, d.openESI, d.store, d.sde)
