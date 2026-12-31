@@ -8,13 +8,6 @@ import (
 
 // addFleetTools registers the fleet tools.
 func addFleetTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddGetCharacterFleet(s, d.openESI, d.store)
-	mcp.AddGetFleet(s, d.openESI, d.store)
-	mcp.AddUpdateFleet(s, d.openESI, d.store)
-	mcp.AddListFleetMembers(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddInviteFleetMember(s, d.openESI, d.store)
-	mcp.AddMoveFleetMember(s, d.openESI, d.store)
-	mcp.AddKickFleetMember(s, d.openESI, d.store)
 	mcp.AddListFleetWings(s, d.openESI, d.store)
 	mcp.AddCreateFleetWing(s, d.openESI, d.store)
 	mcp.AddRenameFleetWing(s, d.openESI, d.store)

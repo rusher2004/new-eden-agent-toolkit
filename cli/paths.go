@@ -124,6 +124,15 @@ func DefaultTable() Table {
 			"create_character_fitting": {Path: []string{"fitting", "create"}},
 			"delete_character_fitting": {Path: []string{"fitting", "delete"}},
 
+			"get_character_fleet": {Path: []string{"fleet", "get"}, Owner: "characterId"},
+			"get_fleet":           {Path: []string{"fleet", "get"}, Owner: "fleetId"},
+			"update_fleet":        {Path: []string{"fleet", "update"}},
+
+			"list_fleet_members":  {Path: []string{"fleet", "member", "list"}},
+			"invite_fleet_member": {Path: []string{"fleet", "member", "add"}},
+			"kick_fleet_member":   {Path: []string{"fleet", "member", "remove"}},
+			"move_fleet_member":   {Path: []string{"fleet", "member", "update"}},
+
 			"list_incursions": {Path: []string{"incursion", "list"}},
 
 			"list_insurance_prices": {Path: []string{"insurance", "prices"}},
@@ -311,6 +320,8 @@ func DefaultTable() Table {
 			"dogma effect":                "dogma effects",
 			"faction-warfare":             "faction warfare: a character's or corporation's stats, every faction's stats, the leaderboards, system occupation and wars",
 			"faction-warfare leaderboard": "the top factions, pilots and corporations by kills and victory points",
+			"fleet":                       "a character's fleet: its settings and members, changing the settings, and inviting, moving and kicking members",
+			"fleet member":                "a fleet's members",
 			"fitting":                     "a character's saved ship fittings, saving a new one and deleting one",
 			"freelance-job":               "freelance jobs: browsing the public board, one job's details, a character's or corporation's jobs and who took part",
 			"game":                        "a character's live EVE client: setting an autopilot waypoint and opening windows",
