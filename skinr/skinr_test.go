@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
@@ -106,7 +107,8 @@ type fakeSDE struct {
 	components map[int64]sde.SkinrComponent
 	slots      map[int64]sde.SkinrSlot
 	errs       map[int64]error
-	calls      map[int64]int
+	calls      map[int64]int // component lookups by ID
+	slotCalls  map[int64]int // slot lookups by ID
 }
 
 func (f *fakeSDE) record(id int64) error {
@@ -114,6 +116,14 @@ func (f *fakeSDE) record(id int64) error {
 		f.calls = map[int64]int{}
 	}
 	f.calls[id]++
+	return f.errs[id]
+}
+
+func (f *fakeSDE) recordSlot(id int64) error {
+	if f.slotCalls == nil {
+		f.slotCalls = map[int64]int{}
+	}
+	f.slotCalls[id]++
 	return f.errs[id]
 }
 
@@ -126,7 +136,7 @@ func (f *fakeSDE) SkinrComponent(_ context.Context, _ string, id int64) (sde.Ski
 }
 
 func (f *fakeSDE) SkinrSlot(_ context.Context, _ string, id int64) (sde.SkinrSlot, bool, error) {
-	if err := f.record(id); err != nil {
+	if err := f.recordSlot(id); err != nil {
 		return sde.SkinrSlot{}, false, err
 	}
 	s, ok := f.slots[id]
@@ -300,6 +310,31 @@ func TestGet_FlattensSlotsAndEnriches(t *testing.T) {
 	}
 }
 
+func TestGet_RepeatedSlotsAndComponentsAreLookedUpOnce(t *testing.T) {
+	p := &fakePublicESI{detail: sampleSkinr()}
+	// Slot 1 repeats (with the same component) and slot 5 repeats; slot 6 is
+	// in no SDE table.
+	p.detail.Layout.Slots = append(p.detail.Layout.Slots, sampleSkinr().Layout.Slots[0], sampleSkinr().Layout.Slots[1], esiapi.CosmeticsSkinrLayoutslot{Id: 6})
+	names := &fakeSDE{
+		components: map[int64]sde.SkinrComponent{1254: {ID: 1254, Name: "Charcoal Covenant Satin"}, 1328: {ID: 1328, Name: "Lines of Convergence"}},
+		slots:      map[int64]sde.SkinrSlot{1: {ID: 1, Name: "Primary Slot"}, 5: {ID: 5, Name: "Primary Pattern Slot"}},
+	}
+
+	out, err := service(t, &fakeCharacterESI{}, p, names).Get(context.Background(), skinr.GetInput{SkinrID: "381156f5"})
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if len(out.Slots) != 6 || out.Slots[3].SlotName != "Primary Slot" || out.Slots[4].SlotName != "Primary Pattern Slot" || out.Slots[5].SlotName != "" {
+		t.Errorf("slots = %s, want repeats named alike and slot 6 unnamed", jsonOf(t, out.Slots))
+	}
+	if got, want := jsonOf(t, names.slotCalls), `{"1":1,"5":1,"6":1,"9":1}`; got != want {
+		t.Errorf("slot lookups = %s, want %s (each ID once, a miss included)", got, want)
+	}
+	if got, want := jsonOf(t, names.calls), `{"1254":1,"1328":1}`; got != want {
+		t.Errorf("component lookups = %s, want %s (each ID once)", got, want)
+	}
+}
+
 func TestGet_UnresolvedNamesAreDroppedNotErrors(t *testing.T) {
 	p := &fakePublicESI{detail: sampleSkinr()}
 	p.detail.ShipTypeId = 1 // fakeTypes has no name for it
@@ -400,6 +435,57 @@ func TestPrivateOperationsPropagateOpenAndESIErrors(t *testing.T) {
 			if err := run(svc); !errors.Is(err, errBoom) {
 				t.Errorf("%s, %s: err = %v, want wrapping errBoom", name, label, err)
 			}
+		}
+	}
+}
+
+// The private tools' error text is what the MCP tools always said: the
+// not-found text names the character, the open and ESI failures do not.
+func TestPrivateOperationsErrorTextIsExact(t *testing.T) {
+	ctx := context.Background()
+	failingOpen := func(context.Context, int32) (*fakeCharacterESI, error) { return nil, errBoom }
+	failingESI := func(context.Context, int32) (*fakeCharacterESI, error) { return &fakeCharacterESI{err: errBoom}, nil }
+	call := map[string]struct {
+		run                         func(*skinr.Service, int32) error
+		notFound, openFails, esiErr string
+	}{
+		"licenses": {func(s *skinr.Service, id int32) error {
+			_, err := s.Licenses(ctx, skinr.LicensesInput{CharacterID: id})
+			return err
+		}, "list character skinr licenses for character %d: character not found", "list character skinr licenses: boom", "list character skinr licenses: boom"},
+		"component licenses": {func(s *skinr.Service, id int32) error {
+			_, err := s.ComponentLicenses(ctx, skinr.ComponentLicensesInput{CharacterID: id})
+			return err
+		}, "list character skinr component licenses for character %d: character not found", "list character skinr component licenses: boom", "list character skinr component licenses: boom"},
+		"posted listings": {func(s *skinr.Service, id int32) error {
+			_, err := s.PostedListings(ctx, skinr.PostedListingsInput{CharacterID: id})
+			return err
+		}, "list character paragon hub skinr listings for character %d: character not found", "list character paragon hub skinr listings: boom", "list character paragon hub skinr listings: boom"},
+		"for character": {func(s *skinr.Service, id int32) error {
+			_, err := s.ListingsForCharacter(ctx, skinr.ListingsForCharacterInput{CharacterID: id})
+			return err
+		}, "list paragon hub skinr listings for character %d: character not found", "list paragon hub skinr listings for character: boom", "list paragon hub skinr listings for character: boom"},
+		"for corporation": {func(s *skinr.Service, id int32) error {
+			_, err := s.ListingsForCorporation(ctx, skinr.ListingsForCorporationInput{CharacterID: id, CorporationID: 1})
+			return err
+		}, "list paragon hub skinr listings for corporation for character %d: character not found", "list paragon hub skinr listings for corporation: boom", "list paragon hub skinr listings for corporation: boom"},
+		"for alliance": {func(s *skinr.Service, id int32) error {
+			_, err := s.ListingsForAlliance(ctx, skinr.ListingsForAllianceInput{CharacterID: id, AllianceID: 1})
+			return err
+		}, "list paragon hub skinr listings for alliance for character %d: character not found", "list paragon hub skinr listings for alliance: boom", "list paragon hub skinr listings for alliance: boom"},
+	}
+	for name, tc := range call {
+		svc := func(open func(context.Context, int32) (*fakeCharacterESI, error)) *skinr.Service {
+			return skinr.New(open, func() *fakePublicESI { return &fakePublicESI{} }, storeWithPilot(t), fakeTypes{}, &fakeSDE{}, "test-agent")
+		}
+		if got, want := tc.run(svc(failingESI), 1).Error(), fmt.Sprintf(tc.notFound, 1); got != want {
+			t.Errorf("%s, unknown character: %q, want %q", name, got, want)
+		}
+		if got := tc.run(svc(failingOpen), 7).Error(); got != tc.openFails {
+			t.Errorf("%s, open fails: %q, want %q", name, got, tc.openFails)
+		}
+		if got := tc.run(svc(failingESI), 7).Error(); got != tc.esiErr {
+			t.Errorf("%s, ESI fails: %q, want %q", name, got, tc.esiErr)
 		}
 	}
 }

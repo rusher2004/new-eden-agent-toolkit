@@ -164,9 +164,20 @@ type ListingsForCharacterOutput struct {
 // An unknown character fails with character.ErrNotFound before any ESI client
 // is opened.
 func (s *Service) ListingsForCharacter(ctx context.Context, in ListingsForCharacterInput) (ListingsForCharacterOutput, error) {
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, "list paragon hub skinr listings for character")
+	// Not character.Open: it appends " for character N" to its what, which
+	// this tool's name already ends in, and the tool's text has always been
+	// "...for character N: character not found" but "...for character: <cause>"
+	// for an open failure, so both are written out as they were.
+	found, err := character.Known(s.characters, in.CharacterID)
 	if err != nil {
 		return ListingsForCharacterOutput{}, err
+	}
+	if !found {
+		return ListingsForCharacterOutput{}, fmt.Errorf("list paragon hub skinr listings for character %d: %w", in.CharacterID, character.ErrNotFound)
+	}
+	client, err := s.openCharacter(ctx, in.CharacterID)
+	if err != nil {
+		return ListingsForCharacterOutput{}, fmt.Errorf("list paragon hub skinr listings for character: %w", err)
 	}
 	items, cursor, err := client.ParagonHubSkinrListingsForCharacter(ctx, in.After, in.Before, in.Limit)
 	if err != nil {

@@ -466,12 +466,6 @@ func TestOperations_KindsAndDescriptions(t *testing.T) {
 	}
 }
 
-//go:fix inline
-func ptr(n int64) *int64 { return new(n) }
-
-//go:fix inline
-func boolPtr(b bool) *bool { return new(b) }
-
 // deref words a pointer for a failure message: nil reads as "absent".
 func deref[T any](p *T) any {
 	if p == nil {
