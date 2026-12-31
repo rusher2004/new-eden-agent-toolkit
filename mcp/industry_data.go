@@ -117,7 +117,7 @@ func modifierSources(raw []sde.IndustryModifierSource) []industry.ModifierSource
 // facility resolves a saved profile into an industry.Facility using SDE
 // structure and rig data.
 func (p *planner) facility(ctx context.Context, prof config.FacilityProfile) (industry.Facility, error) {
-	sys, err := p.system(ctx, prof.SystemID)
+	sys, err := p.System(ctx, prof.SystemID)
 	if err != nil {
 		return industry.Facility{}, fmt.Errorf("facility %q: %w", prof.Name, err)
 	}

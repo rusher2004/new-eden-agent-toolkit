@@ -59,7 +59,7 @@ func (p *planner) describeFacility(ctx context.Context, prof config.FacilityProf
 	if err != nil {
 		return FacilityView{}, err
 	}
-	sys, err := p.system(ctx, prof.SystemID)
+	sys, err := p.System(ctx, prof.SystemID)
 	if err != nil {
 		return FacilityView{}, err
 	}
@@ -141,7 +141,7 @@ func saveFacilityProfileHandler[C plannerClient, P plannerPublicClient](userAgen
 			}
 			prof.SystemID = st.SystemID
 		} else {
-			ids, err := p.systemIDs(ctx, []string{in.System})
+			ids, err := p.SystemIDs(ctx, []string{in.System})
 			if err != nil {
 				return nil, FacilityView{}, fmt.Errorf("save facility profile: %w", err)
 			}
@@ -176,7 +176,7 @@ func saveFacilityProfileHandler[C plannerClient, P plannerPublicClient](userAgen
 		if err != nil {
 			return nil, FacilityView{}, err
 		}
-		if sys, err := p.system(ctx, prof.SystemID); err == nil {
+		if sys, err := p.System(ctx, prof.SystemID); err == nil {
 			prof.SystemName = sys.Name
 		}
 		if _, err := store.Update(func(cfg *config.Config) error {

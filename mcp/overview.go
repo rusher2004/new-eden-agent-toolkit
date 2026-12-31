@@ -251,7 +251,7 @@ func getLogisticsOverviewHandler[C overviewClient, P plannerPublicClient](userAg
 				unread("location", r.locErr)
 			} else {
 				loc := &OverviewLocation{}
-				if sys, err := p.system(ctx, r.systemID); err != nil {
+				if sys, err := p.System(ctx, r.systemID); err != nil {
 					loc.System = fmt.Sprintf("system %d", r.systemID)
 					unread("location's system", err)
 				} else {

@@ -32,16 +32,6 @@ func addLogisticsReadinessTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddEstimateCyno(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
 }
 
-// addTradeHubTools registers the trade hub and purchase pricing tools.
-func addTradeHubTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListHubProfiles(s, d.store)
-	mcp.AddSaveHubProfile(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddDeleteHubProfile(s, d.store)
-	mcp.AddValidateTradeHub(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddCompareTradeHubs(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddQuoteMarketPurchase(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-}
-
 // addIndustryPlanningTools registers the facility profile and industry
 // calculation tools.
 func addIndustryPlanningTools(s *mcpsdk.Server, d toolDeps) {

@@ -1,6 +1,8 @@
 // Package trade answers questions about the markets: a character's or a
 // corporation's own orders, the live order books of a region or a player
-// structure, ESI's price list, daily price history and the market group tree.
+// structure, ESI's price list, daily price history and the market group tree. It
+// also keeps the trade hubs the user buys and sells at, and prices shopping
+// lists at them (hubs.go), for its own operations and for the planners.
 // Its operations are exposed by the MCP server and the CLI through
 // operation.Operation.
 package trade
@@ -14,7 +16,9 @@ import (
 
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 )
 
 // characterESI is the ESI calls Service makes as a logged-in character.
@@ -24,6 +28,8 @@ type characterESI interface {
 	CorporationMarketOrders(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdOrdersGetInner, int32, error)
 	CorporationMarketOrderHistory(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdOrdersHistoryGetInner, int32, error)
 	StructureMarketOrders(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error)
+	// UniverseStructureDetail is what structure.Get calls.
+	UniverseStructureDetail(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error)
 }
 
 // publicESI is the public ESI calls Service makes.
@@ -34,12 +40,32 @@ type publicESI interface {
 	MarketHistory(ctx context.Context, regionID, typeID int64) ([]esiapi.MarketsRegionIdHistoryGetInner, error)
 	MarketOrders(ctx context.Context, regionID int64, orderType string, typeID int64, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error)
 	MarketTypes(ctx context.Context, regionID int64, page int32) ([]int64, int32, error)
+	// PublicContracts is what contract.ListPublic calls.
+	PublicContracts(ctx context.Context, regionID int64, page int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error)
+	// PublicContractItems is what contract.PublicItems calls.
+	PublicContractItems(ctx context.Context, contractID int64, page int32) ([]esiapi.ContractsPublicItemsContractIdGetInner, int32, error)
 }
 
-// loader is the config call the logged-in check makes. *config.Store
-// satisfies it.
-type loader interface {
+// store is the config calls Service makes: the logged-in check and the saved
+// trade hubs. *config.Store satisfies it.
+type store interface {
 	Load() (config.Config, error)
+	Update(change func(*config.Config) error) ([]config.Change, error)
+}
+
+// staticSDE is the SDE calls the hub operations make. *sde.Store satisfies it.
+type staticSDE interface {
+	itemSDE
+	Station(ctx context.Context, userAgent string, id int64) (sde.Station, bool, error)
+}
+
+// routing is the system lookups and stargate graph of one call. The route
+// planners' own satisfies it, so hubs are measured on the same map routes are
+// planned on.
+type routing interface {
+	systemLookup
+	SystemIDs(ctx context.Context, names []string) ([]int64, error)
+	RouteGraph(ctx context.Context) (*nav.RouteGraph, error)
 }
 
 // typeNames resolves type IDs to names for the additive TypeName fields.
@@ -58,18 +84,24 @@ type placeNames interface {
 type Service struct {
 	openCharacter func(ctx context.Context, characterID int32) (characterESI, error)
 	openPublic    func() publicESI
-	characters    loader
+	store         store
 	types         typeNames
 	places        placeNames
+	static        staticSDE
+	openRouting   func() routing
+	userAgent     string
+	now           func() time.Time
 }
 
 // New returns a Service. openCharacter builds a character's ESI client,
-// openPublic a public one, characters is the logged-in character registry, and
-// types and places resolve names. It is generic so callers outside the package
-// can pass concrete values without naming the unexported interfaces.
-func New[C characterESI, P publicESI, L loader, T typeNames, N placeNames](
+// openPublic a public one, store holds the logged-in characters and the saved
+// hubs, types and places resolve names, static is the SDE and openRouting
+// builds one call's system lookups and stargate graph. now is the clock that
+// dates a hub's validation. It is generic so callers outside the package can
+// pass concrete values without naming the unexported interfaces.
+func New[C characterESI, P publicESI, L store, T typeNames, N placeNames, S staticSDE, R routing](
 	openCharacter func(ctx context.Context, characterID int32) (C, error),
-	openPublic func() P, characters L, types T, places N,
+	openPublic func() P, store L, types T, places N, static S, openRouting func() R, userAgent string, now func() time.Time,
 ) *Service {
 	return &Service{
 		openCharacter: func(ctx context.Context, characterID int32) (characterESI, error) {
@@ -80,10 +112,14 @@ func New[C characterESI, P publicESI, L loader, T typeNames, N placeNames](
 			}
 			return c, nil
 		},
-		openPublic: func() publicESI { return openPublic() },
-		characters: characters,
-		types:      types,
-		places:     places,
+		openPublic:  func() publicESI { return openPublic() },
+		store:       store,
+		types:       types,
+		places:      places,
+		static:      static,
+		openRouting: func() routing { return openRouting() },
+		userAgent:   userAgent,
+		now:         now,
 	}
 }
 
@@ -123,6 +159,24 @@ func (s *Service) Operations() []operation.Operation {
 		operation.New("list_structure_market_orders",
 			"List live market orders in a player structure, using a logged-in character's docking access to authorize.",
 			operation.Read, s.StructureBook),
+		operation.New("list_hub_profiles",
+			"List the trade hubs to buy and sell at (~/.neat/hubs.yaml): the five NPC hubs, the player markets near Jita and the Amamake Keepstar to start with, plus any the user saved. Each has its kind (NPC station or player structure), tier, system and region, what it's good for, its latest validation, and whether that validation is stale. The first hub is the default for pricing.",
+			operation.Read, s.ListHubs),
+		operation.New("save_hub_profile",
+			"Save a trade hub, or update one: its name, system and region are read from the game (a player structure needs a character with docking access, which neat then uses to read its market). Records the user's tier, traits and notes. Returns every value it changed. Writes to ~/.neat/hubs.yaml only.",
+			operation.Write, s.SaveHub),
+		operation.New("delete_hub_profile",
+			"Delete a trade hub from ~/.neat/hubs.yaml. A built-in hub the user deletes stays deleted.",
+			operation.Write, s.DeleteHub),
+		operation.New("validate_trade_hub",
+			"Measure how good a trade hub is on live ESI data and record the dated result on it: how many of a basket of 24 everyday goods it has for sale (or a basket you give), with its sell and buy order counts, and optionally its public contracts by value with the capital ship groups on offer (the check for a capital market). Works for a saved hub or a new station or structure ID, which it then saves. Run it before relying on a hub whose validation is stale. Writes to ~/.neat/hubs.yaml only.",
+			operation.Write, s.ValidateHub),
+		operation.New("compare_trade_hubs",
+			"Rank trade hubs for a shopping list: how many items each supplies in full, the total walking each hub's live order book, and, with from, the gate jumps from a system such as the staging system. Use it to find the nearest hub that actually stocks what a plan needs.",
+			operation.Read, s.CompareHubs),
+		operation.New("quote_market_purchase",
+			"Price a shopping list against a trade hub's live sell order book, walking depth for the full quantity; returns average and total per item, shortfalls, volume, and an in-game Multibuy list.",
+			operation.Read, s.QuotePurchase),
 	}
 }
 
@@ -287,7 +341,7 @@ type CharacterOrdersOutput struct {
 // CharacterOrders lists a logged-in character's open market orders.
 func (s *Service) CharacterOrders(ctx context.Context, in CharacterOrdersInput) (CharacterOrdersOutput, error) {
 	const what = "list character market orders"
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return CharacterOrdersOutput{}, err
 	}
@@ -324,7 +378,7 @@ type CharacterHistoryOutput struct {
 // from the last 90 days.
 func (s *Service) CharacterHistory(ctx context.Context, in CharacterHistoryInput) (CharacterHistoryOutput, error) {
 	const what = "list character market order history"
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return CharacterHistoryOutput{}, err
 	}
@@ -363,7 +417,7 @@ type CorporationOrdersOutput struct {
 // logged-in character's roles.
 func (s *Service) CorporationOrders(ctx context.Context, in CorporationOrdersInput) (CorporationOrdersOutput, error) {
 	const what = "list corporation market orders"
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return CorporationOrdersOutput{}, err
 	}
@@ -403,7 +457,7 @@ type CorporationHistoryOutput struct {
 // the last 90 days through a logged-in character's roles.
 func (s *Service) CorporationHistory(ctx context.Context, in CorporationHistoryInput) (CorporationHistoryOutput, error) {
 	const what = "list corporation market order history"
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return CorporationHistoryOutput{}, err
 	}
@@ -611,7 +665,7 @@ type StructureBookOutput struct {
 // authorization check.
 func (s *Service) StructureBook(ctx context.Context, in StructureBookInput) (StructureBookOutput, error) {
 	const what = "list structure market orders"
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return StructureBookOutput{}, err
 	}

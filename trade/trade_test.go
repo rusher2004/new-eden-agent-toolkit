@@ -12,6 +12,7 @@ import (
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
 
@@ -152,6 +153,24 @@ func (r registry) Load() (config.Config, error) {
 	return config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}, nil
 }
 
+func (r registry) Update(func(*config.Config) error) ([]config.Change, error) {
+	return nil, errors.New("the market data operations change no saved state")
+}
+
+// UniverseStructureDetail, PublicContracts and PublicContractItems belong to
+// the hub operations, whose tests fake them in hubs_test.go.
+func (m *market) UniverseStructureDetail(context.Context, int64) (*esiapi.UniverseStructuresStructureIdGet, error) {
+	return nil, errors.New("market: UniverseStructureDetail is not faked")
+}
+
+func (m *market) PublicContracts(context.Context, int64, int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error) {
+	return nil, 0, errors.New("market: PublicContracts is not faked")
+}
+
+func (m *market) PublicContractItems(context.Context, int64, int32) ([]esiapi.ContractsPublicItemsContractIdGetInner, int32, error) {
+	return nil, 0, errors.New("market: PublicContractItems is not faked")
+}
+
 // service builds a Service whose character and public clients are m, and
 // counts the character clients it opened.
 func service(m *market, n *names) (*trade.Service, *int) {
@@ -160,7 +179,7 @@ func service(m *market, n *names) (*trade.Service, *int) {
 		*opened++
 		return m, nil
 	}
-	return trade.New(open, func() *market { return m }, registry{}, n, n), opened
+	return trade.New(open, func() *market { return m }, registry{}, n, n, hubSDE{}, newHubRouting, "test", hubClock), opened
 }
 
 func jsonOf(t *testing.T, v any) string {
@@ -314,7 +333,7 @@ func TestCharacterScopedOperations_Failures(t *testing.T) {
 			}
 
 			failOpen := trade.New(func(context.Context, int32) (*market, error) { return nil, errNoAuth },
-				func() *market { return m }, registry{}, fixtureNames(), fixtureNames())
+				func() *market { return m }, registry{}, fixtureNames(), fixtureNames(), hubSDE{}, newHubRouting, "test", hubClock)
 			err = call(failOpen, 7)
 			if want := what + ": no refresh token"; err == nil || err.Error() != want || !errors.Is(err, errNoAuth) {
 				t.Errorf("open error: err = %v, want %q wrapping errNoAuth", err, want)
@@ -543,12 +562,8 @@ func TestPrices_MapsEveryPriceAndKeepsTheClientsError(t *testing.T) {
 	}
 }
 
-func TestOperations_NamesKindsAndDescriptionsOfAllEleven(t *testing.T) {
+func TestOperations_NamesKindsAndDescriptions(t *testing.T) {
 	svc, _ := service(&market{}, fixtureNames())
-	got := map[string]string{}
-	for _, op := range svc.Operations() {
-		got[op.Name] = op.Description
-	}
 	want := map[string]string{
 		"list_character_market_orders":          "List a logged-in EVE Online character's open market orders.",
 		"list_character_market_order_history":   "List a logged-in EVE Online character's cancelled/expired market orders from the last 90 days.",
@@ -561,6 +576,20 @@ func TestOperations_NamesKindsAndDescriptionsOfAllEleven(t *testing.T) {
 		"list_market_orders":                    "List live market orders in a region, optionally filtered to one item type (public data, no character required).",
 		"list_market_types":                     "List the item type IDs with at least one active market order in a region (public data, no character required).",
 		"list_structure_market_orders":          "List live market orders in a player structure, using a logged-in character's docking access to authorize.",
+		"list_hub_profiles":                     "List the trade hubs to buy and sell at (~/.neat/hubs.yaml): the five NPC hubs, the player markets near Jita and the Amamake Keepstar to start with, plus any the user saved. Each has its kind (NPC station or player structure), tier, system and region, what it's good for, its latest validation, and whether that validation is stale. The first hub is the default for pricing.",
+		"save_hub_profile":                      "Save a trade hub, or update one: its name, system and region are read from the game (a player structure needs a character with docking access, which neat then uses to read its market). Records the user's tier, traits and notes. Returns every value it changed. Writes to ~/.neat/hubs.yaml only.",
+		"delete_hub_profile":                    "Delete a trade hub from ~/.neat/hubs.yaml. A built-in hub the user deletes stays deleted.",
+		"validate_trade_hub":                    "Measure how good a trade hub is on live ESI data and record the dated result on it: how many of a basket of 24 everyday goods it has for sale (or a basket you give), with its sell and buy order counts, and optionally its public contracts by value with the capital ship groups on offer (the check for a capital market). Works for a saved hub or a new station or structure ID, which it then saves. Run it before relying on a hub whose validation is stale. Writes to ~/.neat/hubs.yaml only.",
+		"compare_trade_hubs":                    "Rank trade hubs for a shopping list: how many items each supplies in full, the total walking each hub's live order book, and, with from, the gate jumps from a system such as the staging system. Use it to find the nearest hub that actually stocks what a plan needs.",
+		"quote_market_purchase":                 "Price a shopping list against a trade hub's live sell order book, walking depth for the full quantity; returns average and total per item, shortfalls, volume, and an in-game Multibuy list.",
+	}
+	writes := map[string]bool{"save_hub_profile": true, "delete_hub_profile": true, "validate_trade_hub": true}
+	got := map[string]string{}
+	for _, op := range svc.Operations() {
+		got[op.Name] = op.Description
+		if isWrite := op.Kind == operation.Write; isWrite != writes[op.Name] {
+			t.Errorf("%s: write = %v, want %v", op.Name, isWrite, writes[op.Name])
+		}
 	}
 	if len(got) != len(want) {
 		t.Errorf("%d operations, want %d", len(got), len(want))

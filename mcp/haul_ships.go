@@ -14,6 +14,9 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 )
 
+// shipCategoryID is the SDE category of ships.
+const shipCategoryID = 6
+
 // cynoClass is the class list_haul_ships gives a ship that's in none of the
 // hull classes but has a cyno generator fitted.
 const cynoClass = "cyno ship"
@@ -260,7 +263,7 @@ func (p *planner) haulShips(ctx context.Context, cfg config.Config, o haulShipOw
 			}
 		}
 		if system != 0 {
-			if sys, err := p.system(ctx, system); err == nil {
+			if sys, err := p.System(ctx, system); err == nil {
 				s.System = sys.Name
 				s.SecurityDisplay, s.SecurityColor = nav.SecurityLabel(sys.Security), nav.SecurityColor(sys.Security)
 				if kind == "solar_system" {

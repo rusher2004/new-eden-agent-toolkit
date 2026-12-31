@@ -17,6 +17,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
 
 type PlanBuildInput struct {
@@ -92,7 +93,7 @@ type PlanBuildOutput struct {
 	Cost        []CostLine         `json:"cost"`
 	Decisions   []DecisionLine     `json:"decisions"`
 	BuildVsBuy  []BuildBuyView     `json:"buildVsBuy,omitempty"`
-	Shopping    []QuoteLine        `json:"shopping"`
+	Shopping    []trade.QuoteLine  `json:"shopping"`
 	Multibuy    string             `json:"multibuy" jsonschema:"every purchase, for the in-game Multibuy; per-load lists are under haul"`
 	OreMix      *SolveOreMixOutput `json:"oreMix,omitempty"`
 	ShuttleM3   float64            `json:"refinedMineralsToShuttleM3,omitempty"`
@@ -134,9 +135,7 @@ func planBuildHandler[C plannerClient, P plannerPublicClient](userAgent string, 
 
 func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOutput, error) {
 	var out PlanBuildOutput
-	if p.fallbackMarketCharacter == 0 {
-		p.fallbackMarketCharacter = in.CharacterID
-	}
+	p.prices.SetFallbackMarketCharacter(in.CharacterID)
 	pid, err := p.resolveType(ctx, in.Product)
 	if err != nil {
 		return out, err

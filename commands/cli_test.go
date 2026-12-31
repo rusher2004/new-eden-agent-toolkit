@@ -679,7 +679,7 @@ func marketOps(t *testing.T) (ops []operation.Operation, opened *[]int32) {
 		*opened = append(*opened, id)
 		return fakeMemberESI{}, nil
 	}
-	return trade.New(open, func() fakePublicESI { return fakePublicESI{} }, onePilot{}, numberedNames{}, numberedNames{}).Operations(), opened
+	return trade.New(open, func() fakePublicESI { return fakePublicESI{} }, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(), opened
 }
 
 // market orders is one command for four operations: --region reads a
@@ -796,7 +796,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
-		trade.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		trade.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 
@@ -1158,7 +1158,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
-		trade.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
+		trade.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 	for _, tc := range []struct {
@@ -3277,8 +3277,23 @@ func (fakeStructureSDE) TypeBasics(_ context.Context, _ string, ids []int64) (ma
 }
 
 func (fakeStructureSDE) RoutingSystems(context.Context, string) ([]sde.RoutingSystem, error) {
-	return []sde.RoutingSystem{{ID: 30000142, Name: "Jita"}, {ID: 30002187, Name: "Amarr"}}, nil
+	return []sde.RoutingSystem{{ID: 30000142, Name: "Jita", RegionID: 10000002, RegionName: "The Forge", Security: 0.945913}, {ID: 30002187, Name: "Amarr", RegionID: 10000043, RegionName: "Domain", Security: 1}}, nil
 }
+
+func (fakeStructureSDE) TypesByName(_ context.Context, _ string, names []string) (map[string]int64, error) {
+	out := map[string]int64{}
+	if slices.Contains(names, "Tritanium") {
+		out["Tritanium"] = 34
+	}
+	return out, nil
+}
+
+func (fakeStructureSDE) StargateConnections(context.Context, string) ([][2]int64, error) {
+	return [][2]int64{{30000142, 30002187}}, nil
+}
+
+// fakeRouting is the planners' own routing over fakeStructureSDE.
+func fakeRouting() *mcp.Routing { return mcp.NewRouting("test-agent", fakeStructureSDE{}) }
 
 // The saved-structure commands and tools write the same records: through both
 // adapters, over separate config directories, every result is byte-for-byte
@@ -3339,5 +3354,168 @@ func TestCLIAndMCPWriteTheSameStructureRecords(t *testing.T) {
 	}
 	if !strings.Contains(string(fromCLI), "60008494") || strings.Contains(string(fromCLI), "60003760") {
 		t.Errorf("structures.yaml = %s, want only the station that wasn't deleted", fromCLI)
+	}
+}
+
+// hubMarketESI answers a region's order book with one sell order at the
+// region's hub for every type, and has one public contract at Jita 4-4.
+type hubMarketESI struct{ fakePublicESI }
+
+func (hubMarketESI) MarketOrders(_ context.Context, regionID int64, orderType string, typeID int64, _ int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error) {
+	station, ok := map[int64]int64{10000002: 60003760, 10000043: 60008494}[regionID]
+	if !ok || orderType == "buy" {
+		return nil, 1, nil
+	}
+	return []esiapi.MarketsRegionIdOrdersGetInner{{TypeId: typeID, Price: float64(typeID), VolumeRemain: 100, LocationId: station}}, 1, nil
+}
+
+func (hubMarketESI) PublicContracts(context.Context, int64, int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error) {
+	price, station := 2e9, int64(60003760)
+	return []esiapi.ContractsPublicRegionIdGetInner{{ContractId: 1, Type: "item_exchange", Price: &price, StartLocationId: &station}}, 1, nil
+}
+
+func (hubMarketESI) PublicContractItems(context.Context, int64, int32) ([]esiapi.ContractsPublicItemsContractIdGetInner, int32, error) {
+	return []esiapi.ContractsPublicItemsContractIdGetInner{{TypeId: 28846, Quantity: 1, IsIncluded: true}}, 1, nil
+}
+
+// hubOps builds the trade operations over a real config store in a new
+// directory, with character 7 logged in, and returns the directory.
+func hubOps(t *testing.T) ([]operation.Operation, string) {
+	t.Helper()
+	dir := t.TempDir()
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
+		t.Fatal(err)
+	}
+	clock := func() time.Time { return time.Date(2026, 11, 20, 15, 4, 5, 0, time.UTC) }
+	return trade.New(func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil },
+		func() hubMarketESI { return hubMarketESI{} }, store, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", clock).Operations(), dir
+}
+
+// The trade hub commands and tools answer the same and leave the same
+// hubs.yaml: through both adapters, over separate config directories, every
+// result and then the file are byte-for-byte the same.
+func TestCLIAndMCPUseTheSameTradeHubs(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	cliOps, cliDir := hubOps(t)
+	mcpOps, mcpDir := hubOps(t)
+	for _, tc := range []struct {
+		args []string
+		tool string
+		in   string
+		want string
+	}{
+		{[]string{"market", "hub", "list"}, "list_hub_profiles", `{}`, `"validationStale":true`},
+		// With no basket the 24 everyday goods are checked, from flags alone.
+		{[]string{"market", "hub", "validate", "--hub", "Jita", "--contracts"}, "validate_trade_hub", `{"hub":"Jita","contracts":true}`,
+			`"validation":{"basket":{"buyOrders":0,"of":24,"sellOrders":24,"stocked":24},"contracts":{"over10b":0,"over1b":1,"public":1},"date":"2026-11-20"}`},
+		{[]string{"market", "hub", "validate", "--json", `{"hub":"Amarr","basket":[{"name":"Tritanium","quantity":0},{"typeId":35,"quantity":0}]}`}, "validate_trade_hub",
+			`{"hub":"Amarr","basket":[{"name":"Tritanium","quantity":0},{"typeId":35,"quantity":0}]}`, `"of":2,"sellOrders":2,"stocked":2`},
+		{[]string{"market", "hub", "validate", "--hub", "1022167642188", "--character", "7"}, "validate_trade_hub",
+			`{"hub":"1022167642188","characterId":7}`, `"readVia":{"id":7,"name":"Test Pilot"}`},
+		{[]string{"market", "hub", "save", "--id", "60003760", "--name", "Jita 4-4", "--traits", "busy", "--notes", "my default"}, "save_hub_profile",
+			`{"id":60003760,"name":"Jita 4-4","traits":["busy"],"notes":"my default"}`, `"name":"Jita 4-4","notes":"my default"`},
+		{[]string{"market", "hub", "save", "--id", "1000000000001", "--character", "7", "--tier", "lowsec"}, "save_hub_profile",
+			`{"id":1000000000001,"characterId":7,"tier":"lowsec"}`, `"name":"Structure 1000000000001"`},
+		{[]string{"market", "hub", "compare", "--json", `{"items":[{"typeId":34,"quantity":10}],"hubs":["Jita 4-4","Amarr"],"from":"Amarr"}`}, "compare_trade_hubs",
+			`{"items":[{"typeId":34,"quantity":10}],"hubs":["Jita 4-4","Amarr"],"from":"Amarr"}`, `"jumps":1`},
+		{[]string{"market", "quote", "--json", `{"items":[{"name":"Tritanium","quantity":10},{"typeId":35,"quantity":200}]}`}, "quote_market_purchase",
+			`{"items":[{"name":"Tritanium","quantity":10},{"typeId":35,"quantity":200}]}`, `"shortfall":100`},
+		{[]string{"market", "hub", "delete", "--hub", "Amarr"}, "delete_hub_profile", `{"hub":"Amarr"}`, `"deleted":"Amarr VIII (Oris) - Emperor Family Academy"`},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var in map[string]any
+			if err := json.Unmarshal([]byte(tc.in), &in); err != nil {
+				t.Fatal(err)
+			}
+			fromCLI := throughCLI(t, cli.DefaultTable(), cliOps, tc.args...)
+			fromMCP := throughMCP(t, mcpOps, tc.tool, in)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+			// The writes so far left both files the same.
+			if cliFile, mcpFile := readHubs(t, cliDir), readHubs(t, mcpDir); cliFile != mcpFile {
+				t.Errorf("hubs.yaml differs:\nCLI:\n%s\nMCP:\n%s", cliFile, mcpFile)
+			}
+		})
+	}
+	file := readHubs(t, cliDir)
+	for _, want := range []string{"name: Jita 4-4", "date: \"2026-11-20\"", "Structure 1000000000001"} {
+		if !strings.Contains(file, want) {
+			t.Errorf("hubs.yaml lacks %q:\n%s", want, file)
+		}
+	}
+	if strings.Contains(file, "60008494") {
+		t.Errorf("hubs.yaml still has the deleted hub:\n%s", file)
+	}
+}
+
+func readHubs(t *testing.T, dir string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "hubs.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// quote and compare take their shopping list through --json: without it they
+// are usage errors naming items, and their help says how to give each item.
+func TestCLI_QuoteAndCompareNeedItemsThroughJSON(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ops, _ := hubOps(t)
+	for _, args := range [][]string{{"market", "quote", "--hub", "Jita"}, {"market", "hub", "compare", "--from", "Jita"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			stdout, stderr, code := exitOf(t, ops, args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, "items") {
+				t.Errorf("exit %d stdout %q stderr %q, want 2, nothing and items named", code, stdout, stderr)
+			}
+			help, _, _ := exitOf(t, ops, append(args[:len(args)-2:len(args)-2], "--help")...)
+			for _, want := range []string{"--json", "items", "name", "typeId", "quantity"} {
+				if !strings.Contains(help, want) {
+					t.Errorf("help lacks %q:\n%s", want, help)
+				}
+			}
+		})
+	}
+}
+
+// A hub the CLI can't use is a usage error (exit 2) in the CLI's own words;
+// MCP clients read tool and input names.
+func TestCLIAndMCPWordHubErrorsTheirOwnWay(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	ops, _ := hubOps(t)
+	const needs = "Amamake - 5 times nearly AT winners is a player structure, so its market can only be read through a character with docking access: "
+	const notStation = "1000000000009 isn't an NPC station, so it's read as a player structure, which needs %s: a logged-in character with docking access"
+	for _, tc := range []struct {
+		args     []string
+		tool     string
+		in       map[string]any
+		cli, mcp string
+	}{
+		{[]string{"market", "quote", "--json", `{"hub":"Amamake","items":[{"typeId":34,"quantity":1}]}`}, "quote_market_purchase",
+			map[string]any{"hub": "Amamake", "items": []map[string]any{{"typeId": 34, "quantity": 1}}},
+			needs + "pass --character, or run neat market hub validate with one so neat remembers it",
+			needs + "pass characterId, or run validate_trade_hub with one so neat remembers it"},
+		{[]string{"market", "hub", "save", "--id", "1000000000009"}, "save_hub_profile", map[string]any{"id": 1000000000009},
+			"save hub profile: " + fmt.Sprintf(notStation, "--character"), "save hub profile: " + fmt.Sprintf(notStation, "characterId")},
+		{[]string{"market", "hub", "validate", "--hub", "1000000000009"}, "validate_trade_hub", map[string]any{"hub": "1000000000009"},
+			"validate trade hub: " + fmt.Sprintf(notStation, "--character"), "validate trade hub: " + fmt.Sprintf(notStation, "characterId")},
+		{[]string{"market", "hub", "delete", "--hub", "Nowhere"}, "delete_hub_profile", map[string]any{"hub": "Nowhere"},
+			`no hub named "Nowhere"`, `no hub named "Nowhere"`},
+		{[]string{"market", "hub", "compare", "--json", `{"from":"Jitta","items":[{"typeId":34,"quantity":1}]}`}, "compare_trade_hubs",
+			map[string]any{"from": "Jitta", "items": []map[string]any{{"typeId": 34, "quantity": 1}}}, `unknown system "Jitta"`, `unknown system "Jitta"`},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			if got := errorThroughCLIWithExit(t, ops, 2, tc.args...); got != tc.cli {
+				t.Errorf("CLI error %q, want %q", got, tc.cli)
+			}
+			if got := errorThroughMCP(t, ops, tc.tool, tc.in); got != tc.mcp {
+				t.Errorf("MCP error %q, want %q", got, tc.mcp)
+			}
+		})
 	}
 }

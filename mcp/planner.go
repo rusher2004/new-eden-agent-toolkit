@@ -11,10 +11,10 @@ import (
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
-	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
+	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
@@ -53,14 +53,8 @@ type corporationAssetNamesESI interface {
 	CorporationAssetNames(ctx context.Context, corporationID int64, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
 }
 
-// universeStructureESI is the ESI call the planner family reads a structure
-// with: the trade hub tools pass the client to structure.Get, which calls it.
-type universeStructureESI interface {
-	UniverseStructureDetail(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error)
-}
-
 // plannerClient is the authenticated ESI calls the planner's reads make:
-// skills, contacts for standings, structure markets and details, implants,
+// skills, contacts for standings, structure markets, implants,
 // industry jobs, blueprints and assets, each interface declared beside the
 // function that uses it. A handler whose own reads need more declares an
 // interface that embeds it.
@@ -68,7 +62,6 @@ type plannerClient interface {
 	characterSkillsESI
 	plannerContactsESI
 	plannerStructureOrdersESI
-	universeStructureESI
 	characterImplantsESI
 	characterIndustryJobsESI
 	corporationIndustryJobsESI
@@ -81,8 +74,8 @@ type plannerClient interface {
 }
 
 // plannerPublicClient is the public ESI calls the planner's reads make:
-// sovereignty, incursions, kills, affiliations, prices, indices, order books,
-// public contracts and name lookups.
+// sovereignty, incursions, kills, affiliations, prices, indices, order books
+// and name lookups.
 type plannerPublicClient interface {
 	// SovereigntySystems is the sovereignty map route planning reads.
 	SovereigntySystems(ctx context.Context) ([]esiapi.SovereigntySystemsSolarsystem, error)
@@ -95,10 +88,6 @@ type plannerPublicClient interface {
 	plannerOrdersESI
 	// UniverseNamesByID is what universe.ResolveNames calls.
 	UniverseNamesByID(ctx context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error)
-	// PublicContracts is what contract.ListPublic calls.
-	PublicContracts(ctx context.Context, regionID int64, page int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error)
-	// PublicContractItems is what contract.PublicItems calls.
-	PublicContractItems(ctx context.Context, contractID int64, page int32) ([]esiapi.ContractsPublicItemsContractIdGetInner, int32, error)
 	// CharacterAffiliations is what character.Affiliations calls.
 	CharacterAffiliations(ctx context.Context, characterIDs []int64) ([]esiapi.CharactersAffiliationPostInner, error)
 }
@@ -123,8 +112,7 @@ type plannerSDE interface {
 	PublishedTypesInGroups(ctx context.Context, userAgent string, groupIDs []int64) ([]sde.TypeBasic, error)
 	PublishedTypesWithEffect(ctx context.Context, userAgent, effectName string) ([]sde.TypeBasic, error)
 	RigInfo(ctx context.Context, userAgent string, typeID int64) (sde.Rig, bool, error)
-	RoutingSystems(ctx context.Context, userAgent string) ([]sde.RoutingSystem, error)
-	StargateConnections(ctx context.Context, userAgent string) ([][2]int64, error)
+	routingSDE
 	Station(ctx context.Context, userAgent string, id int64) (sde.Station, bool, error)
 	TargetFilters(ctx context.Context, userAgent string) (map[int64]sde.TargetFilter, error)
 	Type(ctx context.Context, userAgent string, id int64) (sde.Type, bool, error)
@@ -158,30 +146,97 @@ type plannerPricesESI interface {
 }
 
 // plannerOrdersESI is the public ESI call the planner reads region order
-// books through; trade.Orders makes it.
+// books through; trade.Pricer makes it.
 type plannerOrdersESI interface {
 	MarketOrders(ctx context.Context, regionID int64, orderType string, typeID int64, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error)
 }
 
 // plannerStructureOrdersESI is the ESI call the planner reads structure
-// markets through; trade.StructureOrders makes it.
+// markets through; trade.Pricer makes it.
 type plannerStructureOrdersESI interface {
 	StructureMarketOrders(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error)
 }
 
-// fetchSellOrders returns every sell order for a type in a region.
-func fetchSellOrders(ctx context.Context, client plannerOrdersESI, regionID, typeID int64) ([]market.Order, error) {
-	raw, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]trade.MarketOrderBookEntry, int32, error) {
-		return trade.Orders(ctx, client, regionID, "sell", typeID, page)
-	})
-	if err != nil {
-		return nil, fmt.Errorf("sell orders for type %d: %w", typeID, err)
+// routingSDE is the SDE calls Routing makes.
+type routingSDE interface {
+	RoutingSystems(ctx context.Context, userAgent string) ([]sde.RoutingSystem, error)
+	StargateConnections(ctx context.Context, userAgent string) ([][2]int64, error)
+}
+
+// Routing looks up solar systems and builds the stargate graph routes are
+// planned on, reading each from the SDE once. Every planner has one; it is
+// exported so the trade hub operations measure jumps on the same graph.
+type Routing struct {
+	userAgent string
+	sde       routingSDE
+	systems   map[int64]sde.RoutingSystem
+	graph     *nav.RouteGraph
+}
+
+// NewRouting returns a Routing for one call.
+func NewRouting[S routingSDE](userAgent string, sdeStore S) *Routing {
+	return &Routing{userAgent: userAgent, sde: sdeStore}
+}
+
+// System returns the solar system with this ID.
+func (r *Routing) System(ctx context.Context, id int64) (sde.RoutingSystem, error) {
+	if r.systems == nil {
+		all, err := r.sde.RoutingSystems(ctx, r.userAgent)
+		if err != nil {
+			return sde.RoutingSystem{}, err
+		}
+		r.systems = make(map[int64]sde.RoutingSystem, len(all))
+		for _, s := range all {
+			r.systems[s.ID] = s
+		}
 	}
-	out := make([]market.Order, 0, len(raw))
-	for _, o := range raw {
-		out = append(out, market.Order{Price: o.Price, Volume: o.VolumeRemain, LocationID: o.LocationID})
+	s, ok := r.systems[id]
+	if !ok {
+		return sde.RoutingSystem{}, fmt.Errorf("unknown solar system %d", id)
+	}
+	return s, nil
+}
+
+// SystemIDs resolves system names to IDs via the routing system list.
+func (r *Routing) SystemIDs(ctx context.Context, names []string) ([]int64, error) {
+	if _, err := r.System(ctx, 30000142); err != nil && r.systems == nil {
+		return nil, err
+	}
+	byName := map[string]int64{}
+	for id, s := range r.systems {
+		byName[strings.ToLower(s.Name)] = id
+	}
+	out := make([]int64, 0, len(names))
+	for _, n := range names {
+		id, ok := byName[strings.ToLower(strings.TrimSpace(n))]
+		if !ok {
+			return nil, operation.BadInput(fmt.Errorf("unknown system %q", n))
+		}
+		out = append(out, id)
 	}
 	return out, nil
+}
+
+// RouteGraph returns the graph of every system and stargate.
+func (r *Routing) RouteGraph(ctx context.Context) (*nav.RouteGraph, error) {
+	if r.graph != nil {
+		return r.graph, nil
+	}
+	sys, err := r.sde.RoutingSystems(ctx, r.userAgent)
+	if err != nil {
+		return nil, err
+	}
+	gates, err := r.sde.StargateConnections(ctx, r.userAgent)
+	if err != nil {
+		return nil, err
+	}
+	rs := make([]nav.RouteSystem, len(sys))
+	for i, s := range sys {
+		rs[i] = nav.RouteSystem{ID: s.ID, Name: s.Name, ConstellationID: s.ConstellationID, RegionID: s.RegionID, RegionName: s.RegionName,
+			Security: s.Security, Pos: nav.Position{X: s.X, Y: s.Y, Z: s.Z}, HasNPCStation: s.HasNPCStation}
+	}
+	r.graph = nav.NewRouteGraph(rs, gates)
+	return r.graph, nil
 }
 
 // planner gathers SDE, ESI and config inputs for the industry tools and
@@ -193,28 +248,70 @@ type planner struct {
 	store         plannerConfig
 	sde           plannerSDE
 
+	// Routing looks up solar systems and holds the stargate graph.
+	*Routing
+	// prices reads hubs, order books and quotes.
+	prices *trade.Pricer
+
 	mu       sync.Mutex
 	recipes  map[int64]*industry.Recipe // nil value = not buildable
 	basics   map[int64]sde.TypeBasic
 	filters  map[int64]industry.TargetFilter
-	systems  map[int64]sde.RoutingSystem
-	graph    *nav.RouteGraph
 	adjusted map[int64]float64
 	indices  map[int64]map[string]float64
 	skillsBy map[int32]map[int64]int
-	// marketCharacter reads a structure hub's market when set; otherwise
-	// the hub's saved read_via character does.
-	marketCharacter int32
-	// fallbackMarketCharacter reads a structure hub's market only when
-	// neither marketCharacter nor the hub's read_via is set: a character
-	// the call names for another job (builder, refiner), who may lack
-	// docking access where read_via has it.
-	fallbackMarketCharacter int32
 }
 
 func newPlanner(userAgent string, openESI func(ctx context.Context, characterID int32) (plannerClient, error), openPublicESI func() plannerPublicClient, store plannerConfig, sdeStore plannerSDE) *planner {
-	return &planner{userAgent: userAgent, openESI: openESI, openPublicESI: openPublicESI, store: store, sde: sdeStore,
+	p := &planner{userAgent: userAgent, openESI: openESI, openPublicESI: openPublicESI, store: store, sde: sdeStore,
+		Routing: NewRouting(userAgent, sdeStore),
 		recipes: map[int64]*industry.Recipe{}, basics: map[int64]sde.TypeBasic{}, skillsBy: map[int32]map[int64]int{}}
+	// The openers are read through p on each call, so tests that replace them
+	// reach the Pricer too.
+	p.prices = trade.NewPricer(userAgent, p.esi, func() plannerPublicClient { return p.openPublicESI() }, store, sdeStore)
+	return p
+}
+
+// hub looks up a saved trade hub; an empty name is the first one.
+func (p *planner) hub(name string) (config.HubProfile, error) { return p.prices.Hub(name) }
+
+// hubBooks reads the sell orders for typeIDs at a hub.
+func (p *planner) hubBooks(ctx context.Context, hub config.HubProfile, typeIDs []int64) (map[int64][]market.Order, error) {
+	return p.prices.HubBooks(ctx, hub, typeIDs)
+}
+
+// quote prices items at a hub, on books when the caller has read them.
+func (p *planner) quote(ctx context.Context, hub config.HubProfile, items []industry.TypeQty, books map[int64][]market.Order) ([]trade.QuoteLine, error) {
+	list := make([]trade.Item, len(items))
+	for i, it := range items {
+		list[i] = trade.Item{TypeID: it.TypeID, Quantity: it.Quantity}
+	}
+	return p.prices.Quote(ctx, hub, list, books)
+}
+
+// resolveItems looks up the type IDs of items given by name.
+func (p *planner) resolveItems(ctx context.Context, items []trade.ItemInput) ([]industry.TypeQty, error) {
+	list, err := p.prices.ResolveItems(ctx, items)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]industry.TypeQty, len(list))
+	for i, it := range list {
+		out[i] = industry.TypeQty{TypeID: it.TypeID, Quantity: it.Quantity}
+	}
+	return out, nil
+}
+
+// resolveType looks up one item's type ID by name.
+func (p *planner) resolveType(ctx context.Context, name string) (int64, error) {
+	ids, err := p.sde.TypesByName(ctx, p.ua(), []string{name})
+	if err != nil {
+		return 0, err
+	}
+	if ids[name] == 0 {
+		return 0, fmt.Errorf("unknown item %q", name)
+	}
+	return ids[name], nil
 }
 
 func (p *planner) ua() string { return p.userAgent }
@@ -279,60 +376,6 @@ func (p *planner) typeName(ctx context.Context, id int64) string {
 	return b[id].Name
 }
 
-func (p *planner) system(ctx context.Context, id int64) (sde.RoutingSystem, error) {
-	if p.systems == nil {
-		all, err := p.sde.RoutingSystems(ctx, p.ua())
-		if err != nil {
-			return sde.RoutingSystem{}, err
-		}
-		p.systems = make(map[int64]sde.RoutingSystem, len(all))
-		for _, s := range all {
-			p.systems[s.ID] = s
-		}
-	}
-	s, ok := p.systems[id]
-	if !ok {
-		return sde.RoutingSystem{}, fmt.Errorf("unknown solar system %d", id)
-	}
-	return s, nil
-}
-
-// sellBooks fetches sell order books for many types with bounded concurrency.
-func (p *planner) sellBooks(ctx context.Context, regionID int64, typeIDs []int64) (map[int64][]market.Order, error) {
-	ids := slices.Clone(typeIDs)
-	slices.Sort(ids)
-	ids = slices.Compact(ids)
-	out := make(map[int64][]market.Order, len(ids))
-	var mu sync.Mutex
-	var firstErr error
-	sem := make(chan struct{}, 4)
-	var wg sync.WaitGroup
-	public := p.openPublicESI() // one client for every request this call makes
-	for _, id := range ids {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(id int64) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			orders, err := fetchSellOrders(ctx, public, regionID, id)
-			mu.Lock()
-			defer mu.Unlock()
-			if err != nil {
-				if firstErr == nil {
-					firstErr = err
-				}
-				return
-			}
-			out[id] = orders
-		}(id)
-	}
-	wg.Wait()
-	if firstErr != nil {
-		return nil, firstErr
-	}
-	return out, nil
-}
-
 // skills returns a character's active skill levels.
 func (p *planner) skills(ctx context.Context, characterID int32) (map[int64]int, error) {
 	if s, ok := p.skillsBy[characterID]; ok {
@@ -368,26 +411,6 @@ func (p *planner) characterName(id int32) string {
 		}
 	}
 	return fmt.Sprintf("character %d", id)
-}
-
-// systemIDs resolves system names to IDs via the routing system list.
-func (p *planner) systemIDs(ctx context.Context, names []string) ([]int64, error) {
-	if _, err := p.system(ctx, 30000142); err != nil && p.systems == nil {
-		return nil, err
-	}
-	byName := map[string]int64{}
-	for id, s := range p.systems {
-		byName[strings.ToLower(s.Name)] = id
-	}
-	out := make([]int64, 0, len(names))
-	for _, n := range names {
-		id, ok := byName[strings.ToLower(strings.TrimSpace(n))]
-		if !ok {
-			return nil, fmt.Errorf("unknown system %q", n)
-		}
-		out = append(out, id)
-	}
-	return out, nil
 }
 
 func sortedKeys[V any](m map[int64]V) []int64 {
