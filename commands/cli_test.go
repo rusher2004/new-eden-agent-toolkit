@@ -3341,6 +3341,14 @@ func TestCLIAndMCPWriteTheSameStructureRecords(t *testing.T) {
 			}
 		})
 	}
+	// An ID that isn't saved is a usage error (exit 2), in the same words.
+	const gone = "no saved structure with ID 60003760"
+	if got := errorThroughCLIWithExit(t, cliOps, 2, "structure", "saved", "delete", "--id", "60003760"); got != gone {
+		t.Errorf("CLI error %q, want %q", got, gone)
+	}
+	if got := errorThroughMCP(t, mcpOps, "delete_structure", map[string]any{"id": 60003760}); got != gone {
+		t.Errorf("MCP error %q, want %q", got, gone)
+	}
 	fromCLI, err := os.ReadFile(filepath.Join(cliDir, "structures.yaml"))
 	if err != nil {
 		t.Fatal(err)

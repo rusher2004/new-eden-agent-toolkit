@@ -1487,4 +1487,7 @@ func TestDelete_PinsFullOutputAndFailsWhenItIsGone(t *testing.T) {
 	if err == nil || err.Error() != "no saved structure with ID 1049345291823" {
 		t.Errorf("deleting twice: err = %v", err)
 	}
+	if !errors.Is(err, operation.ErrInvalidInput) {
+		t.Errorf("deleting twice: err = %v, want bad input", err)
+	}
 }

@@ -1267,7 +1267,8 @@ func (s *Service) Delete(_ context.Context, in DeleteInput) (DeletedOutput, erro
 	if _, err := s.store.Update(func(cfg *config.Config) error {
 		st, _ := cfg.Structure(in.ID)
 		name = st.Name
-		return cfg.DeleteStructure(in.ID)
+		// Fails only for an ID that isn't saved.
+		return operation.BadInput(cfg.DeleteStructure(in.ID))
 	}); err != nil {
 		return DeletedOutput{}, err
 	}

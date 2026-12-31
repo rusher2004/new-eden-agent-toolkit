@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
@@ -910,38 +911,52 @@ func TestPricer_ChoosesOneCharacter(t *testing.T) {
 	}
 }
 
-// Region books are read once per type, sell orders only, at most four at a
-// time.
+// A hub's books are read four at a time, one read per distinct type. Every read
+// blocks until the test lets it go, and synctest.Wait returns only once nothing
+// but blocked reads is left, so the overlap counted doesn't depend on timing.
 func TestPricer_HubBooksReadsFourAtATime(t *testing.T) {
-	var running, most atomic.Int32
-	w := &hubWorld{regionOrders: map[int64][]pricing.BookOrder{forgeRegion: {{TypeID: 3, Price: 2, Volume: 5, LocationID: jitaHub}, {TypeID: 3, Price: 1, Volume: 5, LocationID: jitaHub, IsBuy: true}}}}
-	w.onRead = func() {
-		n := running.Add(1)
-		defer running.Add(-1)
+	synctest.Test(t, func(t *testing.T) {
+		var waiting atomic.Int32
+		release := make(chan struct{})
+		w := &hubWorld{regionOrders: map[int64][]pricing.BookOrder{forgeRegion: {{TypeID: 3, Price: 2, Volume: 5, LocationID: jitaHub}, {TypeID: 3, Price: 1, Volume: 5, LocationID: jitaHub, IsBuy: true}}}}
+		w.onRead = func() {
+			waiting.Add(1)
+			<-release
+			waiting.Add(-1)
+		}
+		p := trade.NewPricer("test", w.open, w.public, registry{}, hubSDE{})
+		var books map[int64][]pricing.Order
+		var err error
+		go func() {
+			books, err = p.HubBooks(context.Background(), config.BuiltinHubs[0], []int64{8, 7, 6, 5, 4, 3, 2, 1, 3, 8})
+		}()
+		var overlaps []int32
 		for {
-			m := most.Load()
-			if n <= m || most.CompareAndSwap(m, n) {
+			synctest.Wait()
+			n := waiting.Load()
+			if n == 0 {
 				break
 			}
+			overlaps = append(overlaps, n)
+			for range n {
+				release <- struct{}{}
+			}
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	p := trade.NewPricer("test", w.open, w.public, registry{}, hubSDE{})
-	books, err := p.HubBooks(context.Background(), config.BuiltinHubs[0], []int64{8, 7, 6, 5, 4, 3, 2, 1, 3, 8})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ids := slices.Sorted(maps.Keys(books)); !slices.Equal(ids, []int64{1, 2, 3, 4, 5, 6, 7, 8}) || !slices.Equal(books[3], []pricing.Order{{Price: 2, Volume: 5, LocationID: jitaHub}}) {
-		t.Errorf("books = %v", books)
-	}
-	slices.Sort(w.asked)
-	want := []string{"10000002 1 sell", "10000002 2 sell", "10000002 3 sell", "10000002 4 sell", "10000002 5 sell", "10000002 6 sell", "10000002 7 sell", "10000002 8 sell"}
-	if !slices.Equal(w.asked, want) {
-		t.Errorf("order reads = %v, want %v", w.asked, want)
-	}
-	if most.Load() != 4 {
-		t.Errorf("%d reads ran at once, want 4", most.Load())
-	}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(overlaps, []int32{4, 4}) {
+			t.Errorf("reads ran in overlaps of %v, want [4 4]", overlaps)
+		}
+		if ids := slices.Sorted(maps.Keys(books)); !slices.Equal(ids, []int64{1, 2, 3, 4, 5, 6, 7, 8}) || !slices.Equal(books[3], []pricing.Order{{Price: 2, Volume: 5, LocationID: jitaHub}}) {
+			t.Errorf("books = %v", books)
+		}
+		slices.Sort(w.asked)
+		want := []string{"10000002 1 sell", "10000002 2 sell", "10000002 3 sell", "10000002 4 sell", "10000002 5 sell", "10000002 6 sell", "10000002 7 sell", "10000002 8 sell"}
+		if !slices.Equal(w.asked, want) {
+			t.Errorf("order reads = %v, want %v", w.asked, want)
+		}
+	})
 }
 
 // Several failed reads give one error, the first, and no partial books.
