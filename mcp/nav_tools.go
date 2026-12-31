@@ -9,6 +9,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/contact"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
@@ -135,7 +136,7 @@ func (p *planner) routePrefs(ctx context.Context, pilotID int32, prefs config.Ro
 // their alliance have set below zero standing.
 func (p *planner) badStandingAlliances(ctx context.Context, pilotID int32) (map[int64]bool, error) {
 	out := map[int64]bool{}
-	add := func(cs []Contact) {
+	add := func(cs []contact.Contact) {
 		for _, c := range cs {
 			if c.ContactType == "alliance" && c.Standing < 0 {
 				out[c.ContactID] = true
@@ -146,8 +147,8 @@ func (p *planner) badStandingAlliances(ctx context.Context, pilotID int32) (map[
 	if err != nil {
 		return out, fmt.Errorf("character contacts: %w", err)
 	}
-	mine, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]Contact, int32, error) {
-		return listCharacterContacts(ctx, client, page)
+	mine, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contact.Contact, int32, error) {
+		return contact.ListCharacter(ctx, client, page)
 	})
 	if err != nil {
 		return out, fmt.Errorf("character contacts: %w", err)
@@ -157,14 +158,14 @@ func (p *planner) badStandingAlliances(ctx context.Context, pilotID int32) (map[
 	if err != nil || len(aff) == 0 {
 		return out, nil
 	}
-	if corp, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]Contact, int32, error) {
-		return listCorporationContacts(ctx, client, aff[0].CorporationID, page)
+	if corp, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contact.Contact, int32, error) {
+		return contact.ListCorporation(ctx, client, aff[0].CorporationID, page)
 	}); err == nil {
 		add(corp)
 	}
 	if aff[0].AllianceID != nil {
-		if al, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]Contact, int32, error) {
-			return listAllianceContacts(ctx, client, *aff[0].AllianceID, page)
+		if al, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contact.Contact, int32, error) {
+			return contact.ListAlliance(ctx, client, *aff[0].AllianceID, page)
 		}); err == nil {
 			add(al)
 		}

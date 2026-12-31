@@ -24,6 +24,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
 	"github.com/rusher2004/new-eden-agent-toolkit/commands"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/contact"
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
@@ -255,6 +256,31 @@ func (fakeMemberESI) CorporationKillmailsRecent(_ context.Context, corporationID
 	return []esiapi.CharactersCharacterIdKillmailsRecentGetInner{{KillmailId: corporationID, KillmailHash: "from-corporation"}}, 6, nil
 }
 
+func (fakeMemberESI) CharacterContacts(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error) {
+	blocked := true
+	return []esiapi.CharactersCharacterIdContactsGetInner{{ContactId: 101, ContactType: "character", Standing: 5, IsBlocked: &blocked, LabelIds: []int64{1}}}, 2, nil
+}
+
+func (fakeMemberESI) CorporationContacts(_ context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdContactsGetInner{{ContactId: corporationID, ContactType: "corporation", Standing: -5}}, 3, nil
+}
+
+func (fakeMemberESI) AllianceContacts(_ context.Context, allianceID int64, page int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error) {
+	return []esiapi.AlliancesAllianceIdContactsGetInner{{ContactId: allianceID, ContactType: "alliance", Standing: 10}}, 4, nil
+}
+
+func (fakeMemberESI) CharacterContactLabels(context.Context) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	return []esiapi.AlliancesAllianceIdContactsLabelsGetInner{{LabelId: 1, LabelName: "from-character"}}, nil
+}
+
+func (fakeMemberESI) CorporationContactLabels(_ context.Context, corporationID int64) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	return []esiapi.AlliancesAllianceIdContactsLabelsGetInner{{LabelId: corporationID, LabelName: "from-corporation"}}, nil
+}
+
+func (fakeMemberESI) AllianceContactLabels(_ context.Context, allianceID int64) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	return []esiapi.AlliancesAllianceIdContactsLabelsGetInner{{LabelId: allianceID, LabelName: "from-alliance"}}, nil
+}
+
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
 	name := "Director"
 	return []esiapi.CharactersCharacterIdTitlesGetInner{{Name: &name}}, nil
@@ -372,6 +398,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		contract.New(func(context.Context, int32) (*fakeContractESI, error) { return &fakeContractESI{}, nil },
 			func() *esi.Client { return nil }, onePilot{}, numberedNames{}).Operations(),
+		contact.New(member, onePilot{}).Operations(),
 	)
 
 	for _, tc := range []struct {
@@ -415,6 +442,16 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"killmailHash":"from-corporation"`},
 		{"killmail get --killmail 5 --killmail-hash abc", "get_killmail",
 			map[string]any{"killmailId": 5, "killmailHash": "abc"}, `"moonName":"moon 40000001"`},
+		{"contact list --character 7", "list_character_contacts", map[string]any{"characterId": 7}, `"contactId":101,`},
+		{"contact list --corporation 2 --character 7 --page 3", "list_corporation_contacts",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"contactType":"corporation"`},
+		{"contact list --alliance 99000001 --character 7", "list_alliance_contacts",
+			map[string]any{"allianceId": 99000001, "characterId": 7}, `"contactType":"alliance"`},
+		{"contact labels --character 7", "list_character_contact_labels", map[string]any{"characterId": 7}, `"from-character"`},
+		{"contact labels --corporation 2 --character 7", "list_corporation_contact_labels",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"from-corporation"`},
+		{"contact labels --alliance 99000001 --character 7", "list_alliance_contact_labels",
+			map[string]any{"allianceId": 99000001, "characterId": 7}, `"from-alliance"`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
@@ -1325,5 +1362,290 @@ func TestMCP_UpdateNothingToChangeText(t *testing.T) {
 	const want = "update character details: give account, notes or renameAccount"
 	if text.Text != want {
 		t.Errorf("MCP error text = %q, want %q", text.Text, want)
+	}
+}
+
+// recordingContactESI answers the contact calls and records every write.
+type recordingContactESI struct {
+	calls      []string
+	ids        []int64
+	standing   float64
+	labelIDs   []int64
+	watched    bool
+	readOwners []string
+}
+
+func (r *recordingContactESI) CharacterContacts(context.Context, int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error) {
+	r.readOwners = append(r.readOwners, "character")
+	return nil, 1, nil
+}
+
+func (r *recordingContactESI) CorporationContacts(context.Context, int64, int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error) {
+	r.readOwners = append(r.readOwners, "corporation")
+	return nil, 1, nil
+}
+
+func (r *recordingContactESI) AllianceContacts(context.Context, int64, int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error) {
+	r.readOwners = append(r.readOwners, "alliance")
+	return nil, 1, nil
+}
+
+func (r *recordingContactESI) CharacterContactLabels(context.Context) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	r.readOwners = append(r.readOwners, "character")
+	return nil, nil
+}
+
+func (r *recordingContactESI) CorporationContactLabels(context.Context, int64) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	r.readOwners = append(r.readOwners, "corporation")
+	return nil, nil
+}
+
+func (r *recordingContactESI) AllianceContactLabels(context.Context, int64) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	r.readOwners = append(r.readOwners, "alliance")
+	return nil, nil
+}
+
+func (r *recordingContactESI) AddCharacterContacts(_ context.Context, ids []int64, standing float64, labelIDs []int64, watched bool) ([]int64, error) {
+	r.calls = append(r.calls, "add")
+	r.ids, r.standing, r.labelIDs, r.watched = ids, standing, labelIDs, watched
+	return ids, nil
+}
+
+func (r *recordingContactESI) UpdateCharacterContacts(_ context.Context, ids []int64, standing float64, labelIDs []int64, watched bool) error {
+	r.calls = append(r.calls, "update")
+	r.ids, r.standing, r.labelIDs, r.watched = ids, standing, labelIDs, watched
+	return nil
+}
+
+func (r *recordingContactESI) RemoveCharacterContacts(_ context.Context, ids []int64) error {
+	r.calls = append(r.calls, "remove")
+	r.ids = ids
+	return nil
+}
+
+// contactOps builds the contact operations over r; opened records the
+// characters whose client was built.
+func contactOps(r *recordingContactESI, opened *[]int32) []operation.Operation {
+	return contact.New(func(_ context.Context, id int32) (*recordingContactESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}, onePilot{}).Operations()
+}
+
+// exitOf runs the command table over ops the way the real root does and
+// returns what it wrote and the exit code its error carries.
+func exitOf(t *testing.T, ops []operation.Operation, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	cmds, err := cli.Build(cli.DefaultTable(), ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
+		return ops, func() error { return nil }, nil
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	var out, errOut bytes.Buffer
+	root := &urfave.Command{Name: "neat", Commands: cmds, Writer: &out, ErrWriter: &errOut,
+		ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
+	if err := root.Run(context.Background(), append([]string{"neat"}, args...)); err != nil {
+		var ec urfave.ExitCoder
+		if !errors.As(err, &ec) {
+			t.Fatalf("run %v = %v, which carries no exit code", args, err)
+		}
+		code = ec.ExitCode()
+	}
+	return out.String(), errOut.String(), code
+}
+
+// With two specific owners given, contact list and labels refuse to choose;
+// with none they list the owner flags. Either is a usage error before any
+// client is opened, and --character on its own is only the acting character
+// when another owner is given.
+func TestCLI_ContactOwnerFlags(t *testing.T) {
+	for _, leaf := range []string{"list", "labels"} {
+		t.Run(leaf+" corporation and alliance", func(t *testing.T) {
+			var opened []int32
+			r := &recordingContactESI{}
+			_, stderr, code := exitOf(t, contactOps(r, &opened), "contact", leaf, "--corporation", "2", "--alliance", "3", "--character", "7")
+			if code != 2 {
+				t.Errorf("exit %d, want 2 (stderr %q)", code, stderr)
+			}
+			if lines := jsonLines(t, stderr); len(lines) != 1 || !strings.Contains(lines[0]["error"], "--corporation") || !strings.Contains(lines[0]["error"], "--alliance") {
+				t.Errorf("stderr = %q, want one error naming both owner flags", stderr)
+			}
+			if len(opened) != 0 || len(r.readOwners) != 0 {
+				t.Errorf("opened %v and read %v, want nothing", opened, r.readOwners)
+			}
+		})
+		t.Run(leaf+" no owner", func(t *testing.T) {
+			var opened []int32
+			r := &recordingContactESI{}
+			stdout, stderr, code := exitOf(t, contactOps(r, &opened), "contact", leaf)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			for _, want := range []string{"--character", "--corporation", "--alliance"} {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %s", stderr, want)
+				}
+			}
+			if len(opened) != 0 {
+				t.Errorf("opened %v, want nothing", opened)
+			}
+		})
+	}
+}
+
+// --alliance runs the alliance version, never the corporation's or the
+// character's, and the acting --character is the one whose client is opened.
+func TestCLI_ContactAllianceRunsTheAllianceVariant(t *testing.T) {
+	for _, leaf := range []string{"list", "labels"} {
+		for _, tc := range []struct {
+			name  string
+			args  []string
+			owner string
+		}{
+			{"character", []string{"--character", "7"}, "character"},
+			{"corporation", []string{"--corporation", "2", "--character", "7"}, "corporation"},
+			{"alliance", []string{"--alliance", "5", "--character", "7"}, "alliance"},
+		} {
+			t.Run(leaf+" "+tc.name, func(t *testing.T) {
+				var opened []int32
+				r := &recordingContactESI{}
+				throughCLI(t, cli.DefaultTable(), contactOps(r, &opened), append([]string{"contact", leaf}, tc.args...)...)
+				if !slices.Equal(r.readOwners, []string{tc.owner}) {
+					t.Errorf("read %v, want only the %s version", r.readOwners, tc.owner)
+				}
+				if !slices.Equal(opened, []int32{7}) {
+					t.Errorf("opened clients for %v, want [7]", opened)
+				}
+			})
+		}
+	}
+}
+
+// A standing outside -10 to 10 is a usage error that makes no ESI call and
+// writes nothing: the add never reaches the client, and the character isn't
+// even looked up.
+func TestCLI_ContactBadStandingExits2BeforeAnyCall(t *testing.T) {
+	for _, command := range []string{"add", "update"} {
+		t.Run(command, func(t *testing.T) {
+			var opened []int32
+			r := &recordingContactESI{}
+			stdout, stderr, code := exitOf(t, contactOps(r, &opened), "contact", command, "--character", "7", "--contact-ids", "5", "--standing", "11")
+			if code != 2 || stdout != "" {
+				t.Fatalf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			if lines := jsonLines(t, stderr); len(lines) != 1 || !strings.Contains(lines[0]["error"], "standing 11 is outside -10 to 10") {
+				t.Errorf("stderr = %q, want one error about the standing", stderr)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and wrote %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// The same bad input through the real root exits 2 too, though it reaches the
+// operation through the real sources.
+func TestCLI_ContactAddBadStandingExits2OnTheRealRoot(t *testing.T) {
+	keyring.MockInit()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	stdout, stderr, code := runNeat(t, "contact", "add", "--character", "7", "--contact-ids", "5", "--standing", "11")
+	if code != 2 || stdout != "" {
+		t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+	}
+}
+
+// The writes through the CLI send ESI what the same call through MCP sends,
+// and answer the same JSON.
+func TestCLIAndMCPWriteTheSame(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cli   []string
+		tool  string
+		args  map[string]any
+		call  string
+		check func(t *testing.T, r *recordingContactESI)
+	}{
+		{"add", []string{"contact", "add", "--character", "7", "--contact-ids", "5", "--contact-ids", "6", "--standing", "-5", "--label-ids", "9", "--watched"},
+			"add_character_contacts",
+			map[string]any{"characterId": 7, "contactIds": []int64{5, 6}, "standing": -5, "labelIds": []int64{9}, "watched": true}, "add", nil},
+		{"update", []string{"contact", "update", "--character", "7", "--contact-ids", "5", "--standing", "10"},
+			"update_character_contacts",
+			map[string]any{"characterId": 7, "contactIds": []int64{5}, "standing": 10}, "update", nil},
+		{"remove", []string{"contact", "remove", "--character", "7", "--contact-ids", "5"},
+			"remove_character_contacts",
+			map[string]any{"characterId": 7, "contactIds": []int64{5}}, "remove", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingContactESI
+			var opened []int32
+			fromCLI := throughCLI(t, cli.DefaultTable(), contactOps(&viaCLI, &opened), tc.cli...)
+			fromMCP := throughMCP(t, contactOps(&viaMCP, &opened), tc.tool, tc.args)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !slices.Equal(viaCLI.calls, []string{tc.call}) || !slices.Equal(viaMCP.calls, []string{tc.call}) {
+				t.Errorf("writes: CLI %v, MCP %v, want one %s each", viaCLI.calls, viaMCP.calls, tc.call)
+			}
+			if !slices.Equal(viaCLI.ids, viaMCP.ids) || viaCLI.standing != viaMCP.standing || !slices.Equal(viaCLI.labelIDs, viaMCP.labelIDs) || viaCLI.watched != viaMCP.watched {
+				t.Errorf("CLI sent %+v, MCP sent %+v, want the same", viaCLI, viaMCP)
+			}
+		})
+	}
+}
+
+// Help of a write command shows what it changes on EVE's server and opens
+// nothing: HOME is a file, so touching ~/.neat would fail.
+func TestCLI_ContactWriteHelpOpensNothing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.WriteFile(home, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("write HOME file: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	for command, want := range map[string]string{
+		"add":    "creates new contacts on EVE's server",
+		"update": "changes state on EVE's server",
+		"remove": "deletes contacts on EVE's server",
+	} {
+		t.Run(command, func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, "contact", command, "--help")
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if !strings.Contains(stdout, want) {
+				t.Errorf("help lacks %q:\n%s", want, stdout)
+			}
+			if strings.Contains(stdout, "confirm") {
+				t.Errorf("help of a write command mentions a confirmation:\n%s", stdout)
+			}
+		})
+	}
+}
+
+// The three writes keep the MCP texts and the Write kind they had as tools.
+func TestMCP_ContactWriteDescriptions(t *testing.T) {
+	var opened []int32
+	want := map[string]string{
+		"add_character_contacts":    "Add contacts to a character's contact list with a given standing — this creates new contacts on EVE's server.",
+		"update_character_contacts": "Update the standing/label/watched status of existing contacts — this changes state on EVE's server.",
+		"remove_character_contacts": "Remove contacts from a character's contact list — this deletes contacts on EVE's server.",
+	}
+	for _, op := range contactOps(&recordingContactESI{}, &opened) {
+		text, ok := want[op.Name]
+		if !ok {
+			continue
+		}
+		if op.Description != text || op.Kind != operation.Write {
+			t.Errorf("%s: description %q kind %v, want %q and Write", op.Name, op.Description, op.Kind, text)
+		}
+		delete(want, op.Name)
+	}
+	for name := range want {
+		t.Errorf("no operation %s", name)
 	}
 }

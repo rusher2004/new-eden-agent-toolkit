@@ -12,17 +12,6 @@ func addCharacterInfoTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetCharacterCSPACost(s, d.openESI, d.store)
 }
 
-// addContactWriteTools registers the contact label tools and the tools that
-// change a character's contact list.
-func addContactWriteTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListCharacterContactLabels(s, d.openESI, d.store)
-	mcp.AddListCorporationContactLabels(s, d.openESI, d.store)
-	mcp.AddListAllianceContactLabels(s, d.openESI, d.store)
-	mcp.AddAddCharacterContacts(s, d.openESI, d.store)
-	mcp.AddUpdateCharacterContacts(s, d.openESI, d.store)
-	mcp.AddRemoveCharacterContacts(s, d.openESI, d.store)
-}
-
 // addMiningAndFacilityTools registers the mining ledger tools and the public
 // industry facility list.
 func addMiningAndFacilityTools(s *mcpsdk.Server, d toolDeps) {

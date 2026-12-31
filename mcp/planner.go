@@ -18,6 +18,14 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 )
 
+// plannerContactsESI is the contact calls route planning reads standings
+// through; contact.ListCharacter, ListCorporation and ListAlliance take them.
+type plannerContactsESI interface {
+	CharacterContacts(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error)
+	CorporationContacts(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error)
+	AllianceContacts(ctx context.Context, allianceID int64, page int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error)
+}
+
 // plannerClient is the authenticated ESI calls the planner's reads make:
 // skills, contacts for standings, structure markets and details, implants,
 // industry jobs, blueprints and assets, each interface declared beside the
@@ -25,9 +33,7 @@ import (
 // interface that embeds it.
 type plannerClient interface {
 	characterSkillsESI
-	characterContactsESI
-	corporationContactsESI
-	allianceContactsESI
+	plannerContactsESI
 	structureMarketOrdersESI
 	universeStructureESI
 	characterImplantsESI

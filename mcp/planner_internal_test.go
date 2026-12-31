@@ -350,3 +350,39 @@ func (f fakeIncursionsESI) Incursions(ctx context.Context) ([]esiapi.IncursionsG
 	}
 	return f.incursions(ctx)
 }
+
+// fakeCharacterContactsESI fakes the character contacts call; a nil characterContacts fails as an unfaked call.
+type fakeCharacterContactsESI struct {
+	characterContacts func(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error)
+}
+
+func (f fakeCharacterContactsESI) CharacterContacts(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error) {
+	if f.characterContacts == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.characterContacts(ctx, page)
+}
+
+// fakeCorporationContactsESI fakes the corporation contacts call; a nil corporationContacts fails as an unfaked call.
+type fakeCorporationContactsESI struct {
+	corporationContacts func(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error)
+}
+
+func (f fakeCorporationContactsESI) CorporationContacts(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error) {
+	if f.corporationContacts == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.corporationContacts(ctx, corporationID, page)
+}
+
+// fakeAllianceContactsESI fakes the alliance contacts call; a nil allianceContacts fails as an unfaked call.
+type fakeAllianceContactsESI struct {
+	allianceContacts func(ctx context.Context, allianceID int64, page int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error)
+}
+
+func (f fakeAllianceContactsESI) AllianceContacts(ctx context.Context, allianceID int64, page int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error) {
+	if f.allianceContacts == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.allianceContacts(ctx, allianceID, page)
+}

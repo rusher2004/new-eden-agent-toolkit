@@ -75,7 +75,6 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addStructureTools(s, d)
 	addAssetTools(s, d)
 	addCharacterStatusTools(s, d)
-	addContactTools(s, d)
 	addBlueprintAndJobTools(s, d)
 	addMarketDataTools(s, d)
 	addNavigationTools(s, d)
@@ -87,7 +86,6 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addSkillTools(s, d)
 	addUniverseTools(s, d)
 	addCharacterInfoTools(s, d)
-	addContactWriteTools(s, d)
 	addMiningAndFacilityTools(s, d)
 	addMarketContractAssetTools(s, d)
 }
