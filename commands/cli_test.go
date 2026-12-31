@@ -49,6 +49,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
 )
@@ -367,6 +368,43 @@ func (fakeMemberESI) UniverseStructureDetail(_ context.Context, id int64) (*esia
 	}, nil
 }
 
+func marketIssued() time.Time { return time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC) }
+
+func (fakeMemberESI) CharacterMarketOrders(context.Context) ([]esiapi.CharactersCharacterIdOrdersGetInner, error) {
+	return []esiapi.CharactersCharacterIdOrdersGetInner{{
+		Duration: 90, Issued: marketIssued(), LocationId: 60003760, OrderId: 101, Price: 5.5, Range: "region",
+		RegionId: 10000002, TypeId: 34, VolumeRemain: 5, VolumeTotal: 10,
+	}}, nil
+}
+
+func (fakeMemberESI) CharacterMarketOrderHistory(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdOrdersHistoryGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdOrdersHistoryGetInner{{
+		Duration: 90, Issued: marketIssued(), LocationId: 60003760, OrderId: 102, Price: 5.5, Range: "region",
+		RegionId: 10000002, State: "expired", TypeId: 34, VolumeTotal: 10,
+	}}, 3, nil
+}
+
+func (fakeMemberESI) CorporationMarketOrders(_ context.Context, _ int64, page int32) ([]esiapi.CorporationsCorporationIdOrdersGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdOrdersGetInner{{
+		Duration: 90, Issued: marketIssued(), IssuedBy: 9, LocationId: 60003760, OrderId: 103, Price: 5.5, Range: "region",
+		RegionId: 10000002, TypeId: 34, VolumeRemain: 5, VolumeTotal: 10, WalletDivision: 1,
+	}}, 2, nil
+}
+
+func (fakeMemberESI) CorporationMarketOrderHistory(_ context.Context, _ int64, page int32) ([]esiapi.CorporationsCorporationIdOrdersHistoryGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdOrdersHistoryGetInner{{
+		Duration: 90, Issued: marketIssued(), LocationId: 60003760, OrderId: 104, Price: 5.5, Range: "region",
+		RegionId: 10000002, State: "cancelled", TypeId: 34, VolumeTotal: 10, WalletDivision: 2,
+	}}, 1, nil
+}
+
+func (fakeMemberESI) StructureMarketOrders(_ context.Context, _ int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error) {
+	return []esiapi.MarketsStructuresStructureIdGetInner{{
+		Duration: 90, Issued: marketIssued(), LocationId: 1000000000001, MinVolume: 1, OrderId: 105, Price: 12.5, Range: "station",
+		TypeId: 34, VolumeRemain: 250, VolumeTotal: 1000,
+	}}, 2, nil
+}
+
 func (fakeMemberESI) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
 	home := int64(60003760)
 	return &esiapi.CharactersCharacterIdClonesGet{
@@ -632,6 +670,101 @@ func (onePilot) Update(func(*config.Config) error) ([]config.Change, error) {
 	return nil, errors.New("this test saves nothing")
 }
 
+// marketOps builds the trade operations over fakes that record which client
+// each call opened.
+func marketOps(t *testing.T) (ops []operation.Operation, opened *[]int32) {
+	t.Helper()
+	opened = new([]int32)
+	open := func(_ context.Context, id int32) (fakeMemberESI, error) {
+		*opened = append(*opened, id)
+		return fakeMemberESI{}, nil
+	}
+	return trade.New(open, func() fakePublicESI { return fakePublicESI{} }, onePilot{}, numberedNames{}, numberedNames{}).Operations(), opened
+}
+
+// market orders is one command for four operations: --region reads a
+// region's order book (public), --character the character's own orders, and
+// --corporation the corporation's, as the acting --character.
+func TestCLI_MarketOrdersOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		want       string
+		wantOpened []int32
+	}{
+		{"region", []string{"--region", "10000002", "--order-type", "buy"}, `"orderId":106`, nil},
+		{"character", []string{"--character", "7"}, `"orderId":101`, []int32{7}},
+		{"corporation", []string{"--corporation", "2", "--character", "7"}, `"orderId":103`, []int32{7}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, opened := marketOps(t)
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"market", "orders"}, tc.args...)...)
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("output %s lacks %s", got, tc.want)
+			}
+			if !slices.Equal(*opened, tc.wantOpened) {
+				t.Errorf("opened clients for %v, want %v", *opened, tc.wantOpened)
+			}
+		})
+	}
+}
+
+// Two owners, or none, is a usage error naming the flags, before any client
+// is opened.
+func TestCLI_MarketOrdersWithTwoOwnersOrNoneIsUsageError(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		names []string
+	}{
+		{"region and corporation", []string{"--region", "10000002", "--order-type", "buy", "--corporation", "2", "--character", "7"}, []string{"--region"}},
+		{"no owner", nil, []string{"--character", "--corporation", "--region"}},
+		{"no owner, a page", []string{"--page", "2"}, []string{"--character", "--corporation", "--region"}},
+		{"corporation without the acting character", []string{"--corporation", "2"}, []string{"--character"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, opened := marketOps(t)
+			stdout, stderr, code := exitOf(t, ops, append([]string{"market", "orders"}, tc.args...)...)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d, stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			for _, want := range tc.names {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %s", stderr, want)
+				}
+			}
+			if len(*opened) != 0 {
+				t.Errorf("opened clients for %v, want none", *opened)
+			}
+		})
+	}
+}
+
+// market order-history is one command for two operations, --character or
+// --corporation with the acting --character.
+func TestCLI_MarketOrderHistoryOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"character", []string{"--character", "7"}, `"orderId":102`},
+		{"corporation", []string{"--corporation", "2", "--character", "7"}, `"orderId":104`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, _ := marketOps(t)
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"market", "order-history"}, tc.args...)...)
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("output %s lacks %s", got, tc.want)
+			}
+		})
+	}
+	ops, _ := marketOps(t)
+	if _, stderr, code := exitOf(t, ops, "market", "order-history"); code != 2 || !strings.Contains(stderr, "--character") || !strings.Contains(stderr, "--corporation") {
+		t.Errorf("no owner: exit %d, stderr %q, want 2 naming both flags", code, stderr)
+	}
+}
+
 // Operations of every migrated area, through the real command table and
 // mcp.Register over the same fakes, return byte-for-byte the same JSON.
 // Results whose text is worded per adapter (list_characters' account
@@ -663,6 +796,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
+		trade.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 
@@ -813,6 +947,22 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"structure public --filter market", "list_universe_structures", map[string]any{"filter": "market"}, `"ids":[1000000000002]`},
 		{"structure get --structure 1000000000001 --character 7", "get_universe_structure",
 			map[string]any{"structureId": 1000000000001, "characterId": 7}, `"name":"Structure 1000000000001"`},
+		{"market orders --character 7", "list_character_market_orders", map[string]any{"characterId": 7},
+			`"orders":[{"duration":90,"isCorporation":false,"issued":"2026-07-01T12:00:00Z","locationId":60003760,"orderId":101,`},
+		{"market orders --corporation 2 --character 7 --page 2", "list_corporation_market_orders",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 2}, `"issuedBy":9`},
+		{"market orders --region 10000002 --order-type buy --type 34", "list_market_orders",
+			map[string]any{"regionId": 10000002, "orderType": "buy", "typeId": 34}, `"systemName":"system 30000142"`},
+		{"market structure --structure 1000000000001 --character 7", "list_structure_market_orders",
+			map[string]any{"structureId": 1000000000001, "characterId": 7}, `"orderId":105`},
+		{"market order-history --character 7", "list_character_market_order_history", map[string]any{"characterId": 7}, `"state":"expired"`},
+		{"market order-history --corporation 2 --character 7", "list_corporation_market_order_history",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"walletDivision":2`},
+		{"market history --region 10000002 --type 34", "get_market_history", map[string]any{"regionId": 10000002, "typeId": 34}, `"date":"2026-07-20"`},
+		{"market prices", "list_market_prices", map[string]any{}, `"typeName":"type 34"`},
+		{"market groups", "list_market_groups", map[string]any{}, `"marketGroupIds":[1,2,3]`},
+		{"market group --market-group 9", "get_market_group", map[string]any{"marketGroupId": 9}, `"name":"Ammo \u0026 Charges"`},
+		{"market types --region 10000002", "list_market_types", map[string]any{"regionId": 10000002}, `"typeNames":["type 34","type 35"]`},
 		{"universe station get --station 1", "get_universe_station", map[string]any{"stationId": 1}, `"name":"Station (SDE)"`},
 		{"universe station get --station 2", "get_universe_station", map[string]any{"stationId": 2}, `"services":["market"]`},
 		{"universe ancestry list", "list_universe_ancestries", map[string]any{}, `"name":"Liberal Holders"`},
@@ -1008,6 +1158,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
+		trade.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 	for _, tc := range []struct {
@@ -1024,6 +1175,12 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"incursion list", `"stagingSolarSystemId":30000001`},
 		{"insurance prices", `"name":"Standard"`},
 		{"killmail get --killmail 5 --killmail-hash abc", `"killmailId":5`},
+		{"market prices", `"typeName":"type 34"`},
+		{"market history --region 10000002 --type 34", `"volume":1000`},
+		{"market groups", `"marketGroupIds":[1,2,3]`},
+		{"market group --market-group 9", `"parentGroupId":1`},
+		{"market types --region 10000002", `"totalPages":7`},
+		{"market orders --region 10000002 --order-type sell", `"orderId":106`},
 		{"structure public", `"ids":[1000000000001,1000000000002]`},
 		{"structure public --filter manufacturing_basic", `"ids":[1000000000001,1000000000002]`},
 		{"universe region list", `"ids":[10000002,10000043]`},
@@ -3036,6 +3193,33 @@ func (fakePublicESI) UniverseIDsByName(_ context.Context, names []string) (*esia
 	id, name := int64(30000142), names[0]
 	return &esiapi.UniverseIdsPost{Systems: []esiapi.UniverseIdsPostSystemsInner{{Id: &id, Name: &name}}}, nil
 }
+func (fakePublicESI) MarketGroups(context.Context) ([]int64, error) { return []int64{1, 2, 3}, nil }
+
+func (fakePublicESI) MarketGroup(_ context.Context, id int64) (*esiapi.MarketsGroupsMarketGroupIdGet, error) {
+	parent := int64(1)
+	return &esiapi.MarketsGroupsMarketGroupIdGet{MarketGroupId: id, Name: "Ammo & Charges", Description: "Things that go bang", ParentGroupId: &parent, Types: []int64{10, 11}}, nil
+}
+
+func (fakePublicESI) MarketPrices(context.Context) ([]esiapi.MarketsPricesGetInner, error) {
+	adjusted, average := 306.11, 306.29
+	return []esiapi.MarketsPricesGetInner{{AdjustedPrice: &adjusted, AveragePrice: &average, TypeId: 34}}, nil
+}
+
+func (fakePublicESI) MarketHistory(context.Context, int64, int64) ([]esiapi.MarketsRegionIdHistoryGetInner, error) {
+	return []esiapi.MarketsRegionIdHistoryGetInner{{Average: 5.5, Date: "2026-07-20", Highest: 6, Lowest: 5, OrderCount: 10, Volume: 1000}}, nil
+}
+
+func (fakePublicESI) MarketOrders(_ context.Context, _ int64, _ string, _ int64, _ int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error) {
+	return []esiapi.MarketsRegionIdOrdersGetInner{{
+		Duration: 90, IsBuyOrder: true, Issued: marketIssued(), LocationId: 60003760, MinVolume: 1, OrderId: 106, Price: 5.55,
+		Range: "region", SystemId: 30000142, TypeId: 34, VolumeRemain: 500, VolumeTotal: 1000,
+	}}, 5, nil
+}
+
+func (fakePublicESI) MarketTypes(context.Context, int64, int32) ([]int64, int32, error) {
+	return []int64{34, 35}, 7, nil
+}
+
 func (fakePublicESI) UniverseStructures(_ context.Context, filter string) ([]int64, error) {
 	if filter == "market" {
 		return []int64{1000000000002}, nil

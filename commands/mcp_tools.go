@@ -70,12 +70,10 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addFactionWarfareTools(s, d)
 	addAssetTools(s, d)
 	addBlueprintAndJobTools(s, d)
-	addMarketDataTools(s, d)
 	addNavigationTools(s, d)
 	addLogisticsReadinessTools(s, d)
 	addTradeHubTools(s, d)
 	addIndustryPlanningTools(s, d)
 	addCharacterInfoTools(s, d)
 	addMiningAndFacilityTools(s, d)
-	addMarketContractAssetTools(s, d)
 }

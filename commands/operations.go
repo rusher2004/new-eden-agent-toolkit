@@ -27,6 +27,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
 )
@@ -69,6 +70,7 @@ func Operations(d toolDeps) []operation.Operation {
 		asset.New(d.openESI, d.store, types, volumes).Operations(),
 		mercenaryden.New(d.openESI, d.store, types, names).Operations(),
 		structure.New(d.openESI, d.openPublicESI, d.store, types, names, d.sde, d.userAgent, time.Now).Operations(),
+		trade.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		universe.New(d.sde, d.openPublicESI, d.userAgent).Operations(),
 	)
 }

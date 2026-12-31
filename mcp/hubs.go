@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
@@ -16,6 +15,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
 
 // today is overridable in tests.
@@ -48,13 +48,13 @@ func (p *planner) hubCharacter(hub config.HubProfile) (int32, error) {
 }
 
 // structureOrders reads every order in a structure's market.
-func (p *planner) structureOrders(ctx context.Context, characterID int32, structureID int64) ([]esiapi.MarketsStructuresStructureIdGetInner, error) {
+func (p *planner) structureOrders(ctx context.Context, characterID int32, structureID int64) ([]trade.MarketOrderBookEntry, error) {
 	client, err := p.esi(ctx, characterID)
 	if err != nil {
 		return nil, fmt.Errorf("read structure %d's market through character %d (it needs docking access and the market scope group): %w", structureID, characterID, err)
 	}
-	orders, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error) {
-		return listStructureMarketOrders(ctx, client, structureID, page)
+	orders, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]trade.MarketOrderBookEntry, int32, error) {
+		return trade.StructureOrders(ctx, client, structureID, page)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read structure %d's market through character %d (it needs docking access and the market scope group): %w", structureID, characterID, err)
@@ -83,8 +83,8 @@ func (p *planner) hubBooks(ctx context.Context, hub config.HubProfile, typeIDs [
 	}
 	out := make(map[int64][]market.Order, len(typeIDs))
 	for _, o := range orders {
-		if !o.IsBuyOrder && want[o.TypeId] {
-			out[o.TypeId] = append(out[o.TypeId], market.Order{Price: o.Price, Volume: o.VolumeRemain, LocationID: o.LocationId})
+		if !o.IsBuyOrder && want[o.TypeID] {
+			out[o.TypeID] = append(out[o.TypeID], market.Order{Price: o.Price, Volume: o.VolumeRemain, LocationID: o.LocationID})
 		}
 	}
 	return out, nil
@@ -430,20 +430,20 @@ func (p *planner) allOrders(ctx context.Context, hub config.HubProfile, typeIDs 
 			return nil, err
 		}
 		for _, o := range orders {
-			out = append(out, market.BookOrder{TypeID: o.TypeId, Price: o.Price, Volume: o.VolumeRemain, LocationID: o.LocationId, IsBuy: o.IsBuyOrder})
+			out = append(out, market.BookOrder{TypeID: o.TypeID, Price: o.Price, Volume: o.VolumeRemain, LocationID: o.LocationID, IsBuy: o.IsBuyOrder})
 		}
 		return out, nil
 	}
 	public := p.openPublicESI()
 	for _, id := range typeIDs {
-		orders, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error) {
-			return listMarketOrders(ctx, public, hub.RegionID(), "all", id, page)
+		orders, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]trade.MarketOrderBookEntry, int32, error) {
+			return trade.Orders(ctx, public, hub.RegionID(), "all", id, page)
 		})
 		if err != nil {
 			return nil, fmt.Errorf("orders for type %d: %w", id, err)
 		}
 		for _, o := range orders {
-			out = append(out, market.BookOrder{TypeID: id, Price: o.Price, Volume: o.VolumeRemain, LocationID: o.LocationId, IsBuy: o.IsBuyOrder})
+			out = append(out, market.BookOrder{TypeID: id, Price: o.Price, Volume: o.VolumeRemain, LocationID: o.LocationID, IsBuy: o.IsBuyOrder})
 		}
 	}
 	return out, nil

@@ -606,3 +606,39 @@ func (f fakeUniverseNamesESI) UniverseNamesByID(ctx context.Context, ids []int64
 	}
 	return f.universeNamesByID(ctx, ids)
 }
+
+// fakeMarketPricesESI fakes plannerPricesESI; a nil marketPrices fails as an unfaked call.
+type fakeMarketPricesESI struct {
+	marketPrices func(ctx context.Context) ([]esiapi.MarketsPricesGetInner, error)
+}
+
+func (f fakeMarketPricesESI) MarketPrices(ctx context.Context) ([]esiapi.MarketsPricesGetInner, error) {
+	if f.marketPrices == nil {
+		return nil, errNotFaked
+	}
+	return f.marketPrices(ctx)
+}
+
+// fakeMarketOrdersESI fakes plannerOrdersESI; a nil marketOrders fails as an unfaked call.
+type fakeMarketOrdersESI struct {
+	marketOrders func(ctx context.Context, regionID int64, orderType string, typeID int64, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error)
+}
+
+func (f fakeMarketOrdersESI) MarketOrders(ctx context.Context, regionID int64, orderType string, typeID int64, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error) {
+	if f.marketOrders == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.marketOrders(ctx, regionID, orderType, typeID, page)
+}
+
+// fakeStructureMarketOrdersESI fakes plannerStructureOrdersESI; a nil structureMarketOrders fails as an unfaked call.
+type fakeStructureMarketOrdersESI struct {
+	structureMarketOrders func(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error)
+}
+
+func (f fakeStructureMarketOrdersESI) StructureMarketOrders(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error) {
+	if f.structureMarketOrders == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.structureMarketOrders(ctx, structureID, page)
+}

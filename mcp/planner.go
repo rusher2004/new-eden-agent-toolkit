@@ -17,6 +17,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
 
 // plannerContactsESI is the contact calls route planning reads standings
@@ -66,7 +67,7 @@ type universeStructureESI interface {
 type plannerClient interface {
 	characterSkillsESI
 	plannerContactsESI
-	structureMarketOrdersESI
+	plannerStructureOrdersESI
 	universeStructureESI
 	characterImplantsESI
 	characterIndustryJobsESI
@@ -89,9 +90,9 @@ type plannerPublicClient interface {
 	Incursions(ctx context.Context) ([]esiapi.IncursionsGetInner, error)
 	// UniverseSystemKills is what universe.ListSystemKills calls.
 	UniverseSystemKills(ctx context.Context) ([]esiapi.UniverseSystemKillsGetInner, error)
-	marketPricesESI
+	plannerPricesESI
 	industrySystemsESI
-	marketOrdersESI
+	plannerOrdersESI
 	// UniverseNamesByID is what universe.ResolveNames calls.
 	UniverseNamesByID(ctx context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error)
 	// PublicContracts is what contract.ListPublic calls.
@@ -150,17 +151,35 @@ func plannerPublicOpener[C plannerPublicClient](open func() C) func() plannerPub
 	return func() plannerPublicClient { return open() }
 }
 
+// plannerPricesESI is the public ESI call the planner reads adjusted prices
+// through; trade.Prices makes it.
+type plannerPricesESI interface {
+	MarketPrices(ctx context.Context) ([]esiapi.MarketsPricesGetInner, error)
+}
+
+// plannerOrdersESI is the public ESI call the planner reads region order
+// books through; trade.Orders makes it.
+type plannerOrdersESI interface {
+	MarketOrders(ctx context.Context, regionID int64, orderType string, typeID int64, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error)
+}
+
+// plannerStructureOrdersESI is the ESI call the planner reads structure
+// markets through; trade.StructureOrders makes it.
+type plannerStructureOrdersESI interface {
+	StructureMarketOrders(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error)
+}
+
 // fetchSellOrders returns every sell order for a type in a region.
-func fetchSellOrders(ctx context.Context, client marketOrdersESI, regionID, typeID int64) ([]market.Order, error) {
-	raw, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error) {
-		return listMarketOrders(ctx, client, regionID, "sell", typeID, page)
+func fetchSellOrders(ctx context.Context, client plannerOrdersESI, regionID, typeID int64) ([]market.Order, error) {
+	raw, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]trade.MarketOrderBookEntry, int32, error) {
+		return trade.Orders(ctx, client, regionID, "sell", typeID, page)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("sell orders for type %d: %w", typeID, err)
 	}
 	out := make([]market.Order, 0, len(raw))
 	for _, o := range raw {
-		out = append(out, market.Order{Price: o.Price, Volume: o.VolumeRemain, LocationID: o.LocationId})
+		out = append(out, market.Order{Price: o.Price, Volume: o.VolumeRemain, LocationID: o.LocationID})
 	}
 	return out, nil
 }
