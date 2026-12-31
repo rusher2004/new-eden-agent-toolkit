@@ -350,7 +350,7 @@ func TestAdd_RequestsDefaultPlusChosenGroups(t *testing.T) {
 
 func TestAdd_UnknownGroup_FailsBeforeLogin(t *testing.T) {
 	login := &fakeLogin{}
-	if _, err := accounts(t, login, savedStore(t)).Add(t.Context(), character.AddInput{ScopeGroups: []string{"nope"}}); err == nil {
+	if _, err := accounts(t, login, savedStore(t)).Add(t.Context(), character.AddInput{ScopeGroups: []string{"nope"}}); !errors.Is(err, operation.ErrInvalidInput) || !strings.Contains(err.Error(), "nope") {
 		t.Error("unknown scope group accepted")
 	}
 	if login.logins != 0 {
