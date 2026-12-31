@@ -483,6 +483,11 @@ func (s *Service) SaveHub(ctx context.Context, in SaveHubInput) (SaveHubOutput, 
 		}
 	}
 	facts, factsErr := s.hubFacts(ctx, s.openRouting(), "save_hub_profile", in.ID, in.CharacterID)
+	// A cancelled call saves nothing: its failed lookup says nothing about
+	// the hub, so it is no reason to keep the saved facts.
+	if err := ctx.Err(); err != nil {
+		return SaveHubOutput{}, fmt.Errorf("save hub profile %d: %w", in.ID, err)
+	}
 	// The lookup above goes over the network, so the hub is merged into
 	// whatever is saved now, under Update's lock, rather than saved over
 	// anything written meanwhile.
@@ -807,6 +812,10 @@ func (s *Service) CompareHubs(ctx context.Context, in CompareHubsInput) (Compare
 	for _, h := range hubs {
 		books, err := p.HubBooks(ctx, h, ids)
 		if err != nil {
+			// A cancelled call stops instead of skipping every hub left.
+			if ctx.Err() != nil {
+				return CompareHubsOutput{}, fmt.Errorf("compare trade hubs: read %s: %w", h.Name, ctx.Err())
+			}
 			out.Warnings = append(out.Warnings, "skipped "+h.Name+": "+operation.ErrorText(err, operation.NamesFrom(ctx)))
 			continue
 		}

@@ -638,6 +638,21 @@ func TestCompareHubs_CharacterIsAFallbackForReadVia(t *testing.T) {
 	w.wantOpened(t, pilot)
 }
 
+// A cancelled call stops instead of ranking only the hubs already read.
+func TestCompareHubs_CancelledWhileReadingAHub(t *testing.T) {
+	w := compareWorld()
+	w.ordersErr = context.Canceled
+	_, svc := hubEnv(t, w, jitaHub, amarrHub)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w.onRead = cancel
+	_, err := svc.CompareHubs(ctx, trade.CompareHubsInput{Items: compareItems, Hubs: []string{"Jita", "Amarr"}})
+	wantFailure(t, err, "compare trade hubs: read "+jitaName+": context canceled")
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want it to wrap context.Canceled", err)
+	}
+}
+
 func TestCompareHubs_BadInput(t *testing.T) {
 	_, svc := hubEnv(t, compareWorld(), jitaHub)
 	for _, tc := range []struct {
@@ -748,6 +763,31 @@ func TestSaveHub_Errors(t *testing.T) {
 	}
 	if len(cfg.HubProfiles) != 0 {
 		t.Errorf("a failed save wrote %+v", cfg.HubProfiles)
+	}
+}
+
+// A cancelled call saves nothing, whether its lookup failed or had just
+// succeeded, instead of keeping the saved facts and writing the rest.
+func TestSaveHub_CancelledDuringTheLookupSavesNothing(t *testing.T) {
+	for name, docking := range map[string]map[int32]bool{"lookup fails": nil, "lookup succeeds": {pilot: true}} {
+		t.Run(name, func(t *testing.T) {
+			w := &hubWorld{docking: docking}
+			store, svc := hubEnv(t, w)
+			updateConfig(t, store, func(c *config.Config) {
+				c.UpsertHubProfile(config.HubProfile{StationID: newKeepstar, Name: "Staging", Kind: config.HubStructure, Tier: "secondary"})
+			})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			w.onRead = cancel
+			_, err := svc.SaveHub(ctx, trade.SaveHubInput{ID: newKeepstar, CharacterID: pilot, Tier: "lowsec"})
+			wantFailure(t, err, "save hub profile 1049345291823: context canceled")
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v, want it to wrap context.Canceled", err)
+			}
+			if h := savedHub(t, store, newKeepstar); h.Tier != "secondary" || h.ReadVia != nil {
+				t.Errorf("a cancelled save wrote %+v", h)
+			}
+		})
 	}
 }
 

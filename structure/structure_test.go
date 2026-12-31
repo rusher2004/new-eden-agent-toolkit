@@ -1193,6 +1193,37 @@ func TestSave_ASavedNameSurvivesAFailedLookup(t *testing.T) {
 	}
 }
 
+// A cancelled call saves nothing, whether its lookup failed or had just
+// succeeded, instead of keeping the saved facts and writing the rest.
+func TestSave_CancelledDuringTheLookupSavesNothing(t *testing.T) {
+	found := &esiapi.UniverseStructuresStructureIdGet{Name: "Renamed", OwnerId: 98435559, SolarSystemId: 30001324}
+	for name, read := range map[string]struct {
+		detail *esiapi.UniverseStructuresStructureIdGet
+		err    error
+	}{
+		"lookup fails":    {nil, context.Canceled},
+		"lookup succeeds": {found, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.seed(config.Structure{ID: sotiyo, Name: "Sotiyo", Kind: config.StructureUpwell, Notes: "old"})
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			e.world.detail = func(int32, int64) (*esiapi.UniverseStructuresStructureIdGet, error) {
+				cancel()
+				return read.detail, read.err
+			}
+			_, err := runWith(t, ctx, e.service(), "save_structure", `{"id":1049345291823,"characterId":7,"notes":"new"}`)
+			if want := "save structure 1049345291823: context canceled"; err == nil || err.Error() != want || !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v, want %q", err, want)
+			}
+			if s, _ := e.saved(sotiyo); s.Name != "Sotiyo" || s.Notes != "old" {
+				t.Errorf("a cancelled save wrote %+v", s)
+			}
+		})
+	}
+}
+
 func TestSave_ConcurrentSavesKeepEveryStructure(t *testing.T) {
 	e := newEnv(t)
 	e.world.docking[pilot] = true
@@ -1294,6 +1325,43 @@ func TestList_KeepsWritesMadeDuringLookups(t *testing.T) {
 	}
 	if s, _ := e.saved(sotiyo); s.CloneBayStatus() != config.CloneBayYes {
 		t.Errorf("clone bay = %q, want yes", s.CloneBayStatus())
+	}
+}
+
+// A cancelled call records no clone bay and returns no partial list.
+func TestList_CancelledWhileReadingClonesRecordsNothing(t *testing.T) {
+	e := newEnv(t)
+	e.seed(config.Structure{ID: sotiyo, Name: "Sotiyo", Kind: config.StructureUpwell})
+	e.world.clones[pilot] = []int64{sotiyo}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.world.onClones = cancel
+	_, err := runWith(t, ctx, e.service(), "list_structures", `{}`)
+	if want := "list structures: read jump clones: context canceled"; err == nil || err.Error() != want || !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	if s, _ := e.saved(sotiyo); s.CloneBay != nil {
+		t.Errorf("a cancelled list recorded clone bay %+v", s.CloneBay)
+	}
+}
+
+// A cancelled docking lookup isn't a refusal, and no more are made.
+func TestList_CancelledWhileCheckingDocking(t *testing.T) {
+	e := newEnv(t)
+	e.seed(upwellStructures(3)...)
+	e.world.clones[pilot] = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.world.detail = func(int32, int64) (*esiapi.UniverseStructuresStructureIdGet, error) {
+		cancel()
+		return nil, context.Canceled
+	}
+	_, err := runWith(t, ctx, e.service(), "list_structures", `{"characterIds":[7]}`)
+	if want := "check docking for character 7 at structure 1049345291823: context canceled"; err == nil || err.Error() != want || !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	if e.world.detailCalls != 1 {
+		t.Errorf("made %d docking lookups, want 1", e.world.detailCalls)
 	}
 }
 

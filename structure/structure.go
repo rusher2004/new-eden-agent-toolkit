@@ -1069,6 +1069,11 @@ func (s *Service) Save(ctx context.Context, in SaveInput) (SaveOutput, error) {
 	if factsErr == nil {
 		s.name(ctx, &facts)
 	}
+	// A cancelled call saves nothing: its failed lookups say nothing about
+	// the structure, so they are no reason to keep the saved facts.
+	if err := ctx.Err(); err != nil {
+		return SaveOutput{}, fmt.Errorf("save structure %d: %w", in.ID, err)
+	}
 	// The lookups above go over the network, so the entry is merged into
 	// whatever is saved now, under Update's lock, rather than saved over
 	// anything written meanwhile.
@@ -1197,6 +1202,10 @@ func (s *Service) ListSaved(ctx context.Context, in ListSavedInput) (ListSavedOu
 			}
 		}
 	}
+	// A cancelled call records nothing and isn't a result.
+	if err := ctx.Err(); err != nil {
+		return ListSavedOutput{}, fmt.Errorf("list structures: read jump clones: %w", err)
+	}
 	// The clone lookups above go over the network, so proved clone bays are
 	// recorded on whatever is saved now, under Update's lock, rather than
 	// saved over anything written meanwhile.
@@ -1232,6 +1241,10 @@ func (s *Service) ListSaved(ctx context.Context, in ListSavedInput) (ListSavedOu
 				if refused >= maxDockingRefusals {
 					check.Access, check.Detail = "not_checked", fmt.Sprintf("not checked: ESI had already refused %d docking lookups in this call", maxDockingRefusals)
 				} else if err := s.lookUp(ctx, id, st.ID); err != nil {
+					// A cancelled lookup isn't a refusal by ESI.
+					if ctx.Err() != nil {
+						return ListSavedOutput{}, fmt.Errorf("check docking for character %d at structure %d: %w", id, st.ID, ctx.Err())
+					}
 					check.Access, check.Detail = "unknown", operation.ErrorText(err, names)
 					// A missing scope is the character's, not a refusal by ESI,
 					// and a request that was never sent doesn't count against
