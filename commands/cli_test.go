@@ -3299,7 +3299,6 @@ func fakeRouting() *mcp.Routing { return mcp.NewRouting("test-agent", fakeStruct
 // adapters, over separate config directories, every result is byte-for-byte
 // the same and so is the structures.yaml they leave.
 func TestCLIAndMCPWriteTheSameStructureRecords(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
 	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
 	public := func() fakePublicESI { return fakePublicESI{} }
 	clock := func() time.Time { return time.Date(2026, 11, 20, 15, 4, 5, 0, time.UTC) }
@@ -3404,7 +3403,6 @@ func hubOps(t *testing.T) ([]operation.Operation, string) {
 // hubs.yaml: through both adapters, over separate config directories, every
 // result and then the file are byte-for-byte the same.
 func TestCLIAndMCPUseTheSameTradeHubs(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
 	cliOps, cliDir := hubOps(t)
 	mcpOps, mcpDir := hubOps(t)
 	for _, tc := range []struct {
@@ -3473,7 +3471,6 @@ func readHubs(t *testing.T, dir string) string {
 // quote and compare take their shopping list through --json: without it they
 // are usage errors naming items, and their help says how to give each item.
 func TestCLI_QuoteAndCompareNeedItemsThroughJSON(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
 	ops, _ := hubOps(t)
 	for _, args := range [][]string{{"market", "quote", "--hub", "Jita"}, {"market", "hub", "compare", "--from", "Jita"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
@@ -3494,7 +3491,6 @@ func TestCLI_QuoteAndCompareNeedItemsThroughJSON(t *testing.T) {
 // A hub the CLI can't use is a usage error (exit 2) in the CLI's own words;
 // MCP clients read tool and input names.
 func TestCLIAndMCPWordHubErrorsTheirOwnWay(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
 	ops, _ := hubOps(t)
 	const needs = "Amamake - 5 times nearly AT winners is a player structure, so its market can only be read through a character with docking access: "
 	const notStation = "1000000000009 isn't an NPC station, so it's read as a player structure, which needs %s: a logged-in character with docking access"

@@ -235,13 +235,11 @@ func (w *hubWorld) wantOpened(t *testing.T, want ...int32) {
 	}
 }
 
-// hubEnv is a Service over a real config store in a temporary home, holding
+// hubEnv is a Service over a real config store in a temporary directory, holding
 // two characters and only the built-in hubs named in keep.
 func hubEnv(t *testing.T, w *hubWorld, keep ...int64) (*config.Store, *trade.Service) {
 	t.Helper()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	store := config.NewStoreAt(filepath.Join(home, "config.json"))
+	store := config.NewStoreAt(filepath.Join(t.TempDir(), "config.json"))
 	if _, err := store.Update(func(c *config.Config) error {
 		c.Characters = []config.Character{{ID: pilot, Name: "Test Pilot"}, {ID: other, Name: "Other Pilot"}}
 		c.HubProfiles = slices.DeleteFunc(c.HubProfiles, func(h config.HubProfile) bool { return !slices.Contains(keep, h.StationID) })
