@@ -15,11 +15,6 @@ func addAssetTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListLocationAssets(s, d.userAgent, d.openESI, d.store, d.sde)
 }
 
-// addCharacterStatusTools registers the character location, ship, online,
-// clone, implant, fatigue and skill tools.
-func addCharacterStatusTools(s *mcpsdk.Server, d toolDeps) {
-}
-
 // addBlueprintAndJobTools registers the blueprint and industry job tools.
 func addBlueprintAndJobTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListCharacterBlueprints(s, d.userAgent, d.openESI, d.store, d.sde)
