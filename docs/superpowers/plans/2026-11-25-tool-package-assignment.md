@@ -183,10 +183,10 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_character_location` | `neat location get` |  | --character | read | tree |  |
-| `get_character_online` | `neat location online` |  | --character | read | tree |  |
-| `get_character_ship` | `neat location ship` |  | --character | read | tree |  |
-| `get_character_fatigue` | `neat location fatigue` |  | --character | read | decided | Not in the tree. Jump fatigue is movement state, so `location`; alternatives `character fatigue` or `logistics fatigue`. |
+| `get_character_location` | `neat location get` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_online` | `neat location online` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_ship` | `neat location ship` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_fatigue` | `neat location fatigue` |  | --character | read | decided | Not in the tree. Jump fatigue is movement state, so `location`; alternatives `character fatigue` or `logistics fatigue`. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `corporation` (17)
 

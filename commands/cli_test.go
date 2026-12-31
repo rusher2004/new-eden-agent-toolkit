@@ -36,6 +36,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
+	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
@@ -353,6 +354,26 @@ func (fakeMemberESI) CharacterImplants(context.Context) ([]int64, error) {
 	return []int64{19540, 19551}, nil
 }
 
+func (fakeMemberESI) CharacterLocation(context.Context) (*esiapi.CharactersLocation, error) {
+	station := int64(60003760)
+	return &esiapi.CharactersLocation{SolarSystemId: 30000142, StationId: &station}, nil
+}
+
+func (fakeMemberESI) CharacterOnline(context.Context) (*esi.CharacterOnlineStatus, error) {
+	login := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	logins := int64(42)
+	return &esi.CharacterOnlineStatus{Online: true, LastLogin: &login, Logins: &logins}, nil
+}
+
+func (fakeMemberESI) CharacterShip(context.Context) (*esiapi.CharactersShip, error) {
+	return &esiapi.CharactersShip{ShipItemId: 1000000016991, ShipName: "My Rifter", ShipTypeId: 587}, nil
+}
+
+func (fakeMemberESI) CharacterFatigue(context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error) {
+	expires := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	return &esiapi.CharactersCharacterIdFatigueGet{JumpFatigueExpireDate: &expires}, nil
+}
+
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
 	name := "Director"
 	return []esiapi.CharactersCharacterIdTitlesGetInner{{Name: &name}}, nil
@@ -483,6 +504,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		project.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		skill.New(member, onePilot{}).Operations(),
 		clone.New(member, onePilot{}).Operations(),
+		location.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 	)
 
 	for _, tc := range []struct {
@@ -540,6 +562,11 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"skill queue --character 7", "list_character_skill_queue", map[string]any{"characterId": 7}, `"finishedLevel":5`},
 		{"clone list --character 7", "get_character_clones", map[string]any{"characterId": 7}, `"homeLocationId":60003760`},
 		{"clone implants --character 7", "list_character_implants", map[string]any{"characterId": 7}, `"implantTypeIds":[19540,19551]`},
+		{"location get --character 7", "get_character_location", map[string]any{"characterId": 7},
+			`"solarSystemName":"system 30000142","stationId":60003760,"stationName":"station 60003760"`},
+		{"location online --character 7", "get_character_online", map[string]any{"characterId": 7}, `"logins":42`},
+		{"location ship --character 7", "get_character_ship", map[string]any{"characterId": 7}, `"shipTypeName":"type 587"`},
+		{"location fatigue --character 7", "get_character_fatigue", map[string]any{"characterId": 7}, `"jumpFatigueExpireDate":"2026-11-25T12:00:00Z"`},
 		{"contact list --character 7", "list_character_contacts", map[string]any{"characterId": 7}, `"contactId":101,`},
 		{"contact list --corporation 2 --character 7 --page 3", "list_corporation_contacts",
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"contactType":"corporation"`},
@@ -559,6 +586,123 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			}
 			if !strings.Contains(fromCLI, tc.want) {
 				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+		})
+	}
+}
+
+// unlocatedMember is a character with no station or structure to be docked
+// in (in space), or, with noLocation set, one ESI has no location for.
+type unlocatedMember struct {
+	fakeMemberESI
+	noLocation bool
+}
+
+func (m unlocatedMember) CharacterLocation(context.Context) (*esiapi.CharactersLocation, error) {
+	if m.noLocation {
+		return nil, errors.New("404 Not Found: character location not found")
+	}
+	return &esiapi.CharactersLocation{SolarSystemId: 30000142}, nil
+}
+
+// errorThroughCLI runs args and returns the {"error"} line it writes to
+// stderr, after checking that stdout is empty and the exit code is 1.
+func errorThroughCLI(t *testing.T, ops []operation.Operation, args ...string) string {
+	t.Helper()
+	cmds, err := cli.Build(cli.DefaultTable(), ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
+		return ops, func() error { return nil }, nil
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	var stdout, stderr bytes.Buffer
+	root := &urfave.Command{Name: "neat", Commands: cmds, Writer: &stdout, ErrWriter: &stderr,
+		ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
+	err = root.Run(context.Background(), append([]string{"neat"}, args...))
+	var ec urfave.ExitCoder
+	if !errors.As(err, &ec) || ec.ExitCode() != 1 {
+		t.Fatalf("cli run %v: err = %v, want exit 1", args, err)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("cli run %v: stdout = %q, want empty", args, stdout.String())
+	}
+	var e struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(stderr.String())), &e); err != nil {
+		t.Fatalf("stderr %q is not one {\"error\"} line: %v", stderr.String(), err)
+	}
+	return e.Error
+}
+
+// errorThroughMCP calls tool and returns the text of the error result.
+func errorThroughMCP(t *testing.T, ops []operation.Operation, tool string, args map[string]any) string {
+	t.Helper()
+	ctx := context.Background()
+	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
+	mcp.Register(s, ops)
+	st, ct := mcpsdk.NewInMemoryTransports()
+	ss, err := s.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := cs.Close(); err != nil {
+			t.Errorf("close client: %v", err)
+		}
+		if err := ss.Wait(); err != nil {
+			t.Errorf("wait server: %v", err)
+		}
+	})
+	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: tool, Arguments: args})
+	if err != nil {
+		t.Fatalf("CallTool %s: %v", tool, err)
+	}
+	if !res.IsError || len(res.Content) != 1 {
+		t.Fatalf("CallTool %s result = %+v, want one error content", tool, res)
+	}
+	text, ok := res.Content[0].(*mcpsdk.TextContent)
+	if !ok {
+		t.Fatalf("%s: content is %T, want *TextContent", tool, res.Content[0])
+	}
+	return text.Text
+}
+
+// A character docked nowhere gives the same JSON, with no station, through
+// both interfaces; one ESI has no location for fails the same way, with the
+// same message, through both.
+func TestCLIAndMCPAgree_CharacterWithNoLocation(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		noLocation bool
+	}{{"in space", false}, {"no location", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			open := func(context.Context, int32) (unlocatedMember, error) {
+				return unlocatedMember{noLocation: tc.noLocation}, nil
+			}
+			ops := location.New(open, onePilot{}, numberedNames{}, numberedNames{}).Operations()
+			if !tc.noLocation {
+				fromCLI := throughCLI(t, cli.DefaultTable(), ops, "location", "get", "--character", "7")
+				fromMCP := throughMCP(t, ops, "get_character_location", map[string]any{"characterId": 7})
+				if fromCLI != fromMCP {
+					t.Errorf("CLI JSON %s differs from MCP's %s", fromCLI, fromMCP)
+				}
+				if want := `{"characterId":7,"solarSystemId":30000142,"solarSystemName":"system 30000142"}`; fromCLI != want {
+					t.Errorf("JSON = %s, want %s", fromCLI, want)
+				}
+				return
+			}
+			fromCLI := errorThroughCLI(t, ops, "location", "get", "--character", "7")
+			fromMCP := errorThroughMCP(t, ops, "get_character_location", map[string]any{"characterId": 7})
+			if fromCLI != fromMCP {
+				t.Errorf("CLI error %q differs from MCP's %q", fromCLI, fromMCP)
+			}
+			if want := "get character location: 404 Not Found: character location not found"; fromCLI != want {
+				t.Errorf("error = %q, want %q", fromCLI, want)
 			}
 		})
 	}

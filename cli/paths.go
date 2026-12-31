@@ -128,6 +128,11 @@ func DefaultTable() Table {
 			"get_character_clones":    {Path: []string{"clone", "list"}},
 			"list_character_implants": {Path: []string{"clone", "implants"}},
 
+			"get_character_fatigue":  {Path: []string{"location", "fatigue"}},
+			"get_character_location": {Path: []string{"location", "get"}},
+			"get_character_online":   {Path: []string{"location", "online"}},
+			"get_character_ship":     {Path: []string{"location", "ship"}},
+
 			"get_character_attributes":   {Path: []string{"skill", "attributes"}},
 			"list_character_skill_queue": {Path: []string{"skill", "queue"}},
 			"list_character_skills":      {Path: []string{"skill", "list"}},
@@ -150,6 +155,7 @@ func DefaultTable() Table {
 			"incursion":              "the incursions currently active",
 			"insurance":              "insurance prices for every insurable ship",
 			"killmail":               "recent killmails of a character or corporation, and one killmail's details",
+			"location":               "where a character is, whether it is online, its ship and its jump fatigue",
 			"loyalty":                "loyalty point balances and loyalty stores",
 			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
 			"project":                "a corporation's projects, their details, contributors and one character's contribution",

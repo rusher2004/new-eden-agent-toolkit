@@ -10,6 +10,7 @@ import (
 
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 )
@@ -467,7 +468,7 @@ func listJumpClonesHandler[C jumpClonesClient, P plannerPublicClient](userAgent 
 				continue
 			}
 			allClones = append(allClones, clones)
-			if _, st, sr, err := getCharacterLocation(ctx, client); err != nil {
+			if _, st, sr, err := location.ReadLocation(ctx, client); err != nil {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's location, so whether they can clone jump from there is unknown: %v", c.Name, err))
 			} else {
 				located[c.ID] = true

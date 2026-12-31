@@ -22,8 +22,8 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
-		"add_character", "add_character_contacts", "create_character_fitting", "delete_character_fitting", "get_access_list", "get_alliance", "get_alliance_icons", "get_character", "get_character_affiliations", "get_character_attributes", "get_character_clones",
-		"get_character_planet", "get_character_portrait", "get_character_roles", "get_corporation",
+		"add_character", "add_character_contacts", "create_character_fitting", "delete_character_fitting", "get_access_list", "get_alliance", "get_alliance_icons", "get_character", "get_character_affiliations", "get_character_attributes", "get_character_clones", "get_character_fatigue", "get_character_location", "get_character_online",
+		"get_character_planet", "get_character_portrait", "get_character_roles", "get_character_ship", "get_corporation",
 		"get_corporation_divisions", "get_corporation_icons", "get_corporation_members_limit", "get_corporation_project_contribution", "get_corporation_project_detail",
 		"get_killmail", "get_planetary_schematic", "list_access_lists", "list_alliance_contact_labels", "list_alliance_contacts", "list_alliance_corporations", "list_alliances",
 		"list_character_agents_research", "list_character_contact_labels", "list_character_contacts", "list_character_contract_bids", "list_character_contract_items",

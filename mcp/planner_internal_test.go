@@ -9,6 +9,7 @@ import (
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 )
 
 // errNotFaked is what a fake ESI call no test set up returns, the way a
@@ -423,4 +424,52 @@ func (f fakeCharacterImplantsESI) CharacterImplants(ctx context.Context) ([]int6
 		return nil, errNotFaked
 	}
 	return f.characterImplants(ctx)
+}
+
+// fakeCharacterLocationESI fakes characterLocationESI; a nil characterLocation fails as an unfaked call.
+type fakeCharacterLocationESI struct {
+	characterLocation func(ctx context.Context) (*esiapi.CharactersLocation, error)
+}
+
+func (f fakeCharacterLocationESI) CharacterLocation(ctx context.Context) (*esiapi.CharactersLocation, error) {
+	if f.characterLocation == nil {
+		return nil, errNotFaked
+	}
+	return f.characterLocation(ctx)
+}
+
+// fakeCharacterOnlineESI fakes characterOnlineESI; a nil characterOnline fails as an unfaked call.
+type fakeCharacterOnlineESI struct {
+	characterOnline func(ctx context.Context) (*esi.CharacterOnlineStatus, error)
+}
+
+func (f fakeCharacterOnlineESI) CharacterOnline(ctx context.Context) (*esi.CharacterOnlineStatus, error) {
+	if f.characterOnline == nil {
+		return nil, errNotFaked
+	}
+	return f.characterOnline(ctx)
+}
+
+// fakeCharacterShipESI fakes characterShipESI; a nil characterShip fails as an unfaked call.
+type fakeCharacterShipESI struct {
+	characterShip func(ctx context.Context) (*esiapi.CharactersShip, error)
+}
+
+func (f fakeCharacterShipESI) CharacterShip(ctx context.Context) (*esiapi.CharactersShip, error) {
+	if f.characterShip == nil {
+		return nil, errNotFaked
+	}
+	return f.characterShip(ctx)
+}
+
+// fakeCharacterFatigueESI fakes characterFatigueESI; a nil characterFatigue fails as an unfaked call.
+type fakeCharacterFatigueESI struct {
+	characterFatigue func(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error)
+}
+
+func (f fakeCharacterFatigueESI) CharacterFatigue(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error) {
+	if f.characterFatigue == nil {
+		return nil, errNotFaked
+	}
+	return f.characterFatigue(ctx)
 }

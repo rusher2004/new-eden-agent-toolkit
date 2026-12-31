@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	"github.com/zalando/go-keyring"
@@ -98,61 +97,6 @@ func TestListCharacterBlueprintsHandler_UnknownCharacter_ReturnsErrCharacterNotF
 	}
 }
 
-func TestGetCharacterFatigueHandler_ReturnsFatigue(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
-	expires := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
-	fake := fakeCharacterFatigueESI{characterFatigue: func(context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error) {
-		return &esiapi.CharactersCharacterIdFatigueGet{JumpFatigueExpireDate: &expires}, nil
-	}}
-
-	handler := getCharacterFatigueHandler(openNarrow[characterFatigueESI](fake), store)
-	_, out, err := handler(context.Background(), nil, GetCharacterFatigueInput{CharacterID: 7})
-	if err != nil {
-		t.Fatalf("handler returned error: %v", err)
-	}
-	if out.CharacterID != 7 || out.JumpFatigueExpireDate == nil || !out.JumpFatigueExpireDate.Equal(expires) {
-		t.Errorf("out = %+v, want CharacterID=7 with the fatigue expiry", out)
-	}
-}
-
-func TestGetCharacterFatigueHandler_PropagatesErrors(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-	wantErr := errors.New("upstream failure")
-	failing := fakeCharacterFatigueESI{characterFatigue: func(context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error) { return nil, wantErr }}
-
-	for name, open := range map[string]func(context.Context, int32) (characterFatigueESI, error){
-		"ESI call": openNarrow[characterFatigueESI](failing),
-		"open":     failNarrow[characterFatigueESI](wantErr),
-	} {
-		t.Run(name, func(t *testing.T) {
-			_, _, err := getCharacterFatigueHandler(open, store)(context.Background(), nil, GetCharacterFatigueInput{CharacterID: 7})
-			if !errors.Is(err, wantErr) {
-				t.Errorf("err = %v, want wrapping %v", err, wantErr)
-			}
-		})
-	}
-}
-
-func TestGetCharacterFatigueHandler_UnknownCharacter_ReturnsErrCharacterNotFound(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-
-	handler := getCharacterFatigueHandler(noNarrow[characterFatigueESI](t), store)
-	_, _, err := handler(context.Background(), nil, GetCharacterFatigueInput{CharacterID: 999})
-	if !errors.Is(err, ErrCharacterNotFound) {
-		t.Errorf("err = %v, want wrapping ErrCharacterNotFound", err)
-	}
-}
-
 func TestGetCharacterCSPACostHandler_ReturnsCost(t *testing.T) {
 	keyring.MockInit()
 	store := config.NewStoreAt(t.TempDir() + "/config.json")
@@ -227,18 +171,6 @@ func (f fakeCharacterBlueprintsESI) CharacterBlueprints(ctx context.Context, pag
 		return nil, 0, errNotFaked
 	}
 	return f.characterBlueprints(ctx, page)
-}
-
-// fakeCharacterFatigueESI fakes characterFatigueESI; a nil characterFatigue fails as an unfaked call.
-type fakeCharacterFatigueESI struct {
-	characterFatigue func(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error)
-}
-
-func (f fakeCharacterFatigueESI) CharacterFatigue(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error) {
-	if f.characterFatigue == nil {
-		return nil, errNotFaked
-	}
-	return f.characterFatigue(ctx)
 }
 
 // fakeCharacterCSPACostESI fakes characterCSPACostESI; a nil characterCSPACost fails as an unfaked call.
