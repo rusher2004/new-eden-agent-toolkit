@@ -17,6 +17,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/loyalty"
+	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
@@ -24,6 +25,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/sso"
+	"github.com/rusher2004/new-eden-agent-toolkit/structure"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
 )
@@ -64,6 +66,8 @@ func Operations(d toolDeps) []operation.Operation {
 		planet.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		wallet.New(d.openESI, d.store, types).Operations(),
 		asset.New(d.openESI, d.store, types, volumes).Operations(),
+		mercenaryden.New(d.openESI, d.store, types, names).Operations(),
+		structure.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		universe.New(d.sde, d.openPublicESI, d.userAgent).Operations(),
 	)
 }

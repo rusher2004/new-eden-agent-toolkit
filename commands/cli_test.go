@@ -40,6 +40,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
+	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
@@ -47,6 +48,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
+	"github.com/rusher2004/new-eden-agent-toolkit/structure"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
 )
@@ -473,6 +475,66 @@ func (fakeMemberESI) CorporationCustomsOffices(_ context.Context, corporationID 
 	return []esiapi.CorporationsCorporationIdCustomsOfficesGetInner{{OfficeId: corporationID, SystemId: 30000001, TypeId: &typeID}}, 4, nil
 }
 
+func (fakeMemberESI) CharacterMercenaryDens(context.Context) ([]esiapi.CharactersStructuresMercenaryDensListingMercenaryden, error) {
+	return []esiapi.CharactersStructuresMercenaryDensListingMercenaryden{{Id: 1001, PlanetId: 40000001}}, nil
+}
+
+func (fakeMemberESI) CharacterMercenaryDenDetail(_ context.Context, id int64) (*esiapi.CharactersStructuresMercenaryDensDetail, error) {
+	return &esiapi.CharactersStructuresMercenaryDensDetail{
+		Id: id, TypeId: 85230, State: "online",
+		Skyhook: esiapi.CharactersStructuresMercenaryDensDetailSkyhook{CorporationId: 2, Id: 2001, PlanetId: 40000002},
+	}, nil
+}
+
+func (fakeMemberESI) MercenaryTacticalOperations(context.Context) ([]esiapi.CharactersMercenaryTacticalOperationsListingOperation, error) {
+	return []esiapi.CharactersMercenaryTacticalOperationsListingOperation{{Id: "op-1", MercenaryDenId: 1001}}, nil
+}
+
+func (fakeMemberESI) MercenaryTacticalOperationDetail(_ context.Context, id string) (*esiapi.CharactersMercenaryTacticalOperationsDetail, error) {
+	return &esiapi.CharactersMercenaryTacticalOperationsDetail{DungeonTypeId: 30000, MercenaryDenId: 1001, State: id}, nil
+}
+
+func (fakeMemberESI) CorporationStructures(_ context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdStructuresGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdStructuresGetInner{{CorporationId: corporationID, StructureId: 1000000000001, SystemId: 30000142, TypeId: 35832, State: "shield_vulnerable"}}, 6, nil
+}
+
+func (fakeMemberESI) CorporationStarbases(_ context.Context, _ int64, page int32) ([]esiapi.CorporationsCorporationIdStarbasesGetInner, int32, error) {
+	moon := int64(40000001)
+	return []esiapi.CorporationsCorporationIdStarbasesGetInner{{StarbaseId: 900, MoonId: &moon, SystemId: 30000142, TypeId: 16213}}, 2, nil
+}
+
+func (fakeMemberESI) CorporationStarbaseDetail(_ context.Context, _, _, _ int64) (*esiapi.CorporationsCorporationIdStarbasesStarbaseIdGet, error) {
+	return &esiapi.CorporationsCorporationIdStarbasesStarbaseIdGet{
+		Anchor: "alliance_member", Fuels: []esiapi.CorporationsCorporationIdStarbasesStarbaseIdGetFuelsInner{{Quantity: 100, TypeId: 4312}},
+	}, nil
+}
+
+func (fakeMemberESI) CorporationSkyhooks(context.Context, int64) ([]esiapi.CorporationsStructuresSkyhooksListingSkyhook, error) {
+	return []esiapi.CorporationsStructuresSkyhooksListingSkyhook{{Id: 2001, PlanetId: 40000001}}, nil
+}
+
+func (fakeMemberESI) CorporationSkyhookDetail(_ context.Context, _, id int64) (*esiapi.CorporationsStructuresSkyhooksDetail, error) {
+	return &esiapi.CorporationsStructuresSkyhooksDetail{
+		Id: id, PlanetId: 40000001, State: "gathering_workforce",
+		Reagents: []esiapi.CorporationsStructuresSkyhooksDetailReagent{{TypeId: 16274, SecuredStock: 10}},
+	}, nil
+}
+
+func (fakeMemberESI) CorporationSovereigntyHubs(context.Context, int64) ([]esiapi.CorporationsStructuresSovereigntyHubsListingSovereigntyhub, error) {
+	return []esiapi.CorporationsStructuresSovereigntyHubsListingSovereigntyhub{{Id: 3001, SolarSystemId: 30000142}}, nil
+}
+
+func (fakeMemberESI) CorporationSovereigntyHubDetail(_ context.Context, _, id int64) (*esiapi.CorporationsStructuresSovereigntyHubsDetail, error) {
+	return &esiapi.CorporationsStructuresSovereigntyHubsDetail{
+		Id: id, SolarSystemId: 30000142,
+		Upgrades: []esiapi.CorporationsStructuresSovereigntyHubsDetailUpgrade{{PowerState: "online", TypeId: 81000}},
+	}, nil
+}
+
+func (fakePublicESI) RaidableSkyhooks(context.Context) ([]esiapi.SkyhooksRaidableVulnerableskyhook, error) {
+	return []esiapi.SkyhooksRaidableVulnerableskyhook{{PlanetId: 40000001, SolarSystemId: 30000142}}, nil
+}
+
 func (fakePublicESI) PlanetarySchematic(_ context.Context, id int64) (*esiapi.UniverseSchematicsSchematicIdGet, error) {
 	return &esiapi.UniverseSchematicsSchematicIdGet{SchematicName: "Schematic " + strconv.FormatInt(id, 10), CycleTime: 1800}, nil
 }
@@ -591,6 +653,8 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		location.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		wallet.New(member, onePilot{}, numberedNames{}).Operations(),
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 
@@ -717,6 +781,27 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"universe stargate get --stargate 2", "get_universe_stargate", map[string]any{"stargateId": 2}, `"destinationSystemId":30000145`},
 		{"universe star get --star 1", "get_universe_star", map[string]any{"starId": 1}, `"name":"Star (SDE)"`},
 		{"universe star get --star 2", "get_universe_star", map[string]any{"starId": 2}, `"name":"Star (ESI)"`},
+		{"mercenary-den list --character 7", "list_character_mercenary_dens", map[string]any{"characterId": 7}, `"planetName":"planet 40000001"`},
+		{"mercenary-den get --character 7 --mercenary-den 1001", "get_character_mercenary_den",
+			map[string]any{"characterId": 7, "mercenaryDenId": 1001}, `"typeName":"type 85230"`},
+		{"mercenary-den operations --character 7", "list_mercenary_tactical_operations", map[string]any{"characterId": 7}, `"id":"op-1"`},
+		{"mercenary-den operation --character 7 --operation op-1", "get_mercenary_tactical_operation",
+			map[string]any{"characterId": 7, "operationId": "op-1"}, `"dungeonTypeName":"type 30000"`},
+		{"structure list --corporation 2 --character 7 --page 3", "list_corporation_structures",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"page":3,"structures":[{"corporationId":2,`},
+		{"structure starbases --corporation 2 --character 7", "list_corporation_starbases",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"moonName":"moon 40000001"`},
+		{"structure starbase --corporation 2 --character 7 --starbase 900 --system 30000142", "get_corporation_starbase",
+			map[string]any{"corporationId": 2, "characterId": 7, "starbaseId": 900, "systemId": 30000142}, `"typeName":"type 4312"`},
+		{"structure skyhooks --corporation 2 --character 7", "list_corporation_skyhooks",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"planetName":"planet 40000001"`},
+		{"structure skyhook --corporation 2 --character 7 --skyhook 2001", "get_corporation_skyhook",
+			map[string]any{"corporationId": 2, "characterId": 7, "skyhookId": 2001}, `"typeName":"type 16274"`},
+		{"structure raidable-skyhooks --character 7", "list_raidable_skyhooks", map[string]any{"characterId": 7}, `"solarSystemName":"system 30000142"`},
+		{"structure sovereignty-hubs --corporation 2 --character 7", "list_corporation_sovereignty_hubs",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"solarSystemName":"system 30000142"`},
+		{"structure sovereignty-hub --corporation 2 --character 7 --sovereignty-hub 3001", "get_corporation_sovereignty_hub",
+			map[string]any{"corporationId": 2, "characterId": 7, "sovereigntyHubId": 3001}, `"typeName":"type 81000"`},
 		{"universe station get --station 1", "get_universe_station", map[string]any{"stationId": 1}, `"name":"Station (SDE)"`},
 		{"universe station get --station 2", "get_universe_station", map[string]any{"stationId": 2}, `"services":["market"]`},
 		{"universe ancestry list", "list_universe_ancestries", map[string]any{}, `"name":"Liberal Holders"`},

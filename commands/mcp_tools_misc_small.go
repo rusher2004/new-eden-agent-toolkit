@@ -6,13 +6,6 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 )
 
-// addActivityTools registers the mercenary tactical operation and skyhook tools.
-func addActivityTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListMercenaryTacticalOperations(s, d.openESI, d.store)
-	mcp.AddGetMercenaryTacticalOperation(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddListRaidableSkyhooks(s, d.userAgent, d.openPublicESI, d.store, d.sde)
-}
-
 // addCalendarTools registers the calendar tools.
 func addCalendarTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListCalendarEvents(s, d.openESI, d.store)
