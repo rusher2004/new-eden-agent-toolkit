@@ -449,13 +449,26 @@ func TestAddCharacters_ContextCancelled_ReturnsAndFreesForRetry(t *testing.T) {
 func TestAddCharacters_CancelAfterSavingNamesSavedCharacters(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := startSession(t, ctx, pilots(), "test-agent")
-	s.callback("char-998877", s.state())
-	<-s.added // saved
+	// The callback answers (303) only after the session recorded the
+	// character, which happens after OnAdded returned, so the cancel below
+	// can't come first.
+	resp := s.callback("char-998877", s.state())
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("callback = %d, want 303 once the character is recorded", resp.StatusCode)
+	}
+	<-s.added
 	cancel()
 
 	res := s.wait()
 	if !errors.Is(res.err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", res.err)
+	}
+	l, err := net.Listen("tcp", strings.TrimPrefix(s.base, "http://"))
+	if err != nil {
+		t.Fatalf("callback address still taken after cancel: %v", err)
+	}
+	if err := l.Close(); err != nil {
+		t.Errorf("close listener: %v", err)
 	}
 	if res.chars != nil {
 		t.Errorf("chars = %+v, want none on a cancelled login", res.chars)
