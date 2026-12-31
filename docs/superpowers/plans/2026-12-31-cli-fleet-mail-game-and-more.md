@@ -14,7 +14,7 @@
 
 Plan 3c is the third of four batches. Left after it: 3d (the planners `route`, `haul`, `ship`, `logistics`, `build`, `mining`, plus `list_jump_clones` and `list_location_assets`; `mcp.Routing` moves to a domain package), plan 4 (several neat processes at once: config lock on Windows, token refresh, SDE check window) and plan 5 (docs, skills and plugin switch to the CLI). Until plan 5 the CLI is a preview: server instructions and skills don't change.
 
-Every area here is self-contained: a grep for each type and helper finds no caller outside its own file, apart from `enrich.go`'s two SKINR name resolvers (which only `cosmetics.go` calls) and `get_character_cspa_cost`, which lives in `mcp/character.go` and moves with `mail`. No planner changes, so the risk is volume and the 10 + 5 + 5 + 1 write tools, not coupling.
+Every area here is self-contained: a grep for each type and helper finds no caller outside its own file, apart from the shared test helpers (see "Shared test helpers" below) and `enrich.go`'s two SKINR name resolvers (which only `cosmetics.go` calls) and `get_character_cspa_cost`, which lives in `mcp/character.go` and moves with `mail`. No planner changes, so the risk is volume and the 10 + 5 + 5 + 1 write tools, not coupling.
 
 ## Global Constraints
 
@@ -32,21 +32,22 @@ Everything in plans 1 to 3b's "Global Constraints" still binds. The ones most at
 
 ## Rulings this plan makes
 
-Each is a plan decision the executor does not reopen; 1 to 3 are for the owner to confirm in review.
+Each is a plan decision the executor does not reopen; 1 to 3 were confirmed by the owner in review (2026-12-31), and 7 is the owner's review comment settled here.
 
 1. **Two copies of the dynamic-item types, for now.** `universe` already carries local `DynamicItemAttribute` and `DynamicItemEffect` (plan 3b, ruling 5). `itemstats` declares its own for `get_dogma_dynamic_item` rather than have `universe` import it. They are 3 and 4 fields of plain data, not logic; the cost is two small types written twice, and the alternative couples two domain packages for them. `mcp/dogma.go` and its types are deleted.
 2. **One package per ESI-shaped area, not per tag.** `skinr` takes both `mcp/cosmetics.go` (licenses and `get_skinr`) and `mcp/paragon_hub.go` (listings), as the assignment table says; `server` takes `get_status` and the four ESI metadata tools. Each keeps its tools' output types unchanged.
 3. **The two SKINR name resolvers move into `skinr`.** `resolveSkinrComponentNames` and `resolveSkinrSlotNames` (`mcp/enrich.go`) are SDE-only and only `cosmetics.go` calls them, so `skinr` declares a small interface for the two SDE lookups and the resolvers are deleted from `enrich.go` with their tests moved. The additive-enrichment rule stays: a miss is dropped, never an error.
-4. **Role and response validation is `BadInput`.** `invite_fleet_member` and `move_fleet_member` ("invalid role ...") and `respond_calendar_event` ("invalid response ...") are caller mistakes the operation, not the schema, detects (assignment table, "bad input only the operation can detect"). Each is marked with `operation.BadInput`, text unchanged, so the CLI exits 2; the validation runs before any ESI call, as today, and a test proves the fake saw none.
+4. **Role and response validation is `BadInput`.** `invite_fleet_member` and `move_fleet_member` ("invalid role ...") and `respond_calendar_event` ("invalid response ...") are caller mistakes the operation, not the schema, detects (assignment table, "bad input only the operation can detect"). Each is marked with `operation.BadInput`, text unchanged, so the CLI exits 2; the validation runs before any ESI call, as today, and a test proves the fake saw none. `open_new_mail_window` rejects its own input too ("toCorpOrAllianceId and toMailingListId are mutually exclusive, set at most one") and gets the same marking, plus ruling 7.
 5. **Owner flags as the table says.** `fleet get` (`--character` alone, or `--fleet` with the acting `--character`), `faction-warfare stats`, `military-campaign objectives` (`--campaign` or `--character`), `freelance-job list` and `skinr listings` (three owners) use plan 2's variant rule: the owner flag present selects, `--character` alone selects the character variant, none is a usage error (exit 2). `freelance-job find` takes `--corporation` as a filter, not an owner, which is why it is its own command.
-6. **Omitted stays omitted.** An optional input that is a pointer or a boolean (`approvedCost`, `wingId`, `squadId`, `read`, `isFreeMove`, `addToBeginning`) must reach the operation as absent, not as `0` or `false`, from both interfaces. The CLI already builds the JSON object only from flags the user set; each task pins the cases that matter with a test, because a zero sent to ESI changes meaning (a `0` wing ID, a `false` mail read flag).
+6. **Omitted stays omitted.** An optional input that is a pointer or a boolean (`approvedCost`, `wingId`, `squadId`, `read`, `isFreeMove`) must reach the operation as absent, not as `0` or `false`, from both interfaces. The CLI already builds the JSON object only from flags the user set; each task pins the cases that matter with a test, because a zero sent to ESI changes meaning (a `0` wing ID, a `false` mail read flag). `game waypoint`'s two booleans are not in this list: `addToBeginning` and `clearOtherWaypoints` have no `omitempty`, so the schema requires both (`commands/testdata/tools.golden.json`) and leaving one out is bad input before the operation runs, from both interfaces.
+7. **The mutual-exclusion error is `Worded`.** The `open_new_mail_window` error names JSON fields, so it is `BadInput` and `Worded`: MCP text unchanged, and the CLI says "--to-corp-or-alliance and --to-mailing-list are mutually exclusive, set at most one". Cost if wrong: one message.
 
 ## Review Focus
 
 Failure modes no task's happy path covers; each has a test in the named task.
 
 - A write runs, or opens a client, when its input is bad: an invalid fleet role, an invalid calendar response, a missing required field. The fake's call count is 0 and the CLI exits 2 (Tasks 4, 6, 7).
-- An optional field is sent as zero instead of absent: `mail send` without `--approved-cost`, `fleet member add` for a `fleet_commander` without `--wing`, `mail update` without `--read`, `fleet update` with only one of `--motd` and `--is-free-move`, `game waypoint` without the two booleans (Tasks 4, 5, 6, 7).
+- An optional field is sent as zero instead of absent: `mail send` without `--approved-cost`, `fleet member add` for a `fleet_commander` without `--wing`, `mail update` without `--read`, `fleet update` with only one of `--motd` and `--is-free-move` (Tasks 4, 6). `game waypoint` is the opposite case: a missing boolean is exit 2 and no ESI call, and `--add-to-beginning=false` sends `false` (Task 5).
 - `fleet get --character X` returns the character's fleet but `fleet get --fleet F --character X` returns the fleet's settings, and `--fleet` without `--character` is a usage error, not a crash (Task 6).
 - The three-owner `skinr listings` and the cursor-paged `freelance-job`, `military-campaign` and `skinr` commands drop `--after`, `--before` or `--limit`, or print a next-cursor field that is `null` instead of absent (Tasks 2, 3).
 - A public command (`itemstats`, `server`, `war`, `faction-warfare faction-stats|leaderboard|systems|wars`, `military-campaign list|get|objectives --campaign|objective`, `freelance-job find|get`, `skinr get|public-listings`) needs a logged-in character or opens the keychain (every task; `TestCLI_PublicCommandsNeedNoCharacter`). Those marked "public data" in their descriptions are the list; check each description rather than trusting this one.
@@ -54,6 +55,10 @@ Failure modes no task's happy path covers; each has a test in the named task.
 - `fleet member list` or `get_skinr` loses an enrichment name, or fails the whole call over one unresolved ID (the additive rule) (Tasks 3, 6).
 - A mail's body or a recipient list is truncated or reordered by the move (`mail get`, `mail send` with several recipients through `--json`) (Task 4).
 - Help for a moved command still shows `{{...}}` or an MCP tool name (every task; `TestCLIHelpHasNoPlaceholdersOrToolNames`). Thirteen of the tools that name another tool are `fleet` (assignment table), and `mail`'s, `calendar`'s and `skinr`'s each name one or two.
+
+## Shared test helpers
+
+Two `mcp/` test files define helpers that other areas' tests still use, so deleting a file in its own task would stop the `mcp` test package compiling: `storeWithCharacter` (`military_campaigns_internal_test.go`; used by `cosmetics`, `paragon_hub` and `freelance_jobs` tests) and `newTestStoreWithCharacter` (`mail_internal_test.go`; used by `user_interface` and `fleets` tests). Task 2 and Task 4 each start by moving their helper to `mcp/helpers_internal_test.go` (the first one creates it), green before anything else changes; the helper is deleted with its last user (`storeWithCharacter` in Task 3; `newTestStoreWithCharacter` in Task 7), and the executor greps each deleted test file for other helpers the survivors use.
 
 ## File Structure
 
@@ -105,6 +110,7 @@ Paths: `dogma attribute list|get --attribute`, `dogma effect list|get --effect`,
 
 Paths: `faction-warfare stats` (`--character` | `--corporation`), `faction-warfare faction-stats`, `faction-warfare leaderboard factions|characters|corporations`, `faction-warfare systems`, `faction-warfare wars`; `military-campaign list|get --campaign|objectives (--campaign | --character)|objective --campaign --objective|participation --character --objective`; `freelance-job find|list (--character | --corporation)|get --job|participation --character --job|participants --corporation --job`. Cursor flags `--after --before --limit` as the schemas say.
 
+- [ ] **Step 0: Keep the `mcp` tests compiling.** Move `storeWithCharacter` to `mcp/helpers_internal_test.go` (see "Shared test helpers"); `go test ./mcp` is green before anything else changes.
 - [ ] **Step 1: Variant tests first** (ruling 5), in `commands/cli_test.go`: each merged command selects the right operation for each owner flag, two owners is exit 2, none is exit 2 and lists the flags in its help; `faction-warfare stats` for a corporation passes the acting `--character`; `freelance-job find --corporation` does not become an owner.
 - [ ] **Step 2: Write the domain tests** from the existing cases: each operation's field mapping, the `character`-not-found path, ESI errors, the cursor tools forwarding `after`, `before` and `limit` and omitting an absent next cursor, `list_fw_stats` returning every faction, and names resolved with misses dropped.
 - [ ] **Step 3: Implement** the three packages. The public tools (descriptions say "public data") take no character; `list_character_*`, `get_character_*` and the corporation variants open the acting character.
@@ -140,6 +146,7 @@ Paths: `skinr licenses`, `skinr component-licenses`, `skinr get --skinr`, `skinr
 
 Paths: `calendar list|get --event|attendees --event|respond --event --response`; `mail list|get --mail|send|update --mail|delete --mail|label list|label create|label delete|mailing-lists|cspa-cost`. `mail send` takes recipients through `--json`, as the table says. `Groups` for `calendar`, `mail`, `mail label`.
 
+- [ ] **Step 0: Keep the `mcp` tests compiling.** Move `newTestStoreWithCharacter` to `mcp/helpers_internal_test.go` (see "Shared test helpers"); `go test ./mcp` is green before anything else changes.
 - [ ] **Step 1: Tests first** for the writes on recording fakes: `send` passes subject, body, every recipient in order and `approvedCost` only when given (nil versus `0`: ruling 6), `update` forwards `read` and `labels` independently (absent `read` is absent), `delete` and the label tools pass the right IDs; `respond` with an invalid response is `BadInput` and the fake saw no call; an unknown character is `ErrCharacterNotFound` on every operation. `list_character_mail` keeps `labels` and `lastMailId` paging and `minMailID`.
 - [ ] **Step 2: Implement.** `calendar` and `mail` descriptions that name `get_character_cspa_cost` or another tool become placeholders. The CSPA tool moves from `mcp/character.go` and `mcp/character_internal_test.go`.
 - [ ] **Step 3: Move and register,** parity (the same recording fake behind both interfaces, byte-identical output and identical recorded calls for each write), the `BadInput` exit-2 test for `calendar respond --response maybe`.
@@ -157,7 +164,7 @@ Paths: `calendar list|get --event|attendees --event|respond --event --response`;
 
 Paths: `game open contract --character --contract`, `game open information --character --target`, `game open market-details --character --type`, `game open new-mail --character --subject --body --to-corp-or-alliance --to-mailing-list` (recipients through `--json`), `game waypoint --character --destination --add-to-beginning --clear-other-waypoints`. `Groups` for `game` and `game open`.
 
-- [ ] **Step 1: Tests first** on a recording fake: each tool passes its IDs and flags to ESI; `waypoint` sends the two booleans as given and `false` when absent only because ESI requires them (the current behavior; the test pins it); `new-mail` passes recipients and the optional corporation/alliance and mailing-list IDs as absent when not given (ruling 6); unknown character is `ErrCharacterNotFound`.
+- [ ] **Step 1: Tests first** on a recording fake: each tool passes its IDs and flags to ESI; `waypoint` sends the two booleans as given: a missing `--add-to-beginning` or `--clear-other-waypoints` is exit 2 with no ESI call (the schema requires both), and `--add-to-beginning=false` reaches ESI as `false`; giving both `--to-corp-or-alliance` and `--to-mailing-list` to `new-mail` exits 2 with the CLI's wording, the MCP text is unchanged and no ESI call is made; `new-mail` passes recipients and the optional corporation/alliance and mailing-list IDs as absent when not given (ruling 6; each one alone is accepted); unknown character is `ErrCharacterNotFound`.
 - [ ] **Step 2: Implement, move and register,** parity as Task 4 (identical recorded calls), and verify and commit as Task 1 step 4. PR B is complete: 27 tools; open it.
 
 ### Task 6: `fleet`, settings, members and tree (7 tools)
@@ -173,7 +180,7 @@ Paths: `game open contract --character --contract`, `game open information --cha
 Paths: `fleet get` (`--character` | `--fleet` with the acting `--character`), `fleet update --fleet --character --motd --is-free-move`, `fleet member list|add|remove|update`. `fleet member add` is `invite_fleet_member` (`--invite-character --role --wing --squad`), `remove` is `kick_fleet_member` (`--member`), `update` is `move_fleet_member`. `Groups` for `fleet` and `fleet member`.
 
 - [ ] **Step 1: Tests first**, on a recording fake: `fleet get` variants (ruling 5; `--fleet` alone exits 2), `update` with only `--motd`, only `--is-free-move`, and both (absent stays absent), `invite` and `move` with each of the four roles (a missing `--wing` or `--squad` where the schema says one is required reaches ESI as absent and ESI's refusal comes back as the error, as today), an invalid role as `BadInput` with the fake's call count 0, `kick`, and `list` with its name enrichment including a miss. The 403 for a character that isn't the fleet's boss comes back as an ordinary error (exit 1).
-- [ ] **Step 2: Implement.** Placeholders for every description and schema that names another fleet tool (`get_fleet`, `list_fleet_wings`, ...). They name tools in Task 7's half, so `{{op ...}}` can only be used once both halves are registered: until Task 7 the text stays literal and these seven tools go in `allowedUntilMigrated` (`commands/cli_test.go`), emptied again in Task 7.
+- [ ] **Step 2: Implement.** `{{op ...}}` / `{{in ...}}` placeholders straight away for every description and schema that names another tool. These seven name only `get_character_fleet` and `list_fleet_members`, both moved in this task; `list_fleet_wings` is named only by Task 7's tools, which use placeholders too. No `allowedUntilMigrated` entry is needed (it is keyed by tool and allows one command, so it could not cover them).
 - [ ] **Step 3: Move and register,** with parity cases per operation, and verify and commit as Task 1 step 4.
 
 ### Task 7: `fleet`, wings and squads (7 tools) and final counts
@@ -189,7 +196,7 @@ Paths: `fleet get` (`--character` | `--fleet` with the acting `--character`), `f
 Paths: `fleet wing list|create|update --wing --name|delete --wing`, `fleet squad create --wing|update --squad --name|delete --squad`. `Groups` for `fleet wing` and `fleet squad`.
 
 - [ ] **Step 1: Tests first**, on the recording fake: each write passes the fleet, wing or squad ID and name; a delete of a non-empty wing or squad returns ESI's error unchanged (exit 1); `wing list` nests squads.
-- [ ] **Step 2: Implement, move and register,** parity cases, and remove Task 6's `allowedUntilMigrated` entries: help for all 14 fleet commands has no placeholder and no MCP name.
+- [ ] **Step 2: Implement, move and register,** parity cases: help for all 14 fleet commands has no placeholder and no MCP name.
 - [ ] **Step 3: Counts and audit.** Update the assignment table's status line (236 migrated, 41 remain) and the rows, `CLAUDE.md`'s Migration paragraph and package rows. `grep` the repo for each deleted `Add...` name and type: none remain. Confirm no deleted test lost coverage (list the mapping in the commit message). The 13 `mcp/` files above no longer exist.
 - [ ] **Step 4: Verify and commit** as Task 1 step 4. PR C is complete; open it.
 
