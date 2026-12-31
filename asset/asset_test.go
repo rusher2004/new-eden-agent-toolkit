@@ -70,6 +70,9 @@ type fakeESI struct {
 
 	// assetPages is how many pages Assets and CorporationAssets report.
 	assetPages int32
+	// corporationTypeID, when set, is the type CorporationAssets returns
+	// instead of 587.
+	corporationTypeID int64
 
 	gotPage        int32
 	gotCorporation int64
@@ -97,8 +100,12 @@ func (f *fakeESI) CorporationAssets(_ context.Context, corporationID int64, page
 	if f.err != nil {
 		return nil, 0, f.err
 	}
+	typeID := int64(587)
+	if f.corporationTypeID != 0 {
+		typeID = f.corporationTypeID
+	}
 	return []esiapi.CorporationsCorporationIdAssetsGetInner{
-		{ItemId: 10, TypeId: 587, LocationId: 60003760, LocationType: "station", LocationFlag: "CorpSAG1", Quantity: 1, IsSingleton: true},
+		{ItemId: 10, TypeId: typeID, LocationId: 60003760, LocationType: "station", LocationFlag: "CorpSAG1", Quantity: 1, IsSingleton: true},
 	}, f.assetPages, nil
 }
 
@@ -220,6 +227,16 @@ func TestList_OmittedPageIsReportedAsPageOne(t *testing.T) {
 	}
 	if out.Page != 1 || f.gotPage != 0 {
 		t.Errorf("reported page %d, sent page %d; want 1 and 0 (omitted)", out.Page, f.gotPage)
+	}
+}
+
+// A type whose assembled volume the SDE leaves at zero takes its packaged
+// volume even when assembled.
+func TestListCorporation_AssembledVolumeFallsBackToPackaged(t *testing.T) {
+	f := &fakeESI{assetPages: 1, corporationTypeID: 300}
+	out, err := service(f, nil, nil).ListCorporation(context.Background(), asset.ListCorporationInput{CharacterID: 7, CorporationID: 1})
+	if err != nil || len(out.Assets) != 1 || out.Assets[0].VolumeM3 != 1 {
+		t.Errorf("assets = %+v, err %v, want volume 1 (the packaged volume)", out.Assets, err)
 	}
 }
 
