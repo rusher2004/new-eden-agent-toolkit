@@ -8,11 +8,13 @@ package contact
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 )
 
@@ -383,8 +385,8 @@ type UpdateInput struct {
 	CharacterID int32   `json:"characterId" jsonschema:"the character ID to check"`
 	ContactIDs  []int64 `json:"contactIds" jsonschema:"contact IDs to update"`
 	Standing    float64 `json:"standing" jsonschema:"new standing to assign, from -10.0 to 10.0"`
-	LabelIDs    []int64 `json:"labelIds,omitempty" jsonschema:"label IDs to apply"`
-	Watched     bool    `json:"watched,omitempty" jsonschema:"whether to watch these contacts"`
+	LabelIDs    []int64 `json:"labelIds,omitempty" jsonschema:"label IDs to apply; omit to keep each contact's current labels"`
+	Watched     *bool   `json:"watched,omitempty" jsonschema:"whether to watch these contacts; omit to keep each contact's current setting"`
 }
 
 type UpdateOutput struct {
@@ -393,17 +395,77 @@ type UpdateOutput struct {
 }
 
 // Update changes the standing, labels and watched flag of existing contacts.
-// It changes state on EVE's server.
+// EVE's update replaces all three, so labels or a watched flag left out of in
+// are read first and sent back unchanged, in one write per distinct
+// combination. It changes state on EVE's server.
 func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateOutput, error) {
 	const what = "update character contacts"
 	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return UpdateOutput{}, err
 	}
-	if err := client.UpdateCharacterContacts(ctx, in.ContactIDs, in.Standing, in.LabelIDs, in.Watched); err != nil {
+	batches, err := updateBatches(ctx, client, in)
+	if err != nil {
 		return UpdateOutput{}, fmt.Errorf("%s: %w", what, err)
 	}
+	var updated []int64
+	for _, b := range batches {
+		if err := client.UpdateCharacterContacts(ctx, b.contactIDs, in.Standing, b.labelIDs, b.watched); err != nil {
+			if len(updated) > 0 {
+				return UpdateOutput{}, fmt.Errorf("%s: contacts %v were updated, the rest were not: %w", what, updated, err)
+			}
+			return UpdateOutput{}, fmt.Errorf("%s: %w", what, err)
+		}
+		updated = append(updated, b.contactIDs...)
+	}
 	return UpdateOutput{CharacterID: in.CharacterID, ContactIDs: in.ContactIDs}, nil
+}
+
+// updateBatch is contacts that one update call can cover: they get the same
+// labels and watched flag.
+type updateBatch struct {
+	contactIDs []int64
+	labelIDs   []int64
+	watched    bool
+}
+
+// updateBatches groups in's contacts by the labels and watched flag to send,
+// reading the contacts' current values only when in leaves one out.
+func updateBatches(ctx context.Context, client characterContactsESI, in UpdateInput) ([]updateBatch, error) {
+	if in.Watched != nil && in.LabelIDs != nil {
+		return []updateBatch{{contactIDs: in.ContactIDs, labelIDs: in.LabelIDs, watched: *in.Watched}}, nil
+	}
+	contacts, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]Contact, int32, error) {
+		return ListCharacter(ctx, client, page)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read current labels and watched flags: %w", err)
+	}
+	current := make(map[int64]Contact, len(contacts))
+	for _, c := range contacts {
+		current[c.ContactID] = c
+	}
+	var batches []updateBatch
+	for _, id := range in.ContactIDs {
+		c, ok := current[id]
+		if !ok {
+			return nil, operation.BadInput(fmt.Errorf("%d is not in the character's contacts; nothing was changed", id))
+		}
+		labels, watched := in.LabelIDs, c.IsWatched != nil && *c.IsWatched
+		if labels == nil {
+			labels = slices.Sorted(slices.Values(c.LabelIDs))
+		}
+		if in.Watched != nil {
+			watched = *in.Watched
+		}
+		i := slices.IndexFunc(batches, func(b updateBatch) bool { return b.watched == watched && slices.Equal(b.labelIDs, labels) })
+		if i < 0 {
+			i = len(batches)
+			batches = append(batches, updateBatch{labelIDs: labels, watched: watched})
+		}
+		batches[i].contactIDs = append(batches[i].contactIDs, id)
+	}
+	return batches, nil
 }
 
 // --- remove_character_contacts (write) ---

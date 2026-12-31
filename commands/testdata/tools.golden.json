@@ -29248,7 +29248,7 @@
           ]
         },
         "labelIds": {
-          "description": "label IDs to apply",
+          "description": "label IDs to apply; omit to keep each contact's current labels",
           "items": {
             "type": "integer"
           },
@@ -29262,8 +29262,11 @@
           "type": "number"
         },
         "watched": {
-          "description": "whether to watch these contacts",
-          "type": "boolean"
+          "description": "whether to watch these contacts; omit to keep each contact's current setting",
+          "type": [
+            "null",
+            "boolean"
+          ]
         }
       },
       "required": [

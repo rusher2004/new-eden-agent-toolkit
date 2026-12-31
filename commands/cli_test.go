@@ -1459,7 +1459,8 @@ type recordingContactESI struct {
 
 func (r *recordingContactESI) CharacterContacts(context.Context, int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error) {
 	r.readOwners = append(r.readOwners, "character")
-	return nil, 1, nil
+	watched := true
+	return []esiapi.CharactersCharacterIdContactsGetInner{{ContactId: 5, ContactType: "character", IsWatched: &watched, LabelIds: []int64{9}}}, 1, nil
 }
 
 func (r *recordingContactESI) CorporationContacts(context.Context, int64, int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error) {
@@ -1632,7 +1633,20 @@ func TestCLIAndMCPWriteTheSame(t *testing.T) {
 			map[string]any{"characterId": 7, "contactIds": []int64{5, 6}, "standing": -5, "labelIds": []int64{9}, "watched": true}, "add", nil},
 		{"update", []string{"contact", "update", "--character", "7", "--contact-ids", "5", "--standing", "10"},
 			"update_character_contacts",
-			map[string]any{"characterId": 7, "contactIds": []int64{5}, "standing": 10}, "update", nil},
+			map[string]any{"characterId": 7, "contactIds": []int64{5}, "standing": 10}, "update",
+			func(t *testing.T, r *recordingContactESI) {
+				if !r.watched || !slices.Equal(r.labelIDs, []int64{9}) {
+					t.Errorf("sent watched %v, labels %v, want the contact's own true and [9]", r.watched, r.labelIDs)
+				}
+			}},
+		{"update unwatch", []string{"contact", "update", "--character", "7", "--contact-ids", "5", "--standing", "10", "--watched=false"},
+			"update_character_contacts",
+			map[string]any{"characterId": 7, "contactIds": []int64{5}, "standing": 10, "watched": false}, "update",
+			func(t *testing.T, r *recordingContactESI) {
+				if r.watched {
+					t.Error("sent watched true, want the false asked for")
+				}
+			}},
 		{"remove", []string{"contact", "remove", "--character", "7", "--contact-ids", "5"},
 			"remove_character_contacts",
 			map[string]any{"characterId": 7, "contactIds": []int64{5}}, "remove", nil},
@@ -1650,6 +1664,9 @@ func TestCLIAndMCPWriteTheSame(t *testing.T) {
 			}
 			if !slices.Equal(viaCLI.ids, viaMCP.ids) || viaCLI.standing != viaMCP.standing || !slices.Equal(viaCLI.labelIDs, viaMCP.labelIDs) || viaCLI.watched != viaMCP.watched {
 				t.Errorf("CLI sent %+v, MCP sent %+v, want the same", viaCLI, viaMCP)
+			}
+			if tc.check != nil {
+				tc.check(t, &viaCLI)
 			}
 		})
 	}
