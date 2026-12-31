@@ -4,9 +4,9 @@ Status: decided, 2026-12-30: the owner accepted every recommendation (2, 4, 5, 6
 
 MCP tool names, schemas and behavior don't change under any answer. These decide only where code lives and what the command is called. The CLI is still a preview, so a command name can change until the docs switch to it (plan 5).
 
-## What is left
+## What is left (before the decisions)
 
-44 of 277 tools have moved; 233 remain, 42 of them marked NEEDS DECISION.
+44 of 277 tools have moved; 233 remain, 42 of them were marked NEEDS DECISION (all now decided). The decisions changed the area sizes: build 20, mining 4 (new), structure 13, mercenaryden 4, route 5, universe 28.
 
 | Area (package) | Tools left | Needing a decision | Questions |
 |---|---:|---:|---|
