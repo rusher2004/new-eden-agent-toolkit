@@ -570,3 +570,39 @@ func (f fakeCorporationAssetNamesESI) CorporationAssetNames(ctx context.Context,
 	}
 	return f.corporationAssetNames(ctx, corporationID, itemIDs)
 }
+
+// fakeUniverseStructureESI fakes universeStructureESI; a nil universeStructureDetail fails as an unfaked call.
+type fakeUniverseStructureESI struct {
+	universeStructureDetail func(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error)
+}
+
+func (f fakeUniverseStructureESI) UniverseStructureDetail(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error) {
+	if f.universeStructureDetail == nil {
+		return nil, errNotFaked
+	}
+	return f.universeStructureDetail(ctx, structureID)
+}
+
+// fakeUniverseSystemKillsESI fakes the UniverseSystemKills call universe.ListSystemKills makes; a nil universeSystemKills fails as an unfaked call.
+type fakeUniverseSystemKillsESI struct {
+	universeSystemKills func(ctx context.Context) ([]esiapi.UniverseSystemKillsGetInner, error)
+}
+
+func (f fakeUniverseSystemKillsESI) UniverseSystemKills(ctx context.Context) ([]esiapi.UniverseSystemKillsGetInner, error) {
+	if f.universeSystemKills == nil {
+		return nil, errNotFaked
+	}
+	return f.universeSystemKills(ctx)
+}
+
+// fakeUniverseNamesESI fakes the UniverseNamesByID call universe.ResolveNames makes; a nil universeNamesByID fails as an unfaked call.
+type fakeUniverseNamesESI struct {
+	universeNamesByID func(ctx context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error)
+}
+
+func (f fakeUniverseNamesESI) UniverseNamesByID(ctx context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error) {
+	if f.universeNamesByID == nil {
+		return nil, errNotFaked
+	}
+	return f.universeNamesByID(ctx, ids)
+}

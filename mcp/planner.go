@@ -81,11 +81,13 @@ type plannerPublicClient interface {
 	SovereigntySystems(ctx context.Context) ([]esiapi.SovereigntySystemsSolarsystem, error)
 	// Incursions is the incursion list route planning reads.
 	Incursions(ctx context.Context) ([]esiapi.IncursionsGetInner, error)
-	universeSystemKillsESI
+	// UniverseSystemKills is what universe.ListSystemKills calls.
+	UniverseSystemKills(ctx context.Context) ([]esiapi.UniverseSystemKillsGetInner, error)
 	marketPricesESI
 	industrySystemsESI
 	marketOrdersESI
-	universeNamesESI
+	// UniverseNamesByID is what universe.ResolveNames calls.
+	UniverseNamesByID(ctx context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error)
 	// PublicContracts is what contract.ListPublic calls.
 	PublicContracts(ctx context.Context, regionID int64, page int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error)
 	// PublicContractItems is what contract.PublicItems calls.

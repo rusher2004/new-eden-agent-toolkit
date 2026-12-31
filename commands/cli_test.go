@@ -43,6 +43,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
@@ -590,6 +591,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		location.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		wallet.New(member, onePilot{}, numberedNames{}).Operations(),
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 
 	for _, tc := range []struct {
@@ -695,6 +697,52 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"corporationId": 2, "characterId": 7}, `"from-corporation"`},
 		{"contact labels --alliance 99000001 --character 7", "list_alliance_contact_labels",
 			map[string]any{"allianceId": 99000001, "characterId": 7}, `"from-alliance"`},
+		{"universe region list", "list_universe_regions", map[string]any{}, `"ids":[10000002,10000043]`},
+		{"universe region get --region 10000002", "get_universe_region", map[string]any{"regionId": 10000002}, `"name":"The Forge (SDE)"`},
+		{"universe region get --region 10000043", "get_universe_region", map[string]any{"regionId": 10000043}, `"description":"Domain (ESI)"`},
+		{"universe constellation list", "list_universe_constellations", map[string]any{}, `"ids":[20000020]`},
+		{"universe constellation get --constellation 20000020", "get_universe_constellation", map[string]any{"constellationId": 20000020}, `"name":"Kimotoro (SDE)"`},
+		{"universe constellation get --constellation 20000021", "get_universe_constellation", map[string]any{"constellationId": 20000021}, `"name":"Kimotoro (ESI)"`},
+		{"universe system list", "list_universe_systems", map[string]any{}, `"ids":[30000142]`},
+		{"universe system get --system 30000142", "get_universe_system", map[string]any{"systemId": 30000142}, `"securityDisplay":"0.9"`},
+		{"universe system get --system 30000144", "get_universe_system", map[string]any{"systemId": 30000144},
+			`"planets":[{"asteroidBeltIds":[2],"moonIds":[3],"planetId":1}]`},
+		{"universe asteroid-belt get --asteroid-belt 1", "get_universe_asteroid_belt", map[string]any{"asteroidBeltId": 1}, `"name":"Belt (SDE)"`},
+		{"universe asteroid-belt get --asteroid-belt 2", "get_universe_asteroid_belt", map[string]any{"asteroidBeltId": 2}, `"name":"Belt (ESI)"`},
+		{"universe moon get --moon 1", "get_universe_moon", map[string]any{"moonId": 1}, `"name":"Moon (SDE)"`},
+		{"universe moon get --moon 2", "get_universe_moon", map[string]any{"moonId": 2}, `"name":"Moon (ESI)"`},
+		{"universe planet get --planet 1", "get_universe_planet", map[string]any{"planetId": 1}, `"name":"Planet (SDE)"`},
+		{"universe planet get --planet 2", "get_universe_planet", map[string]any{"planetId": 2}, `"name":"Planet (ESI)"`},
+		{"universe stargate get --stargate 1", "get_universe_stargate", map[string]any{"stargateId": 1}, `"name":"Gate (SDE)"`},
+		{"universe stargate get --stargate 2", "get_universe_stargate", map[string]any{"stargateId": 2}, `"destinationSystemId":30000145`},
+		{"universe star get --star 1", "get_universe_star", map[string]any{"starId": 1}, `"name":"Star (SDE)"`},
+		{"universe star get --star 2", "get_universe_star", map[string]any{"starId": 2}, `"name":"Star (ESI)"`},
+		{"universe station get --station 1", "get_universe_station", map[string]any{"stationId": 1}, `"name":"Station (SDE)"`},
+		{"universe station get --station 2", "get_universe_station", map[string]any{"stationId": 2}, `"services":["market"]`},
+		{"universe ancestry list", "list_universe_ancestries", map[string]any{}, `"name":"Liberal Holders"`},
+		{"universe bloodline list", "list_universe_bloodlines", map[string]any{}, `"name":"Civire"`},
+		{"universe race list", "list_universe_races", map[string]any{}, `"name":"Caldari"`},
+		{"universe faction list", "list_universe_factions", map[string]any{}, `"isUnique":true`},
+		{"universe category list", "list_universe_categories", map[string]any{}, `"ids":[4,6]`},
+		{"universe category get --category 6", "get_universe_category", map[string]any{"categoryId": 6}, `"name":"Ship (SDE)"`},
+		{"universe category get --category 7", "get_universe_category", map[string]any{"categoryId": 7}, `"name":"Ship (ESI)"`},
+		{"universe group list --page 2", "list_universe_groups", map[string]any{"page": 2}, `"ids":[],"page":2,"totalPages":1`},
+		{"universe group list", "list_universe_groups", map[string]any{}, `"ids":[25,26],"page":1,"totalPages":1`},
+		{"universe group get --group 25", "get_universe_group", map[string]any{"groupId": 25}, `"name":"Frigate (SDE)"`},
+		{"universe group get --group 26", "get_universe_group", map[string]any{"groupId": 26}, `"name":"Frigate (ESI)"`},
+		{"universe type list", "list_universe_types", map[string]any{}, `"ids":[587,588],"page":1,"totalPages":1`},
+		{"universe type get --type 587", "get_universe_type", map[string]any{"typeId": 587}, `"name":"Rifter (SDE)","published":true`},
+		{"universe type get --type 588", "get_universe_type", map[string]any{"typeId": 588},
+			`"dogmaAttributes":[{"attributeId":9,"value":2500}]`},
+		{"universe graphic list", "list_universe_graphics", map[string]any{}, `"ids":[1234]`},
+		{"universe graphic get --graphic 1234", "get_universe_graphic", map[string]any{"graphicId": 1234}, `"graphicFile":"sde.gr2"`},
+		{"universe graphic get --graphic 1235", "get_universe_graphic", map[string]any{"graphicId": 1235}, `"collisionFile":"collision.gr2"`},
+		{"universe system jumps", "list_universe_system_jumps", map[string]any{}, `"shipJumps":10`},
+		{"universe system kills", "list_universe_system_kills", map[string]any{}, `"npcKills":5`},
+		{"universe ids resolve --names Jita --names Perimeter", "resolve_universe_ids",
+			map[string]any{"names": []string{"Jita", "Perimeter"}}, `"systems":[{"id":30000142,"name":"Jita"}]`},
+		{"universe names resolve --ids 30000142 --ids 30000144", "resolve_universe_names",
+			map[string]any{"ids": []int64{30000142, 30000144}}, `"names":[{"category":"solar_system","id":30000142,"name":"Jita"}]`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
@@ -727,6 +775,13 @@ func (m unlocatedMember) CharacterLocation(context.Context) (*esiapi.CharactersL
 // stderr, after checking that stdout is empty and the exit code is 1.
 func errorThroughCLI(t *testing.T, ops []operation.Operation, args ...string) string {
 	t.Helper()
+	return errorThroughCLIWithExit(t, ops, 1, args...)
+}
+
+// errorThroughCLIWithExit is errorThroughCLI for a command that must exit with
+// the given code (2 for the caller's bad input).
+func errorThroughCLIWithExit(t *testing.T, ops []operation.Operation, exit int, args ...string) string {
+	t.Helper()
 	cmds, err := cli.Build(cli.DefaultTable(), ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
 		return ops, func() error { return nil }, nil
 	})
@@ -738,8 +793,8 @@ func errorThroughCLI(t *testing.T, ops []operation.Operation, args ...string) st
 		ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
 	err = root.Run(context.Background(), append([]string{"neat"}, args...))
 	var ec urfave.ExitCoder
-	if !errors.As(err, &ec) || ec.ExitCode() != 1 {
-		t.Fatalf("cli run %v: err = %v, want exit 1", args, err)
+	if !errors.As(err, &ec) || ec.ExitCode() != exit {
+		t.Fatalf("cli run %v: err = %v, want exit %d", args, err, exit)
 	}
 	if stdout.Len() != 0 {
 		t.Errorf("cli run %v: stdout = %q, want empty", args, stdout.String())
@@ -851,6 +906,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
+		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 	for _, tc := range []struct {
 		command string
@@ -866,6 +922,34 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"incursion list", `"stagingSolarSystemId":30000001`},
 		{"insurance prices", `"name":"Standard"`},
 		{"killmail get --killmail 5 --killmail-hash abc", `"killmailId":5`},
+		{"universe region list", `"ids":[10000002,10000043]`},
+		{"universe region get --region 10000002", `"name":"The Forge (SDE)"`},
+		{"universe constellation list", `"ids":[20000020]`},
+		{"universe constellation get --constellation 20000020", `"name":"Kimotoro (SDE)"`},
+		{"universe system list", `"ids":[30000142]`},
+		{"universe system get --system 30000142", `"name":"Jita (SDE)"`},
+		{"universe asteroid-belt get --asteroid-belt 1", `"name":"Belt (SDE)"`},
+		{"universe moon get --moon 1", `"name":"Moon (SDE)"`},
+		{"universe planet get --planet 1", `"name":"Planet (SDE)"`},
+		{"universe stargate get --stargate 1", `"name":"Gate (SDE)"`},
+		{"universe star get --star 1", `"name":"Star (SDE)"`},
+		{"universe station get --station 1", `"name":"Station (SDE)"`},
+		{"universe ancestry list", `"name":"Liberal Holders"`},
+		{"universe bloodline list", `"name":"Civire"`},
+		{"universe race list", `"name":"Caldari"`},
+		{"universe faction list", `"isUnique":true`},
+		{"universe category list", `"ids":[4,6]`},
+		{"universe category get --category 6", `"name":"Ship (SDE)"`},
+		{"universe group list", `"totalPages":1`},
+		{"universe group get --group 25", `"name":"Frigate (SDE)"`},
+		{"universe type list", `"ids":[587,588]`},
+		{"universe type get --type 587", `"name":"Rifter (SDE)"`},
+		{"universe graphic list", `"ids":[1234]`},
+		{"universe graphic get --graphic 1234", `"graphicFile":"sde.gr2"`},
+		{"universe system jumps", `"shipJumps":10`},
+		{"universe system kills", `"npcKills":5`},
+		{"universe ids resolve --names Jita", `"id":30000142`},
+		{"universe names resolve --ids 30000142", `"name":"Jita"`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			got := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
@@ -2661,6 +2745,217 @@ func TestCLI_AssetHelpShowsEachOwnersVariant(t *testing.T) {
 				if strings.Contains(text, bad) {
 					t.Errorf("help contains %q:\n%s", bad, stdout)
 				}
+			}
+		})
+	}
+}
+
+// fakeUniverseSDE is the SDE universe.New reads: the ancestries, races,
+// category 6, group 25, type 587 and graphic 1234 are in it; everything else
+// (bloodlines, factions, the other records) is a miss that goes to ESI.
+type fakeUniverseSDE struct{}
+
+func (fakeUniverseSDE) Ancestries(context.Context, string) ([]sde.Ancestry, error) {
+	return []sde.Ancestry{{ID: 1, BloodlineID: 5, Name: "Liberal Holders", Description: "d"}}, nil
+}
+func (fakeUniverseSDE) Bloodlines(context.Context, string) ([]sde.Bloodline, error) { return nil, nil }
+func (fakeUniverseSDE) Races(context.Context, string) ([]sde.Race, error) {
+	return []sde.Race{{ID: 1, Name: "Caldari", Description: "d"}}, nil
+}
+func (fakeUniverseSDE) Factions(context.Context, string) ([]sde.Faction, error) { return nil, nil }
+func (fakeUniverseSDE) Category(_ context.Context, _ string, id int64) (sde.Category, bool, error) {
+	return sde.Category{ID: 6, Name: "Ship (SDE)", Published: true, GroupIDs: []int64{25}}, id == 6, nil
+}
+func (fakeUniverseSDE) PutCategory(sde.Category) error { return nil }
+func (fakeUniverseSDE) CategoryIDs(context.Context, string) ([]int64, error) {
+	return []int64{4, 6}, nil
+}
+func (fakeUniverseSDE) Group(_ context.Context, _ string, id int64) (sde.Group, bool, error) {
+	return sde.Group{ID: 25, CategoryID: 6, Name: "Frigate (SDE)", Published: true, TypeIDs: []int64{587}}, id == 25, nil
+}
+func (fakeUniverseSDE) PutGroup(sde.Group) error { return nil }
+func (fakeUniverseSDE) GroupIDs(context.Context, string) ([]int64, error) {
+	return []int64{25, 26}, nil
+}
+func (fakeUniverseSDE) Type(_ context.Context, _ string, id int64) (sde.Type, bool, error) {
+	return sde.Type{ID: 587, GroupID: 25, Name: "Rifter (SDE)", Published: true}, id == 587, nil
+}
+func (fakeUniverseSDE) PutType(sde.Type) error { return nil }
+func (fakeUniverseSDE) TypeIDs(context.Context, string) ([]int64, error) {
+	return []int64{587, 588}, nil
+}
+func (fakeUniverseSDE) Graphic(_ context.Context, _ string, id int64) (sde.Graphic, bool, error) {
+	file := "sde.gr2"
+	return sde.Graphic{ID: 1234, GraphicFile: &file}, id == 1234, nil
+}
+func (fakeUniverseSDE) PutGraphic(sde.Graphic) error { return nil }
+func (fakeUniverseSDE) GraphicIDs(context.Context, string) ([]int64, error) {
+	return []int64{1234}, nil
+}
+
+func (fakeUniverseSDE) Region(_ context.Context, _ string, id int64) (sde.Region, bool, error) {
+	return sde.Region{ID: 10000002, Name: "The Forge (SDE)", ConstellationIDs: []int64{20000020}}, id == 10000002, nil
+}
+func (fakeUniverseSDE) PutRegion(sde.Region) error { return nil }
+func (fakeUniverseSDE) RegionIDs(context.Context, string) ([]int64, error) {
+	return []int64{10000002, 10000043}, nil
+}
+func (fakeUniverseSDE) Constellation(_ context.Context, _ string, id int64) (sde.Constellation, bool, error) {
+	return sde.Constellation{ID: 20000020, RegionID: 10000002, Name: "Kimotoro (SDE)"}, id == 20000020, nil
+}
+func (fakeUniverseSDE) PutConstellation(sde.Constellation) error { return nil }
+func (fakeUniverseSDE) ConstellationIDs(context.Context, string) ([]int64, error) {
+	return []int64{20000020}, nil
+}
+func (fakeUniverseSDE) System(_ context.Context, _ string, id int64) (sde.System, bool, error) {
+	return sde.System{ID: 30000142, ConstellationID: 20000020, Name: "Jita (SDE)", SecurityStatus: 0.9459}, id == 30000142, nil
+}
+func (fakeUniverseSDE) PutSystem(sde.System) error { return nil }
+func (fakeUniverseSDE) SystemIDs(context.Context, string) ([]int64, error) {
+	return []int64{30000142}, nil
+}
+func (fakeUniverseSDE) AsteroidBelt(_ context.Context, _ string, id int64) (sde.AsteroidBelt, bool, error) {
+	return sde.AsteroidBelt{ID: 1, Name: "Belt (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutAsteroidBelt(sde.AsteroidBelt) error { return nil }
+func (fakeUniverseSDE) Moon(_ context.Context, _ string, id int64) (sde.Moon, bool, error) {
+	return sde.Moon{ID: 1, Name: "Moon (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutMoon(sde.Moon) error { return nil }
+func (fakeUniverseSDE) Planet(_ context.Context, _ string, id int64) (sde.Planet, bool, error) {
+	return sde.Planet{ID: 1, Name: "Planet (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutPlanet(sde.Planet) error { return nil }
+func (fakeUniverseSDE) Stargate(_ context.Context, _ string, id int64) (sde.Stargate, bool, error) {
+	return sde.Stargate{ID: 1, Name: "Gate (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutStargate(sde.Stargate) error { return nil }
+func (fakeUniverseSDE) Star(_ context.Context, _ string, id int64) (sde.Star, bool, error) {
+	return sde.Star{ID: 1, Name: "Star (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutStar(sde.Star) error { return nil }
+func (fakeUniverseSDE) Station(_ context.Context, _ string, id int64) (sde.Station, bool, error) {
+	return sde.Station{ID: 1, Name: "Station (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutStation(sde.Station) error { return nil }
+
+func (fakePublicESI) UniverseRegions(context.Context) ([]int64, error) {
+	return nil, errors.New("regions come from the SDE")
+}
+func (fakePublicESI) UniverseRegionDetail(_ context.Context, id int64) (*esiapi.UniverseRegionsRegionIdGet, error) {
+	desc := "Domain (ESI)"
+	return &esiapi.UniverseRegionsRegionIdGet{RegionId: id, Name: "Domain", Description: &desc}, nil
+}
+func (fakePublicESI) UniverseConstellations(context.Context) ([]int64, error) {
+	return nil, errors.New("constellations come from the SDE")
+}
+func (fakePublicESI) UniverseConstellationDetail(_ context.Context, id int64) (*esiapi.UniverseConstellationsConstellationIdGet, error) {
+	return &esiapi.UniverseConstellationsConstellationIdGet{ConstellationId: id, Name: "Kimotoro (ESI)"}, nil
+}
+func (fakePublicESI) UniverseSystems(context.Context) ([]int64, error) {
+	return nil, errors.New("systems come from the SDE")
+}
+func (fakePublicESI) UniverseSystemDetail(_ context.Context, id int64) (*esiapi.UniverseSystemsSystemIdGet, error) {
+	return &esiapi.UniverseSystemsSystemIdGet{
+		SystemId: id, Name: "Amarr (ESI)", SecurityStatus: 1,
+		Planets: []esiapi.UniverseSystemsSystemIdGetPlanetsInner{{PlanetId: 1, AsteroidBelts: []int64{2}, Moons: []int64{3}}},
+	}, nil
+}
+func (fakePublicESI) UniverseAsteroidBeltDetail(context.Context, int64) (*esiapi.UniverseAsteroidBeltsAsteroidBeltIdGet, error) {
+	return &esiapi.UniverseAsteroidBeltsAsteroidBeltIdGet{Name: "Belt (ESI)"}, nil
+}
+func (fakePublicESI) UniverseMoonDetail(_ context.Context, id int64) (*esiapi.UniverseMoonsMoonIdGet, error) {
+	return &esiapi.UniverseMoonsMoonIdGet{MoonId: id, Name: "Moon (ESI)"}, nil
+}
+func (fakePublicESI) UniversePlanetDetail(_ context.Context, id int64) (*esiapi.UniversePlanetsPlanetIdGet, error) {
+	return &esiapi.UniversePlanetsPlanetIdGet{PlanetId: id, Name: "Planet (ESI)"}, nil
+}
+func (fakePublicESI) UniverseStargateDetail(_ context.Context, id int64) (*esiapi.UniverseStargatesStargateIdGet, error) {
+	return &esiapi.UniverseStargatesStargateIdGet{
+		StargateId: id, Name: "Gate (ESI)",
+		Destination: esiapi.UniverseStargatesStargateIdGetDestination{StargateId: 9, SystemId: 30000145},
+	}, nil
+}
+func (fakePublicESI) UniverseStarDetail(context.Context, int64) (*esiapi.UniverseStarsStarIdGet, error) {
+	return &esiapi.UniverseStarsStarIdGet{Name: "Star (ESI)"}, nil
+}
+func (fakePublicESI) UniverseStationDetail(_ context.Context, id int64) (*esiapi.UniverseStationsStationIdGet, error) {
+	return &esiapi.UniverseStationsStationIdGet{StationId: id, Name: "Station (ESI)", Services: []string{"market"}}, nil
+}
+func (fakePublicESI) UniverseAncestries(context.Context) ([]esiapi.UniverseAncestriesGetInner, error) {
+	return nil, errors.New("ancestries come from the SDE")
+}
+func (fakePublicESI) UniverseBloodlines(context.Context) ([]esiapi.UniverseBloodlinesGetInner, error) {
+	return []esiapi.UniverseBloodlinesGetInner{{BloodlineId: 2, Name: "Civire", RaceId: 1, ShipTypeId: 601}}, nil
+}
+func (fakePublicESI) UniverseRaces(context.Context) ([]esiapi.UniverseRacesGetInner, error) {
+	return nil, errors.New("races come from the SDE")
+}
+func (fakePublicESI) UniverseFactions(context.Context) ([]esiapi.UniverseFactionsGetInner, error) {
+	return []esiapi.UniverseFactionsGetInner{{FactionId: 500001, Name: "Caldari State", IsUnique: true}}, nil
+}
+func (fakePublicESI) UniverseCategories(context.Context) ([]int64, error) {
+	return nil, errors.New("categories come from the SDE")
+}
+func (fakePublicESI) UniverseCategoryDetail(_ context.Context, id int64) (*esiapi.UniverseCategoriesCategoryIdGet, error) {
+	return &esiapi.UniverseCategoriesCategoryIdGet{CategoryId: id, Name: "Ship (ESI)", Published: true, Groups: []int64{25}}, nil
+}
+func (fakePublicESI) UniverseGroups(context.Context, int32) ([]int64, int32, error) {
+	return nil, 0, errors.New("groups come from the SDE")
+}
+func (fakePublicESI) UniverseGroupDetail(_ context.Context, id int64) (*esiapi.UniverseGroupsGroupIdGet, error) {
+	return &esiapi.UniverseGroupsGroupIdGet{GroupId: id, CategoryId: 6, Name: "Frigate (ESI)", Published: true, Types: []int64{587}}, nil
+}
+func (fakePublicESI) UniverseTypes(context.Context, int32) ([]int64, int32, error) {
+	return nil, 0, errors.New("types come from the SDE")
+}
+func (fakePublicESI) UniverseTypeDetail(_ context.Context, id int64) (*esiapi.UniverseTypesTypeIdGet, error) {
+	return &esiapi.UniverseTypesTypeIdGet{
+		TypeId: id, GroupId: 25, Name: "Rifter (ESI)", Published: true,
+		DogmaAttributes: []esiapi.DogmaDynamicItemsTypeIdItemIdGetDogmaAttributesInner{{AttributeId: 9, Value: 2500}},
+	}, nil
+}
+func (fakePublicESI) UniverseGraphics(context.Context) ([]int64, error) {
+	return nil, errors.New("graphics come from the SDE")
+}
+func (fakePublicESI) UniverseGraphicDetail(_ context.Context, id int64) (*esiapi.UniverseGraphicsGraphicIdGet, error) {
+	file, collision := "esi.gr2", "collision.gr2"
+	return &esiapi.UniverseGraphicsGraphicIdGet{GraphicId: id, GraphicFile: &file, CollisionFile: &collision}, nil
+}
+func (fakePublicESI) UniverseSystemJumps(context.Context) ([]esiapi.UniverseSystemJumpsGetInner, error) {
+	return []esiapi.UniverseSystemJumpsGetInner{{SystemId: 30000142, ShipJumps: 10}}, nil
+}
+func (fakePublicESI) UniverseSystemKills(context.Context) ([]esiapi.UniverseSystemKillsGetInner, error) {
+	return []esiapi.UniverseSystemKillsGetInner{{SystemId: 30000142, NpcKills: 5, PodKills: 1, ShipKills: 2}}, nil
+}
+func (fakePublicESI) UniverseIDsByName(_ context.Context, names []string) (*esiapi.UniverseIdsPost, error) {
+	id, name := int64(30000142), names[0]
+	return &esiapi.UniverseIdsPost{Systems: []esiapi.UniverseIdsPostSystemsInner{{Id: &id, Name: &name}}}, nil
+}
+func (fakePublicESI) UniverseNamesByID(_ context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error) {
+	return []esiapi.UniverseNamesPostInner{{Category: "solar_system", Id: ids[0], Name: "Jita"}}, nil
+}
+
+// An empty list for the two resolvers is bad input: the CLI exits 2 with the
+// text MCP clients read, and writes nothing to stdout.
+func TestCLI_UniverseResolversExitTwoOnAnEmptyList(t *testing.T) {
+	ops := universe.New(fakeUniverseSDE{}, func() fakePublicESI { return fakePublicESI{} }, "test-agent").Operations()
+	for _, tc := range []struct {
+		args []string
+		tool string
+		in   map[string]any
+		want string
+	}{
+		{[]string{"universe", "ids", "resolve", "--json", `{"names":[]}`}, "resolve_universe_ids",
+			map[string]any{"names": []string{}}, "resolve universe ids: names must not be empty"},
+		{[]string{"universe", "names", "resolve", "--json", `{"ids":[]}`}, "resolve_universe_names",
+			map[string]any{"ids": []int64{}}, "resolve universe names: ids must not be empty"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			fromCLI := errorThroughCLIWithExit(t, ops, 2, tc.args...)
+			fromMCP := errorThroughMCP(t, ops, tc.tool, tc.in)
+			if fromCLI != tc.want || fromMCP != tc.want {
+				t.Errorf("CLI error %q, MCP error %q, want %q from both", fromCLI, fromMCP, tc.want)
 			}
 		})
 	}

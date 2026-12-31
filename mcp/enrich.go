@@ -12,9 +12,9 @@ import (
 // missing SDE degrades to unenriched output instead of failing the tool.
 
 // typeNameCache is the minimal read-only view of sde.Store.Type() that
-// resolveTypeNames needs -- narrower than universe.go's typeCache, which
-// also exposes PutType/TypeIDs for the Universe tag's own write-back and
-// bulk-listing needs that this batch's tools don't use.
+// resolveTypeNames needs -- narrower than the universe package's own SDE
+// interface, which also exposes PutType/TypeIDs for get_universe_type's
+// write-back and list_universe_types' bulk listing.
 type typeNameCache interface {
 	Type(ctx context.Context, userAgent string, id int64) (sde.Type, bool, error)
 }

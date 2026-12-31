@@ -12,6 +12,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 )
 
 // today is overridable in tests.
@@ -84,7 +85,7 @@ func nameStructure(ctx context.Context, p *planner, s *config.Structure) {
 		}
 	}
 	if s.Owner != nil {
-		if names, err := resolveUniverseNames(ctx, p.openPublicESI(), []int64{s.Owner.ID}); err == nil && len(names) == 1 {
+		if names, err := universe.ResolveNames(ctx, p.openPublicESI(), []int64{s.Owner.ID}); err == nil && len(names) == 1 {
 			s.Owner.Name = names[0].Name
 		}
 	}
