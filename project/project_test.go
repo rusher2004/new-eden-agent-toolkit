@@ -1,25 +1,77 @@
-package mcp
+package project_test
 
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
-	"github.com/zalando/go-keyring"
-
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/project"
 )
 
-// fakeProjectsESI fakes every ESI call the corporation project tools make; a test
+type registry struct{ ids []int32 }
+
+func (r registry) Load() (config.Config, error) {
+	var cfg config.Config
+	for _, id := range r.ids {
+		cfg.Characters = append(cfg.Characters, config.Character{ID: id})
+	}
+	return cfg, nil
+}
+
+// fakeNames resolves the IDs it has a name for and drops the rest, as the SDE
+// namers do.
+type fakeNames struct {
+	types, systems, regions, constellations, stations, groups, factions map[int64]string
+}
+
+func pick(known map[int64]string, ids []int64) map[int64]string {
+	out := map[int64]string{}
+	for _, id := range ids {
+		if n, ok := known[id]; ok {
+			out[id] = n
+		}
+	}
+	return out
+}
+
+func (f fakeNames) TypeNames(_ context.Context, ids []int64) map[int64]string {
+	return pick(f.types, ids)
+}
+func (f fakeNames) SystemNames(_ context.Context, ids []int64) map[int64]string {
+	return pick(f.systems, ids)
+}
+func (f fakeNames) RegionNames(_ context.Context, ids []int64) map[int64]string {
+	return pick(f.regions, ids)
+}
+func (f fakeNames) ConstellationNames(_ context.Context, ids []int64) map[int64]string {
+	return pick(f.constellations, ids)
+}
+func (f fakeNames) StationNames(_ context.Context, ids []int64) map[int64]string {
+	return pick(f.stations, ids)
+}
+func (f fakeNames) GroupNames(_ context.Context, ids []int64) map[int64]string {
+	return pick(f.groups, ids)
+}
+func (f fakeNames) FactionNames(_ context.Context, ids []int64) map[int64]string {
+	return pick(f.factions, ids)
+}
+
+// fakeProjectsESI fakes every ESI call the project operations make; a test
 // sets the function for the call it exercises.
 type fakeProjectsESI struct {
 	getCorporationProjectContribution  func(ctx context.Context, corporationID int64, projectID string, targetCharacterID int64) (*esiapi.CorporationsProjectsContribution, error)
 	listCorporationProjectContributors func(ctx context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error)
 	getCorporationProjectDetail        func(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error)
 	listCorporationProjects            func(ctx context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error)
+	openedFor                          []int32
 }
 
 func (f *fakeProjectsESI) CorporationProjectContribution(ctx context.Context, corporationID int64, projectID string, targetCharacterID int64) (*esiapi.CorporationsProjectsContribution, error) {
@@ -35,72 +87,61 @@ func (f *fakeProjectsESI) CorporationProjectListing(ctx context.Context, corpora
 	return f.listCorporationProjects(ctx, corporationID, after, before, limit, state)
 }
 
-// openProjectsFake opens the fake as the small interface one tool needs.
-func openProjectsFake[C any](c C) func(context.Context, int32) (C, error) {
-	return func(context.Context, int32) (C, error) { return c, nil }
+// newService builds a Service over fake whose logged-in character is 7; the
+// opener records which character it was asked for.
+func newService(fake *fakeProjectsESI, names fakeNames) *project.Service {
+	return project.New(func(_ context.Context, id int32) (*fakeProjectsESI, error) {
+		fake.openedFor = append(fake.openedFor, id)
+		return fake, nil
+	}, registry{ids: []int32{7}}, names, names)
 }
 
-// projectsOpenErrStore is a config store with one logged-in character, for the
-// failing-opener tests.
-func projectsOpenErrStore(t *testing.T) *config.Store {
-	t.Helper()
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-	return store
-}
-
-func TestCorporationProjectHandlers_PropagateOpenError(t *testing.T) {
-	store := projectsOpenErrStore(t)
+func TestOperations_OpenErrorIsWrappedForEveryOperation(t *testing.T) {
 	wantErr := errors.New("keychain locked")
+	s := project.New(func(context.Context, int32) (*fakeProjectsESI, error) { return nil, wantErr },
+		registry{ids: []int32{7}}, fakeNames{}, fakeNames{})
+	ctx := context.Background()
+	_, errContribution := s.Contribution(ctx, project.ContributionInput{CharacterID: 7})
+	_, errContributors := s.Contributors(ctx, project.ContributorsInput{CharacterID: 7})
+	_, errDetail := s.Detail(ctx, project.DetailInput{CharacterID: 7})
+	_, errList := s.List(ctx, project.ListInput{CharacterID: 7})
+	for want, err := range map[string]error{
+		"get corporation project contribution":  errContribution,
+		"list corporation project contributors": errContributors,
+		"get corporation project detail":        errDetail,
+		"list corporation projects":             errList,
+	} {
+		if !errors.Is(err, wantErr) || !strings.HasPrefix(err.Error(), want+":") {
+			t.Errorf("err = %v, want %q wrapping %v", err, want, wantErr)
+		}
+	}
+}
 
-	t.Run("contribution", func(t *testing.T) {
-		open := func(context.Context, int32) (projectContributionESI, error) { return nil, wantErr }
-		_, _, err := getCorporationProjectContributionHandler(open, store)(context.Background(), nil, GetCorporationProjectContributionInput{CharacterID: 7})
-		if !errors.Is(err, wantErr) {
-			t.Errorf("err = %v, want wrapping %v", err, wantErr)
+func TestOperations_KindsAndNames(t *testing.T) {
+	want := map[string]bool{
+		"list_corporation_projects": true, "get_corporation_project_detail": true,
+		"list_corporation_project_contributors": true, "get_corporation_project_contribution": true,
+	}
+	for _, op := range newService(&fakeProjectsESI{}, fakeNames{}).Operations() {
+		if !want[op.Name] || op.Kind != operation.Read {
+			t.Errorf("operation %s kind %v, want one of the four reads", op.Name, op.Kind)
 		}
-	})
-	t.Run("contributors", func(t *testing.T) {
-		open := func(context.Context, int32) (projectContributorsESI, error) { return nil, wantErr }
-		_, _, err := listCorporationProjectContributorsHandler(open, store)(context.Background(), nil, ListCorporationProjectContributorsInput{CharacterID: 7})
-		if !errors.Is(err, wantErr) {
-			t.Errorf("err = %v, want wrapping %v", err, wantErr)
-		}
-	})
-	t.Run("detail", func(t *testing.T) {
-		open := func(context.Context, int32) (projectDetailESI, error) { return nil, wantErr }
-		_, _, err := getCorporationProjectDetailHandler("v1", open, store, nil)(context.Background(), nil, GetCorporationProjectDetailInput{CharacterID: 7})
-		if !errors.Is(err, wantErr) {
-			t.Errorf("err = %v, want wrapping %v", err, wantErr)
-		}
-	})
-	t.Run("listing", func(t *testing.T) {
-		open := func(context.Context, int32) (projectListingESI, error) { return nil, wantErr }
-		_, _, err := listCorporationProjectsHandler(open, store)(context.Background(), nil, ListCorporationProjectsInput{CharacterID: 7})
-		if !errors.Is(err, wantErr) {
-			t.Errorf("err = %v, want wrapping %v", err, wantErr)
-		}
-	})
+		delete(want, op.Name)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing operations %v", want)
+	}
 }
 
 func TestGetCorporationProjectContributionHandler_MapsFields(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 	lastModified := time.Unix(1000, 0)
 	fake.getCorporationProjectContribution = func(ctx context.Context, corporationID int64, projectID string, targetCharacterID int64) (*esiapi.CorporationsProjectsContribution, error) {
 		return &esiapi.CorporationsProjectsContribution{Contributed: 500, LastModified: &lastModified}, nil
 	}
 
-	handler := getCorporationProjectContributionHandler(openProjectsFake[projectContributionESI](fake), store)
-	_, out, err := handler(context.Background(), nil, GetCorporationProjectContributionInput{
+	handler := newService(fake, fakeNames{}).Contribution
+	out, err := handler(context.Background(), project.ContributionInput{
 		CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123", TargetCharacterID: 998878,
 	})
 	if err != nil {
@@ -114,31 +155,22 @@ func TestGetCorporationProjectContributionHandler_MapsFields(t *testing.T) {
 }
 
 func TestGetCorporationProjectContributionHandler_UnknownCharacter(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-
 	fake := &fakeProjectsESI{}
 	fake.getCorporationProjectContribution = func(ctx context.Context, corporationID int64, projectID string, targetCharacterID int64) (*esiapi.CorporationsProjectsContribution, error) {
 		t.Fatal("getCorporationProjectContribution should not be called for an unknown character")
 		return nil, nil
 	}
 
-	handler := getCorporationProjectContributionHandler(openProjectsFake[projectContributionESI](fake), store)
-	_, _, err := handler(context.Background(), nil, GetCorporationProjectContributionInput{
+	handler := newService(fake, fakeNames{}).Contribution
+	_, err := handler(context.Background(), project.ContributionInput{
 		CharacterID: 999, CorporationID: 98000001, ProjectID: "abc-123", TargetCharacterID: 998878,
 	})
-	if !errors.Is(err, ErrCharacterNotFound) {
-		t.Errorf("err = %v, want wrapping ErrCharacterNotFound", err)
+	if !errors.Is(err, character.ErrNotFound) {
+		t.Errorf("err = %v, want wrapping character.ErrNotFound", err)
 	}
 }
 
 func TestListCorporationProjectContributorsHandler_MapsFieldsAndCursor(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 	after := "a"
 	before := "b"
@@ -148,8 +180,8 @@ func TestListCorporationProjectContributorsHandler_MapsFieldsAndCursor(t *testin
 		}, &esiapi.Cursor{After: &after, Before: &before}, nil
 	}
 
-	handler := listCorporationProjectContributorsHandler(openProjectsFake[projectContributorsESI](fake), store)
-	_, out, err := handler(context.Background(), nil, ListCorporationProjectContributorsInput{
+	handler := newService(fake, fakeNames{}).Contributors
+	out, err := handler(context.Background(), project.ContributorsInput{
 		CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123",
 	})
 	if err != nil {
@@ -168,31 +200,22 @@ func TestListCorporationProjectContributorsHandler_MapsFieldsAndCursor(t *testin
 }
 
 func TestListCorporationProjectContributorsHandler_UnknownCharacter(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-
 	fake := &fakeProjectsESI{}
 	fake.listCorporationProjectContributors = func(ctx context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error) {
 		t.Fatal("listCorporationProjectContributors should not be called for an unknown character")
 		return nil, nil, nil
 	}
 
-	handler := listCorporationProjectContributorsHandler(openProjectsFake[projectContributorsESI](fake), store)
-	_, _, err := handler(context.Background(), nil, ListCorporationProjectContributorsInput{
+	handler := newService(fake, fakeNames{}).Contributors
+	_, err := handler(context.Background(), project.ContributorsInput{
 		CharacterID: 999, CorporationID: 98000001, ProjectID: "abc-123",
 	})
-	if !errors.Is(err, ErrCharacterNotFound) {
-		t.Errorf("err = %v, want wrapping ErrCharacterNotFound", err)
+	if !errors.Is(err, character.ErrNotFound) {
+		t.Errorf("err = %v, want wrapping character.ErrNotFound", err)
 	}
 }
 
 func TestGetCorporationProjectDetailHandler_MapsFields(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 
 	archetypeID := int64(1)
@@ -237,8 +260,8 @@ func TestGetCorporationProjectDetailHandler_MapsFields(t *testing.T) {
 		}, nil
 	}
 
-	handler := getCorporationProjectDetailHandler("v1", openProjectsFake[projectDetailESI](fake), store, nil)
-	_, out, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{
+	handler := newService(fake, fakeNames{}).Detail
+	out, err := handler(context.Background(), project.DetailInput{
 		CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123",
 	})
 	if err != nil {
@@ -300,12 +323,6 @@ func TestGetCorporationProjectDetailHandler_MapsFields(t *testing.T) {
 }
 
 func TestGetCorporationProjectDetailHandler_ConfigurationManualVariant(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 
 	manualData := map[string]any{"foo": "bar", "count": float64(3)}
@@ -322,8 +339,8 @@ func TestGetCorporationProjectDetailHandler_ConfigurationManualVariant(t *testin
 		}, nil
 	}
 
-	handler := getCorporationProjectDetailHandler("v1", openProjectsFake[projectDetailESI](fake), store, nil)
-	_, out, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{
+	handler := newService(fake, fakeNames{}).Detail
+	out, err := handler(context.Background(), project.DetailInput{
 		CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-124",
 	})
 	if err != nil {
@@ -338,12 +355,6 @@ func TestGetCorporationProjectDetailHandler_ConfigurationManualVariant(t *testin
 }
 
 func TestGetCorporationProjectDetailHandler_ConfigurationUnknownVariant(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 
 	unknownData := map[string]any{"raw": "payload"}
@@ -365,8 +376,8 @@ func TestGetCorporationProjectDetailHandler_ConfigurationUnknownVariant(t *testi
 		}, nil
 	}
 
-	handler := getCorporationProjectDetailHandler("v1", openProjectsFake[projectDetailESI](fake), store, nil)
-	_, out, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{
+	handler := newService(fake, fakeNames{}).Detail
+	out, err := handler(context.Background(), project.DetailInput{
 		CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-125",
 	})
 	if err != nil {
@@ -385,31 +396,22 @@ func TestGetCorporationProjectDetailHandler_ConfigurationUnknownVariant(t *testi
 }
 
 func TestGetCorporationProjectDetailHandler_UnknownCharacter(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-
 	fake := &fakeProjectsESI{}
 	fake.getCorporationProjectDetail = func(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
 		t.Fatal("getCorporationProjectDetail should not be called for an unknown character")
 		return nil, nil
 	}
 
-	handler := getCorporationProjectDetailHandler("v1", openProjectsFake[projectDetailESI](fake), store, nil)
-	_, _, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{
+	handler := newService(fake, fakeNames{}).Detail
+	_, err := handler(context.Background(), project.DetailInput{
 		CharacterID: 999, CorporationID: 98000001, ProjectID: "abc-123",
 	})
-	if !errors.Is(err, ErrCharacterNotFound) {
-		t.Errorf("err = %v, want wrapping ErrCharacterNotFound", err)
+	if !errors.Is(err, character.ErrNotFound) {
+		t.Errorf("err = %v, want wrapping character.ErrNotFound", err)
 	}
 }
 
 func TestGetCorporationProjectDetailHandler_ResolvesShipTypeMatcherTypeName(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 	typeID := int64(587)
 	fake.getCorporationProjectDetail = func(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
@@ -428,14 +430,8 @@ func TestGetCorporationProjectDetailHandler_ResolvesShipTypeMatcherTypeName(t *t
 		}, nil
 	}
 
-	origResolve := resolveTypeNames
-	t.Cleanup(func() { resolveTypeNames = origResolve })
-	resolveTypeNames = func(ctx context.Context, sdeStore typeNameCache, userAgent string, ids []int64) map[int64]string {
-		return map[int64]string{587: "Rifter"}
-	}
-
-	handler := getCorporationProjectDetailHandler("v1", openProjectsFake[projectDetailESI](fake), store, nil)
-	_, out, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123"})
+	handler := newService(fake, fakeNames{types: map[int64]string{587: "Rifter"}}).Detail
+	out, err := handler(context.Background(), project.DetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123"})
 	if err != nil {
 		t.Fatalf("handler returned error: %v", err)
 	}
@@ -447,39 +443,18 @@ func TestGetCorporationProjectDetailHandler_ResolvesShipTypeMatcherTypeName(t *t
 // TestGetCorporationProjectDetailHandler_ResolvesLocationMatcherNames exercises the oneOf
 // variants that carry LocationMatcher/DockingLocationMatcher entries via three separate handler
 // calls, not a single Configuration with both CaptureFwComplex and DeliverItem set -- ESI's oneOf
-// contract guarantees only one variant is ever populated at a time, and toProjectConfiguration's
+// contract guarantees only one variant is ever populated at a time, and the configuration mapping's
 // switch returns on the first matching case, so setting both on one Configuration would silently
 // drop the second (verified: doing so left DockingLocations empty and panicked the assertion).
 func TestGetCorporationProjectDetailHandler_ResolvesLocationMatcherNames(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
+	names := fakeNames{
+		systems:        map[int64]string{30000142: "Jita"},
+		stations:       map[int64]string{60003760: "Jita IV - Moon 4 - Caldari Navy Assembly Plant"},
+		regions:        map[int64]string{10000002: "The Forge"},
+		constellations: map[int64]string{20000020: "Kimotoro"},
 	}
-
-	origSystem := resolveSystemNames
-	t.Cleanup(func() { resolveSystemNames = origSystem })
-	resolveSystemNames = func(ctx context.Context, sdeStore systemNameCache, userAgent string, ids []int64) map[int64]string {
-		return map[int64]string{30000142: "Jita"}
-	}
-	origStation := resolveStationNames
-	t.Cleanup(func() { resolveStationNames = origStation })
-	resolveStationNames = func(ctx context.Context, sdeStore stationNameCache, userAgent string, ids []int64) map[int64]string {
-		return map[int64]string{60003760: "Jita IV - Moon 4 - Caldari Navy Assembly Plant"}
-	}
-	origRegion := resolveRegionNames
-	t.Cleanup(func() { resolveRegionNames = origRegion })
-	resolveRegionNames = func(ctx context.Context, sdeStore regionNameCache, userAgent string, ids []int64) map[int64]string {
-		return map[int64]string{10000002: "The Forge"}
-	}
-	origConstellation := resolveConstellationNames
-	t.Cleanup(func() { resolveConstellationNames = origConstellation })
-	resolveConstellationNames = func(ctx context.Context, sdeStore constellationNameCache, userAgent string, ids []int64) map[int64]string {
-		return map[int64]string{20000020: "Kimotoro"}
-	}
-
 	fake := &fakeProjectsESI{}
-	handler := getCorporationProjectDetailHandler("v1", openProjectsFake[projectDetailESI](fake), store, nil)
+	handler := newService(fake, names).Detail
 
 	solarSystemID := int64(30000142)
 	fake.getCorporationProjectDetail = func(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
@@ -499,7 +474,7 @@ func TestGetCorporationProjectDetailHandler_ResolvesLocationMatcherNames(t *test
 			State:    "Active",
 		}, nil
 	}
-	_, out, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123"})
+	out, err := handler(context.Background(), project.DetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123"})
 	if err != nil {
 		t.Fatalf("handler returned error: %v", err)
 	}
@@ -527,7 +502,7 @@ func TestGetCorporationProjectDetailHandler_ResolvesLocationMatcherNames(t *test
 			State:    "Active",
 		}, nil
 	}
-	_, out2, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-124"})
+	out2, err := handler(context.Background(), project.DetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-124"})
 	if err != nil {
 		t.Fatalf("handler returned error: %v", err)
 	}
@@ -564,7 +539,7 @@ func TestGetCorporationProjectDetailHandler_ResolvesLocationMatcherNames(t *test
 			State:    "Active",
 		}, nil
 	}
-	_, out3, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-125"})
+	out3, err := handler(context.Background(), project.DetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-125"})
 	if err != nil {
 		t.Fatalf("handler returned error: %v", err)
 	}
@@ -577,12 +552,6 @@ func TestGetCorporationProjectDetailHandler_ResolvesLocationMatcherNames(t *test
 }
 
 func TestGetCorporationProjectDetailHandler_ResolvesGroupAndFactionNames(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 	groupID := int64(25)
 	factionID := int64(500001)
@@ -607,19 +576,8 @@ func TestGetCorporationProjectDetailHandler_ResolvesGroupAndFactionNames(t *test
 		}, nil
 	}
 
-	origGroup := resolveGroupNames
-	t.Cleanup(func() { resolveGroupNames = origGroup })
-	resolveGroupNames = func(ctx context.Context, sdeStore groupNameCache, userAgent string, ids []int64) map[int64]string {
-		return map[int64]string{25: "Frigate"}
-	}
-	origFaction := resolveFactionNames
-	t.Cleanup(func() { resolveFactionNames = origFaction })
-	resolveFactionNames = func(ctx context.Context, sdeStore factionNameCache, userAgent string, ids []int64) map[int64]string {
-		return map[int64]string{500001: "Caldari State"}
-	}
-
-	handler := getCorporationProjectDetailHandler("v1", openProjectsFake[projectDetailESI](fake), store, nil)
-	_, out, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-200"})
+	handler := newService(fake, fakeNames{groups: map[int64]string{25: "Frigate"}, factions: map[int64]string{500001: "Caldari State"}}).Detail
+	out, err := handler(context.Background(), project.DetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-200"})
 	if err != nil {
 		t.Fatalf("handler returned error: %v", err)
 	}
@@ -638,18 +596,7 @@ func TestGetCorporationProjectDetailHandler_ResolvesGroupAndFactionNames(t *test
 // built via toShipTypeMatchersItems's GroupId1 field); CaptureFwComplex exercises
 // Configuration.Factions (a []FactionMatcher, a distinct type from IdentityMatcher).
 func TestGetCorporationProjectDetailHandler_ResolvesMaterialsAndFactionsNames(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
-	origGroup := resolveGroupNames
-	t.Cleanup(func() { resolveGroupNames = origGroup })
-	origFaction := resolveFactionNames
-	t.Cleanup(func() { resolveFactionNames = origFaction })
-
 	t.Run("materials", func(t *testing.T) {
 		materialGroupID := int64(18)
 		fake.getCorporationProjectDetail = func(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
@@ -669,15 +616,8 @@ func TestGetCorporationProjectDetailHandler_ResolvesMaterialsAndFactionsNames(t 
 				State:    "Active",
 			}, nil
 		}
-		resolveGroupNames = func(ctx context.Context, sdeStore groupNameCache, userAgent string, ids []int64) map[int64]string {
-			return map[int64]string{18: "Mineral"}
-		}
-		resolveFactionNames = func(ctx context.Context, sdeStore factionNameCache, userAgent string, ids []int64) map[int64]string {
-			return nil
-		}
-
-		handler := getCorporationProjectDetailHandler("v1", openProjectsFake[projectDetailESI](fake), store, nil)
-		_, out, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-201"})
+		handler := newService(fake, fakeNames{groups: map[int64]string{18: "Mineral"}}).Detail
+		out, err := handler(context.Background(), project.DetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-201"})
 		if err != nil {
 			t.Fatalf("handler returned error: %v", err)
 		}
@@ -705,15 +645,8 @@ func TestGetCorporationProjectDetailHandler_ResolvesMaterialsAndFactionsNames(t 
 				State:    "Active",
 			}, nil
 		}
-		resolveGroupNames = func(ctx context.Context, sdeStore groupNameCache, userAgent string, ids []int64) map[int64]string {
-			return nil
-		}
-		resolveFactionNames = func(ctx context.Context, sdeStore factionNameCache, userAgent string, ids []int64) map[int64]string {
-			return map[int64]string{500002: "Minmatar Republic"}
-		}
-
-		handler := getCorporationProjectDetailHandler("v1", openProjectsFake[projectDetailESI](fake), store, nil)
-		_, out, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-202"})
+		handler := newService(fake, fakeNames{factions: map[int64]string{500002: "Minmatar Republic"}}).Detail
+		out, err := handler(context.Background(), project.DetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-202"})
 		if err != nil {
 			t.Fatalf("handler returned error: %v", err)
 		}
@@ -724,12 +657,6 @@ func TestGetCorporationProjectDetailHandler_ResolvesMaterialsAndFactionsNames(t 
 }
 
 func TestListCorporationProjectsHandler_MapsFieldsAndCursor(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 	after := "cursor-after"
 	before := "cursor-before"
@@ -745,8 +672,8 @@ func TestListCorporationProjectsHandler_MapsFieldsAndCursor(t *testing.T) {
 		}, &esiapi.Cursor{After: &after, Before: &before}, nil
 	}
 
-	handler := listCorporationProjectsHandler(openProjectsFake[projectListingESI](fake), store)
-	_, out, err := handler(context.Background(), nil, ListCorporationProjectsInput{
+	handler := newService(fake, fakeNames{}).List
+	out, err := handler(context.Background(), project.ListInput{
 		CharacterID: 7, CorporationID: 98000001,
 	})
 	if err != nil {
@@ -767,29 +694,26 @@ func TestListCorporationProjectsHandler_MapsFieldsAndCursor(t *testing.T) {
 }
 
 func TestListCorporationProjectsHandler_UnknownCharacter(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-
 	fake := &fakeProjectsESI{}
 	fake.listCorporationProjects = func(ctx context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error) {
 		t.Fatal("listCorporationProjects should not be called for an unknown character")
 		return nil, nil, nil
 	}
 
-	handler := listCorporationProjectsHandler(openProjectsFake[projectListingESI](fake), store)
-	_, _, err := handler(context.Background(), nil, ListCorporationProjectsInput{
+	handler := newService(fake, fakeNames{}).List
+	_, err := handler(context.Background(), project.ListInput{
 		CharacterID: 999, CorporationID: 98000001,
 	})
-	if !errors.Is(err, ErrCharacterNotFound) {
-		t.Errorf("err = %v, want wrapping ErrCharacterNotFound", err)
+	if !errors.Is(err, character.ErrNotFound) {
+		t.Errorf("err = %v, want wrapping character.ErrNotFound", err)
 	}
 }
 
-// TestToProjectConfiguration_AllVariants exercises every one of the 17 branches of
-// toProjectConfiguration's switch, plus the fallback default -- prior coverage only reached 3 of
+// TestDetail_ConfigurationAllVariants exercises every one of the 17 branches of
+// the configuration mapping's switch, plus the fallback default -- prior coverage only reached 3 of
 // them because every other test in this file stubs the esi-facade wrapper above the mapping
-// layer, so toProjectConfiguration itself never actually ran under test.
-func TestToProjectConfiguration_AllVariants(t *testing.T) {
+// layer, so the mapping itself never actually ran under test.
+func TestDetail_ConfigurationAllVariants(t *testing.T) {
 	tests := []struct {
 		name string
 		cfg  esiapi.CorporationsProjectsDetailConfiguration
@@ -851,29 +775,30 @@ func TestToProjectConfiguration_AllVariants(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := toProjectConfiguration(tc.cfg)
-			if got.Kind != tc.want {
-				t.Errorf("Kind = %q, want %q", got.Kind, tc.want)
+			fake := &fakeProjectsESI{}
+			fake.getCorporationProjectDetail = func(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
+				return &esiapi.CorporationsProjectsDetail{Configuration: tc.cfg}, nil
+			}
+			out, err := newService(fake, fakeNames{}).Detail(context.Background(), project.DetailInput{CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123"})
+			if err != nil {
+				t.Fatalf("Detail: %v", err)
+			}
+			if out.Configuration.Kind != tc.want {
+				t.Errorf("Kind = %q, want %q", out.Configuration.Kind, tc.want)
 			}
 		})
 	}
 }
 
 func TestGetCorporationProjectContributionHandler_PropagatesError(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 	wantErr := errors.New("upstream failure")
 	fake.getCorporationProjectContribution = func(ctx context.Context, corporationID int64, projectID string, targetCharacterID int64) (*esiapi.CorporationsProjectsContribution, error) {
 		return nil, wantErr
 	}
 
-	handler := getCorporationProjectContributionHandler(openProjectsFake[projectContributionESI](fake), store)
-	_, _, err := handler(context.Background(), nil, GetCorporationProjectContributionInput{
+	handler := newService(fake, fakeNames{}).Contribution
+	_, err := handler(context.Background(), project.ContributionInput{
 		CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123", TargetCharacterID: 998878,
 	})
 	if !errors.Is(err, wantErr) {
@@ -882,20 +807,14 @@ func TestGetCorporationProjectContributionHandler_PropagatesError(t *testing.T) 
 }
 
 func TestListCorporationProjectContributorsHandler_PropagatesError(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 	wantErr := errors.New("upstream failure")
 	fake.listCorporationProjectContributors = func(ctx context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error) {
 		return nil, nil, wantErr
 	}
 
-	handler := listCorporationProjectContributorsHandler(openProjectsFake[projectContributorsESI](fake), store)
-	_, _, err := handler(context.Background(), nil, ListCorporationProjectContributorsInput{
+	handler := newService(fake, fakeNames{}).Contributors
+	_, err := handler(context.Background(), project.ContributorsInput{
 		CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123",
 	})
 	if !errors.Is(err, wantErr) {
@@ -904,20 +823,14 @@ func TestListCorporationProjectContributorsHandler_PropagatesError(t *testing.T)
 }
 
 func TestGetCorporationProjectDetailHandler_PropagatesError(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 	wantErr := errors.New("upstream failure")
 	fake.getCorporationProjectDetail = func(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
 		return nil, wantErr
 	}
 
-	handler := getCorporationProjectDetailHandler("v1", openProjectsFake[projectDetailESI](fake), store, nil)
-	_, _, err := handler(context.Background(), nil, GetCorporationProjectDetailInput{
+	handler := newService(fake, fakeNames{}).Detail
+	_, err := handler(context.Background(), project.DetailInput{
 		CharacterID: 7, CorporationID: 98000001, ProjectID: "abc-123",
 	})
 	if !errors.Is(err, wantErr) {
@@ -926,23 +839,68 @@ func TestGetCorporationProjectDetailHandler_PropagatesError(t *testing.T) {
 }
 
 func TestListCorporationProjectsHandler_PropagatesError(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
 	fake := &fakeProjectsESI{}
 	wantErr := errors.New("upstream failure")
 	fake.listCorporationProjects = func(ctx context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error) {
 		return nil, nil, wantErr
 	}
 
-	handler := listCorporationProjectsHandler(openProjectsFake[projectListingESI](fake), store)
-	_, _, err := handler(context.Background(), nil, ListCorporationProjectsInput{
+	handler := newService(fake, fakeNames{}).List
+	_, err := handler(context.Background(), project.ListInput{
 		CharacterID: 7, CorporationID: 98000001,
 	})
 	if !errors.Is(err, wantErr) {
 		t.Errorf("err = %v, want wrapping %v", err, wantErr)
 	}
 }
+
+// Every operation opens the acting character's client and sends ESI the
+// corporation, project and cursor input it was given, unchanged.
+func TestOperations_PassInputToESIAsGiven(t *testing.T) {
+	fake := &fakeProjectsESI{}
+	var got []string
+	fake.getCorporationProjectContribution = func(_ context.Context, corporationID int64, projectID string, target int64) (*esiapi.CorporationsProjectsContribution, error) {
+		got = append(got, "contribution", strings.Join([]string{itoa(corporationID), projectID, itoa(target)}, "/"))
+		return &esiapi.CorporationsProjectsContribution{}, nil
+	}
+	fake.listCorporationProjectContributors = func(_ context.Context, corporationID int64, projectID, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error) {
+		got = append(got, "contributors", strings.Join([]string{itoa(corporationID), projectID, after, before, itoa(limit)}, "/"))
+		return nil, nil, nil
+	}
+	fake.getCorporationProjectDetail = func(_ context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
+		got = append(got, "detail", strings.Join([]string{itoa(corporationID), projectID}, "/"))
+		return &esiapi.CorporationsProjectsDetail{}, nil
+	}
+	fake.listCorporationProjects = func(_ context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error) {
+		got = append(got, "list", strings.Join([]string{itoa(corporationID), after, before, itoa(limit), state}, "/"))
+		return nil, nil, nil
+	}
+	s := newService(fake, fakeNames{})
+	ctx := context.Background()
+	if _, err := s.Contribution(ctx, project.ContributionInput{CharacterID: 7, CorporationID: 2, ProjectID: "p", TargetCharacterID: 9}); err != nil {
+		t.Fatalf("Contribution: %v", err)
+	}
+	if _, err := s.Contributors(ctx, project.ContributorsInput{CharacterID: 7, CorporationID: 2, ProjectID: "p", After: "a", Before: "b", Limit: 5}); err != nil {
+		t.Fatalf("Contributors: %v", err)
+	}
+	if _, err := s.Detail(ctx, project.DetailInput{CharacterID: 7, CorporationID: 2, ProjectID: "p"}); err != nil {
+		t.Fatalf("Detail: %v", err)
+	}
+	if _, err := s.List(ctx, project.ListInput{CharacterID: 7, CorporationID: 2, After: "a", Before: "b", Limit: 5, State: "Closed"}); err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	want := []string{"contribution", "2/p/9", "contributors", "2/p/a/b/5", "detail", "2/p", "list", "2/a/b/5/Closed"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("ESI got %v, want %v", got, want)
+	}
+	if len(fake.openedFor) != 4 {
+		t.Fatalf("opened %v, want four clients", fake.openedFor)
+	}
+	for _, id := range fake.openedFor {
+		if id != 7 {
+			t.Errorf("opened a client for character %d, want the acting character 7", id)
+		}
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -36,6 +37,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
+	"github.com/rusher2004/new-eden-agent-toolkit/project"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 )
@@ -283,6 +285,37 @@ func (fakeMemberESI) AllianceContactLabels(_ context.Context, allianceID int64) 
 	return []esiapi.AlliancesAllianceIdContactsLabelsGetInner{{LabelId: allianceID, LabelName: "from-alliance"}}, nil
 }
 
+func (fakeMemberESI) CorporationProjectListing(_ context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error) {
+	next := "next-" + after + before
+	return []esiapi.CorporationsProjectsDetailProject{{Id: "p-" + strconv.FormatInt(corporationID, 10), Name: "Project <&> " + state, State: state, Progress: esiapi.CorporationsProjectsDetailProgress{Current: limit, Desired: 10}}},
+		&esiapi.Cursor{After: &next}, nil
+}
+
+func (fakeMemberESI) CorporationProjectDetail(_ context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
+	typeID, groupID, factionID, systemID, regionID := int64(587), int64(25), int64(500001), int64(30000001), int64(10000002)
+	return &esiapi.CorporationsProjectsDetail{
+		Configuration: esiapi.CorporationsProjectsDetailConfiguration{
+			DamageShip: &esiapi.DamageShip{DamageShip: &esiapi.CorporationsProjectsDetailConfigurationdamageship{
+				Identities: []esiapi.CorporationsProjectsDetailConfigurationdamageshipIdentitiesInner{{FactionId: &esiapi.FactionId{FactionId: &factionID}}},
+				Ships: []esiapi.CorporationsProjectsDetailConfigurationdamageshipShipsInner{
+					{TypeId: &esiapi.TypeId{TypeId: &typeID}}, {GroupId: &esiapi.GroupId{GroupId: &groupID}}},
+				Locations: []esiapi.CorporationsProjectsDetailConfigurationcapturefwcomplexLocationsInner{
+					{SolarSystemId: &esiapi.SolarSystemId{SolarSystemId: &systemID}}, {RegionId: &esiapi.RegionId{RegionId: &regionID}}},
+			}},
+		},
+		Creator: esiapi.CorporationsProjectsDetailCreator{Id: corporationID, Name: "Creator <&>"},
+		Id:      projectID, Name: "Detail " + projectID, State: "Active",
+	}, nil
+}
+
+func (fakeMemberESI) CorporationProjectContributors(_ context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error) {
+	return []esiapi.CorporationsProjectsContributorsContributor{{Id: corporationID, Name: "Contributor " + projectID, Contributed: limit}}, nil, nil
+}
+
+func (fakeMemberESI) CorporationProjectContribution(_ context.Context, corporationID int64, projectID string, target int64) (*esiapi.CorporationsProjectsContribution, error) {
+	return &esiapi.CorporationsProjectsContribution{Contributed: target}, nil
+}
+
 func (fakeMemberESI) CharacterFittings(context.Context) ([]esiapi.CharactersCharacterIdFittingsGetInner, error) {
 	return []esiapi.CharactersCharacterIdFittingsGetInner{{
 		FittingId: 1, ShipTypeId: 587, Name: "Fit <&>",
@@ -358,6 +391,14 @@ func (n numberedNames) PlanetNames(_ context.Context, ids []int64) map[int64]str
 	return n.names("planet", ids)
 }
 
+func (n numberedNames) RegionNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("region", ids)
+}
+
+func (n numberedNames) GroupNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("group", ids)
+}
+
 func (n numberedNames) ConstellationNames(_ context.Context, ids []int64) map[int64]string {
 	return n.names("constellation", ids)
 }
@@ -409,6 +450,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			func() *esi.Client { return nil }, onePilot{}, numberedNames{}).Operations(),
 		contact.New(member, onePilot{}).Operations(),
 		fitting.New(member, onePilot{}, numberedNames{}).Operations(),
+		project.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 	)
 
 	for _, tc := range []struct {
@@ -453,6 +495,14 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"killmail get --killmail 5 --killmail-hash abc", "get_killmail",
 			map[string]any{"killmailId": 5, "killmailHash": "abc"}, `"moonName":"moon 40000001"`},
 		{"fitting list --character 7", "list_character_fittings", map[string]any{"characterId": 7}, `"typeName":"type 588"`},
+		{"project list --corporation 2 --character 7 --state Closed --after a --limit 5", "list_corporation_projects",
+			map[string]any{"corporationId": 2, "characterId": 7, "state": "Closed", "after": "a", "limit": 5}, `"nextAfter":"next-a"`},
+		{"project get --corporation 2 --character 7 --project abc", "get_corporation_project_detail",
+			map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc"}, `"groupName":"group 25"`},
+		{"project contributors --corporation 2 --character 7 --project abc --before b --limit 3", "list_corporation_project_contributors",
+			map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc", "before": "b", "limit": 3}, `"name":"Contributor abc"`},
+		{"project contribution --corporation 2 --character 7 --project abc --target-character 9", "get_corporation_project_contribution",
+			map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc", "targetCharacterId": 9}, `"contributed":9`},
 		{"contact list --character 7", "list_character_contacts", map[string]any{"characterId": 7}, `"contactId":101,`},
 		{"contact list --corporation 2 --character 7 --page 3", "list_corporation_contacts",
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"contactType":"corporation"`},
@@ -1799,5 +1849,104 @@ func TestMCP_FittingWriteDescriptions(t *testing.T) {
 	}
 	for name := range want {
 		t.Errorf("no operation %s", name)
+	}
+}
+
+// recordingProjectESI answers the project calls and records what ESI was
+// asked for.
+type recordingProjectESI struct{ asked []string }
+
+func (r *recordingProjectESI) ask(call string, parts ...any) {
+	r.asked = append(r.asked, fmt.Sprint(append([]any{call}, parts...)...))
+}
+
+func (r *recordingProjectESI) CorporationProjectListing(_ context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error) {
+	r.ask("listing", corporationID, "|", after, "|", before, "|", limit, "|", state)
+	return nil, nil, nil
+}
+
+func (r *recordingProjectESI) CorporationProjectDetail(_ context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
+	r.ask("detail", corporationID, "|", projectID)
+	return &esiapi.CorporationsProjectsDetail{}, nil
+}
+
+func (r *recordingProjectESI) CorporationProjectContributors(_ context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error) {
+	r.ask("contributors", corporationID, "|", projectID, "|", after, "|", before, "|", limit)
+	return nil, nil, nil
+}
+
+func (r *recordingProjectESI) CorporationProjectContribution(_ context.Context, corporationID int64, projectID string, target int64) (*esiapi.CorporationsProjectsContribution, error) {
+	r.ask("contribution", corporationID, "|", projectID, "|", target)
+	return &esiapi.CorporationsProjectsContribution{}, nil
+}
+
+func projectOps(r *recordingProjectESI, opened *[]int32) []operation.Operation {
+	return project.New(func(_ context.Context, id int32) (*recordingProjectESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}, onePilot{}, numberedNames{}, numberedNames{}).Operations()
+}
+
+// The project commands send ESI exactly what the same call through MCP sends:
+// the corporation, the project, the cursor and limit as given, and nothing
+// for what was left out. The acting --character is the client that is opened.
+func TestCLIAndMCPSendTheSameProjectRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cli  []string
+		tool string
+		args map[string]any
+	}{
+		{"list with everything", []string{"project", "list", "--corporation", "2", "--character", "7", "--state", "Closed", "--after", "a", "--limit", "5"},
+			"list_corporation_projects", map[string]any{"corporationId": 2, "characterId": 7, "state": "Closed", "after": "a", "limit": 5}},
+		{"list with nothing optional", []string{"project", "list", "--corporation", "2", "--character", "7"},
+			"list_corporation_projects", map[string]any{"corporationId": 2, "characterId": 7}},
+		{"get", []string{"project", "get", "--corporation", "2", "--character", "7", "--project", "abc"},
+			"get_corporation_project_detail", map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc"}},
+		{"contributors", []string{"project", "contributors", "--corporation", "2", "--character", "7", "--project", "abc", "--before", "b"},
+			"list_corporation_project_contributors", map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc", "before": "b"}},
+		{"contribution", []string{"project", "contribution", "--corporation", "2", "--character", "7", "--project", "abc", "--target-character", "9"},
+			"get_corporation_project_contribution", map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc", "targetCharacterId": 9}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingProjectESI
+			var openedCLI, openedMCP []int32
+			fromCLI := throughCLI(t, cli.DefaultTable(), projectOps(&viaCLI, &openedCLI), tc.cli...)
+			fromMCP := throughMCP(t, projectOps(&viaMCP, &openedMCP), tc.tool, tc.args)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+			}
+			if len(viaCLI.asked) != 1 || !slices.Equal(viaCLI.asked, viaMCP.asked) {
+				t.Errorf("ESI asked for %v through the CLI and %v through MCP, want one identical request", viaCLI.asked, viaMCP.asked)
+			}
+			if !slices.Equal(openedCLI, []int32{7}) || !slices.Equal(openedMCP, []int32{7}) {
+				t.Errorf("opened clients for %v (CLI) and %v (MCP), want [7] each", openedCLI, openedMCP)
+			}
+		})
+	}
+}
+
+// Without the corporation or the project a project command is a usage error
+// naming the flag, before any client is opened.
+func TestCLI_ProjectRequiredFlags(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		flag string
+	}{
+		{[]string{"project", "list", "--character", "7"}, "--corporation"},
+		{[]string{"project", "get", "--corporation", "2", "--character", "7"}, "--project"},
+		{[]string{"project", "contribution", "--corporation", "2", "--character", "7", "--project", "abc"}, "--target-character"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var opened []int32
+			r := &recordingProjectESI{}
+			stdout, stderr, code := exitOf(t, projectOps(r, &opened), tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.flag) {
+				t.Errorf("exit %d stdout %q stderr %q, want 2, nothing and a message naming %s", code, stdout, stderr, tc.flag)
+			}
+			if len(opened) != 0 || len(r.asked) != 0 {
+				t.Errorf("opened %v and asked %v, want nothing", opened, r.asked)
+			}
+		})
 	}
 }

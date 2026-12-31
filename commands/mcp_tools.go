@@ -70,7 +70,6 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addRouteTools(s, d)
 	addStatusTools(s, d)
 	addFactionWarfareTools(s, d)
-	addCorporationProjectTools(s, d)
 	addStructureTools(s, d)
 	addAssetTools(s, d)
 	addCharacterStatusTools(s, d)

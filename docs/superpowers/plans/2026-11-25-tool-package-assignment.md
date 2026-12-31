@@ -542,10 +542,10 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_corporation_projects` | `neat project list` |  | --corporation, --character (acting), --state, --after, --before, --limit | read | proposed |  |
-| `get_corporation_project_detail` | `neat project get` |  | --corporation, --character (acting), --project | read | proposed |  |
-| `list_corporation_project_contributors` | `neat project contributors` |  | --corporation, --character (acting), --project, --after, --before, --limit | read | proposed |  |
-| `get_corporation_project_contribution` | `neat project contribution` |  | --corporation, --character (acting), --project, --target-character | read | proposed |  |
+| `list_corporation_projects` | `neat project list` |  | --corporation, --character (acting), --state, --after, --before, --limit | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_project_detail` | `neat project get` |  | --corporation, --character (acting), --project | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_project_contributors` | `neat project contributors` |  | --corporation, --character (acting), --project, --after, --before, --limit | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_project_contribution` | `neat project contribution` |  | --corporation, --character (acting), --project, --target-character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `skinr` (8)
 
