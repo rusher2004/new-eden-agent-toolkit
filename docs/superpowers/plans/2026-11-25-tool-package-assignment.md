@@ -1,6 +1,6 @@
 # Tool-to-package assignment
 
-Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 128 tools (`accesslist`, `alliance`, `asset`, `character`, `clone`, `contact`, `contract`, `corporation`, `fitting`, `incursion`, `insurance`, `killmail`, `location`, `loyalty`, `planet`, `project`, `search`, `skill`, `sovereignty`, `universe`, `wallet`), each marked in its row; 149 remain.
+Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 145 tools (`accesslist`, `alliance`, `asset`, `character`, `clone`, `contact`, `contract`, `corporation`, `fitting`, `incursion`, `insurance`, `killmail`, `location`, `loyalty`, `mercenaryden`, `planet`, `project`, `search`, `skill`, `sovereignty`, `structure`, `universe`, `wallet`), each marked in its row; 132 remain.
 
 Every MCP tool, its target domain package, its CLI command path, the owner flag that selects it where a path serves several operations, and whether it reads or writes. Inputs: the design spec `docs/superpowers/specs/2026-11-25-cli-interface-design.md` ("Domain packages", "The command tree") and the tool list in `commands/testdata/tools.golden.json`. Tool names, schemas and behavior don't change; only where the code lives and how the CLI reaches it.
 
@@ -332,19 +332,19 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_corporation_structures` | `neat structure list` | `--corporation` | --character (acting), --page | read | tree |  |
-| `list_universe_structures` | `neat structure public` |  | --filter | read | decided | Decided 2026-12-30. Public structure IDs on their own command (question 2). Its MCP name says universe; it moves by concept. |
-| `get_universe_structure` | `neat structure get` |  | --structure, --character (acting: docking access) | read | tree | MCP name says universe; the tree and the spec put Upwell structures in `structure`. |
-| `list_corporation_skyhooks` | `neat structure skyhooks` |  | --corporation, --character (acting) | read | tree |  |
-| `get_corporation_skyhook` | `neat structure skyhook` |  | --corporation, --character (acting), --skyhook | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). |
-| `list_raidable_skyhooks` | `neat structure raidable-skyhooks` |  | --character | read | decided | Not in the tree. Alternative: `sovereignty raidable-skyhooks` (raids are a sovereignty mechanic). |
-| `list_corporation_sovereignty_hubs` | `neat structure sovereignty-hubs` |  | --corporation, --character (acting) | read | tree |  |
-| `get_corporation_sovereignty_hub` | `neat structure sovereignty-hub` |  | --corporation, --character (acting), --sovereignty-hub | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). |
-| `list_corporation_starbases` | `neat structure starbases` |  | --corporation, --character (acting), --page | read | tree |  |
-| `get_corporation_starbase` | `neat structure starbase` |  | --corporation, --character (acting), --starbase, --system | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). |
-| `list_structures` | `neat structure saved list` |  | --character-ids | write | tree | Write: records a clone bay as yes/jump_clone in structures.yaml when a jump clone is found there, and reports the change. A list that writes; see open questions. |
-| `save_structure` | `neat structure saved save` |  | --id, --character, --uses, --facility-profile, --clone-bay, --notes | write | tree |  |
-| `delete_structure` | `neat structure saved delete` |  | --id | write | tree |  |
+| `list_corporation_structures` | `neat structure list` | `--corporation` | --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_structures` | `neat structure public` |  | --filter | read | decided | Decided 2026-12-30. Public structure IDs on their own command (question 2). Its MCP name says universe; it moves by concept. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_structure` | `neat structure get` |  | --structure, --character (acting: docking access) | read | tree | MCP name says universe; the tree and the spec put Upwell structures in `structure`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_skyhooks` | `neat structure skyhooks` |  | --corporation, --character (acting) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_skyhook` | `neat structure skyhook` |  | --corporation, --character (acting), --skyhook | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_raidable_skyhooks` | `neat structure raidable-skyhooks` |  | --character | read | decided | Not in the tree. Alternative: `sovereignty raidable-skyhooks` (raids are a sovereignty mechanic). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_sovereignty_hubs` | `neat structure sovereignty-hubs` |  | --corporation, --character (acting) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_sovereignty_hub` | `neat structure sovereignty-hub` |  | --corporation, --character (acting), --sovereignty-hub | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_starbases` | `neat structure starbases` |  | --corporation, --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_starbase` | `neat structure starbase` |  | --corporation, --character (acting), --starbase, --system | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_structures` | `neat structure saved list` |  | --character-ids | write | tree | Write: records a clone bay as yes/jump_clone in structures.yaml when a jump clone is found there, and reports the change. A list that writes; see open questions. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `save_structure` | `neat structure saved save` |  | --id, --character, --uses, --facility-profile, --clone-bay, --notes | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_structure` | `neat structure saved delete` |  | --id | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `universe` (28)
 
@@ -581,10 +581,10 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_mercenary_dens` | `neat mercenary-den list` |  | --character | read | decided | Decided 2026-12-30. Moved from `structure` into package `mercenaryden` with the tactical operations (question 10). |
-| `get_character_mercenary_den` | `neat mercenary-den get` |  | --character, --mercenary-den | read | decided | Decided 2026-12-30. Moved from `structure` into package `mercenaryden` with the tactical operations (question 10). |
-| `list_mercenary_tactical_operations` | `neat mercenary-den operations` |  | --character | read | decided | Decided 2026-12-30. Package `mercenaryden` with the dens (question 10). |
-| `get_mercenary_tactical_operation` | `neat mercenary-den operation` |  | --character, --operation | read | decided | Decided 2026-12-30. Package `mercenaryden` with the dens (question 10). |
+| `list_character_mercenary_dens` | `neat mercenary-den list` |  | --character | read | decided | Decided 2026-12-30. Moved from `structure` into package `mercenaryden` with the tactical operations (question 10). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_mercenary_den` | `neat mercenary-den get` |  | --character, --mercenary-den | read | decided | Decided 2026-12-30. Moved from `structure` into package `mercenaryden` with the tactical operations (question 10). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_mercenary_tactical_operations` | `neat mercenary-den operations` |  | --character | read | decided | Decided 2026-12-30. Package `mercenaryden` with the dens (question 10). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_mercenary_tactical_operation` | `neat mercenary-den operation` |  | --character, --operation | read | decided | Decided 2026-12-30. Package `mercenaryden` with the dens (question 10). Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `incursion` (1)
 

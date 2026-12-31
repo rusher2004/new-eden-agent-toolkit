@@ -1,5 +1,8 @@
 # neat plugin — changelog
 
+## 0.30.0
+- The command line preview gains `neat structure` and `neat mercenary-den`, printing the same JSON as the matching tools. `neat structure` has `list`, `starbases`, `starbase`, `skyhooks`, `skyhook`, `sovereignty-hubs` and `sovereignty-hub` for a corporation's structures (with `--corporation` plus `--character` for a member whose in-game roles allow it), `raidable-skyhooks`, `public` for every publicly-listed player structure ID (no login), `get` for one structure through a character with docking access, and `saved list`, `saved save` and `saved delete` for the stations and structures you work from (`saved list` records the clone bays your characters' jump clones prove). `neat mercenary-den` has `list` and `get` for a character's mercenary dens and `operations` and `operation` for their tactical operations. Run `neat structure --help` for the list. The MCP tools are unchanged.
+
 ## 0.29.0
 - The command line preview gains `neat universe`, printing the same JSON as the matching tools: `region`, `constellation` and `system` (`list` their IDs, `get` one), `get` for a `station`, `stargate`, `moon`, `planet` (a celestial body, not your colonies), `star` and `asteroid-belt`, `category`, `group`, `type` and `graphic` (`get` and `list`), `ancestry`, `bloodline`, `race` and `faction` (`list`), the live `system jumps` and `system kills`, and `ids resolve` and `names resolve` for turning names into IDs and back. None needs a logged-in character. Run `neat universe --help` for the list. The MCP tools are unchanged.
 
