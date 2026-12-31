@@ -16,7 +16,7 @@ import (
 // source behind it, which GrantedScopes reads the current token from.
 type cachedClient struct {
 	client *http.Client
-	source oauth2.TokenSource
+	source *persistingTokenSource
 }
 
 var (
@@ -30,6 +30,13 @@ var (
 // same character reuse it — golang.org/x/oauth2's own token source
 // transparently refreshes the access token only when it actually expires,
 // so callers never need to check expiry themselves.
+//
+// Reuse depends on the keychain still holding the refresh token the cached
+// client was built from. Another neat process (`neat character add` or
+// `remove` in a terminal while `neat mcp` runs) can replace or delete it
+// without being able to evict this process's cache, so every call compares
+// the two: a replaced token means a new client, and with it the newly
+// granted scopes; a deleted one means an error wrapping creds.ErrNotFound.
 //
 // The token source's context is deliberately detached from ctx's
 // cancellation (see refreshContext): golang.org/x/oauth2 stores whatever
@@ -53,7 +60,14 @@ func AuthenticatedClient(ctx context.Context, clientID string, characterID int32
 	defer clientCacheMu.Unlock()
 
 	if c, ok := clientCache[characterID]; ok {
-		return c.client, nil
+		current, err := c.source.matchesKeychain()
+		if err != nil {
+			return nil, fmt.Errorf("check cached client for character %d: %w", characterID, err)
+		}
+		if current {
+			return c.client, nil
+		}
+		delete(clientCache, characterID)
 	}
 
 	refreshToken, err := creds.CharacterRefreshToken(characterID)
@@ -104,6 +118,20 @@ type persistingTokenSource struct {
 
 	mu        sync.Mutex
 	lastSaved string
+}
+
+// matchesKeychain reports whether the keychain still holds the refresh token
+// this source last loaded or saved. It holds mu across the keychain read, so
+// a rotation Token is persisting at the same time can't be mistaken for
+// another process's login.
+func (s *persistingTokenSource) matchesKeychain() (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := creds.CharacterRefreshToken(s.characterID)
+	if err != nil {
+		return false, err
+	}
+	return stored == s.lastSaved, nil
 }
 
 func (s *persistingTokenSource) Token() (*oauth2.Token, error) {
