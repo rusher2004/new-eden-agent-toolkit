@@ -23,12 +23,3 @@ func addFleetTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddRenameFleetSquad(s, d.openESI, d.store)
 	mcp.AddDeleteFleetSquad(s, d.openESI, d.store)
 }
-
-// addUserInterfaceTools registers the in-game user interface tools.
-func addUserInterfaceTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddSetAutopilotWaypoint(s, d.openESI, d.store)
-	mcp.AddOpenContractWindow(s, d.openESI, d.store)
-	mcp.AddOpenInformationWindow(s, d.openESI, d.store)
-	mcp.AddOpenMarketDetailsWindow(s, d.openESI, d.store)
-	mcp.AddOpenNewMailWindow(s, d.openESI, d.store)
-}

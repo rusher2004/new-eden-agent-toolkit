@@ -62,9 +62,9 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 		"list_structure_market_orders", "list_structures", "list_universe_ancestries", "list_universe_bloodlines", "list_universe_categories",
 		"list_universe_constellations", "list_universe_factions", "list_universe_graphics", "list_universe_groups", "list_universe_races",
 		"list_universe_regions", "list_universe_structures", "list_universe_system_jumps", "list_universe_system_kills", "list_universe_systems",
-		"list_universe_types", "list_war_killmails", "list_wars", "quote_market_purchase", "remove_character",
+		"list_universe_types", "list_war_killmails", "list_wars", "open_contract_window", "open_information_window", "open_market_details_window", "open_new_mail_window", "quote_market_purchase", "remove_character",
 		"remove_character_contacts", "resolve_universe_ids", "resolve_universe_names", "respond_calendar_event", "save_hub_profile",
-		"save_structure", "search_character", "send_character_mail", "update_character_contacts", "update_character_details",
+		"save_structure", "search_character", "send_character_mail", "set_autopilot_waypoint", "update_character_contacts", "update_character_details",
 		"update_character_mail", "validate_trade_hub",
 	}
 	if !slices.Equal(names, want) {

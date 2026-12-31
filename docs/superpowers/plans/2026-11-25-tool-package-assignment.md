@@ -1,6 +1,6 @@
 # Tool-to-package assignment
 
-Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 195 tools (`accesslist`, `alliance`, `asset`, `character`, `clone`, `contact`, `contract`, `corporation`, `factionwarfare`, `fitting`, `freelancejob`, `incursion`, `insurance`, `itemstats`, `killmail`, `location`, `loyalty`, `mercenaryden`, `militarycampaign`, `planet`, `project`, `search`, `server`, `skill`, `sovereignty`, `structure`, `trade`, `universe`, `wallet`, `war`), each marked in its row; 82 remain.
+Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 222 tools (`accesslist`, `alliance`, `asset`, `calendar`, `character`, `clone`, `contact`, `contract`, `corporation`, `factionwarfare`, `fitting`, `freelancejob`, `game`, `incursion`, `insurance`, `itemstats`, `killmail`, `location`, `loyalty`, `mail`, `mercenaryden`, `militarycampaign`, `planet`, `project`, `search`, `server`, `skill`, `skinr`, `sovereignty`, `structure`, `trade`, `universe`, `wallet`, `war`), each marked in its row; 55 remain.
 
 Every MCP tool, its target domain package, its CLI command path, the owner flag that selects it where a path serves several operations, and whether it reads or writes. Inputs: the design spec `docs/superpowers/specs/2026-11-25-cli-interface-design.md` ("Domain packages", "The command tree") and the tool list in `commands/testdata/tools.golden.json`. Tool names, schemas and behavior don't change; only where the code lives and how the CLI reaches it.
 
@@ -438,25 +438,25 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_mail` | `neat mail list` |  | --character, --label-ids, --last-mail | read | proposed |  |
-| `get_character_mail` | `neat mail get` |  | --character, --mail | read | proposed |  |
-| `send_character_mail` | `neat mail send` |  | --character, --subject, --body, --approved-cost; --json for recipients | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
-| `update_character_mail` | `neat mail update` |  | --character, --mail, --read, --labels | write | proposed |  |
-| `delete_character_mail` | `neat mail delete` |  | --character, --mail | write | proposed |  |
-| `get_character_mail_labels` | `neat mail label list` |  | --character | read | proposed | A get returning every label with unread counts, mapped to `list`. |
-| `create_character_mail_label` | `neat mail label create` |  | --character, --name, --color | write | proposed |  |
-| `delete_character_mail_label` | `neat mail label delete` |  | --character, --label | write | proposed |  |
-| `list_character_mail_lists` | `neat mail mailing-lists` |  | --character | read | proposed |  |
-| `get_character_cspa_cost` | `neat mail cspa-cost` |  | --character, --target-character-ids | read | decided | Package not obvious (ESI's Character tag). CSPA is the charge for mailing or messaging a character, and send_character_mail takes approvedCost, so `mail`. |
+| `list_character_mail` | `neat mail list` |  | --character, --label-ids, --last-mail | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_mail` | `neat mail get` |  | --character, --mail | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `send_character_mail` | `neat mail send` |  | --character, --subject, --body, --approved-cost; --json for recipients | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `update_character_mail` | `neat mail update` |  | --character, --mail, --read, --labels | write | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_character_mail` | `neat mail delete` |  | --character, --mail | write | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_mail_labels` | `neat mail label list` |  | --character | read | proposed | A get returning every label with unread counts, mapped to `list`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `create_character_mail_label` | `neat mail label create` |  | --character, --name, --color | write | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_character_mail_label` | `neat mail label delete` |  | --character, --label | write | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_mail_lists` | `neat mail mailing-lists` |  | --character | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_cspa_cost` | `neat mail cspa-cost` |  | --character, --target-character-ids | read | decided | Package not obvious (ESI's Character tag). CSPA is the charge for mailing or messaging a character, and send_character_mail takes approvedCost, so `mail`. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `calendar` (4)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_calendar_events` | `neat calendar list` |  | --character | read | proposed |  |
-| `get_calendar_event` | `neat calendar get` |  | --character, --event | read | proposed |  |
-| `list_calendar_event_attendees` | `neat calendar attendees` |  | --character, --event | read | proposed |  |
-| `respond_calendar_event` | `neat calendar respond` |  | --character, --event, --response | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
+| `list_calendar_events` | `neat calendar list` |  | --character | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_calendar_event` | `neat calendar get` |  | --character, --event | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_calendar_event_attendees` | `neat calendar attendees` |  | --character, --event | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `respond_calendar_event` | `neat calendar respond` |  | --character, --event, --response | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `contact` (9)
 
@@ -551,14 +551,14 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_skinr` | `neat skinr get` |  | --skinr (public) | read | proposed |  |
-| `list_character_skinr_licenses` | `neat skinr licenses` |  | --character | read | proposed |  |
-| `list_character_skinr_component_licenses` | `neat skinr component-licenses` |  | --character | read | proposed |  |
-| `list_paragon_hub_skinr_listings` | `neat skinr public-listings` |  | --after, --before, --limit | read | decided | Decided 2026-12-30. Paragon Hub (an ESI tag) folds into `skinr` by concept. Its own command, so a missing owner flag on `listings` is a usage error (question 2). |
-| `list_paragon_hub_skinr_listings_for_character` | `neat skinr listings` | `--character` | --after, --before, --limit | read | proposed | Listings other sellers targeted at the character. |
-| `list_paragon_hub_skinr_listings_for_corporation` | `neat skinr listings` | `--corporation` | --character (acting), --after, --before, --limit | read | proposed |  |
-| `list_paragon_hub_skinr_listings_for_alliance` | `neat skinr listings` | `--alliance` | --character (acting), --after, --before, --limit | read | proposed |  |
-| `list_character_paragon_hub_skinr_listings` | `neat skinr posted-listings` |  | --character, --after, --before, --limit | read | decided | The listings the character posted; can't share `skinr listings --character` with the listings targeted at it. |
+| `get_skinr` | `neat skinr get` |  | --skinr (public) | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_skinr_licenses` | `neat skinr licenses` |  | --character | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_skinr_component_licenses` | `neat skinr component-licenses` |  | --character | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_paragon_hub_skinr_listings` | `neat skinr public-listings` |  | --after, --before, --limit | read | decided | Decided 2026-12-30. Paragon Hub (an ESI tag) folds into `skinr` by concept. Its own command, so a missing owner flag on `listings` is a usage error (question 2). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_paragon_hub_skinr_listings_for_character` | `neat skinr listings` | `--character` | --after, --before, --limit | read | proposed | Listings other sellers targeted at the character. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_paragon_hub_skinr_listings_for_corporation` | `neat skinr listings` | `--corporation` | --character (acting), --after, --before, --limit | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_paragon_hub_skinr_listings_for_alliance` | `neat skinr listings` | `--alliance` | --character (acting), --after, --before, --limit | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_paragon_hub_skinr_listings` | `neat skinr posted-listings` |  | --character, --after, --before, --limit | read | decided | The listings the character posted; can't share `skinr listings --character` with the listings targeted at it. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `accesslist` (2)
 
@@ -608,11 +608,11 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `open_contract_window` | `neat game open contract` |  | --character, --contract | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
-| `open_information_window` | `neat game open information` |  | --character, --target | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
-| `open_market_details_window` | `neat game open market-details` |  | --character, --type | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
-| `open_new_mail_window` | `neat game open new-mail` |  | --character, --subject, --body, --to-corp-or-alliance, --to-mailing-list; --json for recipients | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
-| `set_autopilot_waypoint` | `neat game waypoint` |  | --character, --destination, --add-to-beginning, --clear-other-waypoints | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
+| `open_contract_window` | `neat game open contract` |  | --character, --contract | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `open_information_window` | `neat game open information` |  | --character, --target | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `open_market_details_window` | `neat game open market-details` |  | --character, --type | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `open_new_mail_window` | `neat game open new-mail` |  | --character, --subject, --body, --to-corp-or-alliance, --to-mailing-list; --json for recipients | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `set_autopilot_waypoint` | `neat game waypoint` |  | --character, --destination, --add-to-beginning, --clear-other-waypoints | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `server` (5)
 

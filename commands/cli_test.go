@@ -38,6 +38,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/factionwarfare"
 	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
 	"github.com/rusher2004/new-eden-agent-toolkit/freelancejob"
+	"github.com/rusher2004/new-eden-agent-toolkit/game"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
@@ -4931,5 +4932,275 @@ func TestMCP_MailAndCalendarDescriptionsAndKinds(t *testing.T) {
 	}
 	for name := range reads {
 		t.Errorf("no operation %s", name)
+	}
+}
+
+// recordingGameESI answers the in-game user interface calls and records every
+// call, with its arguments, in order.
+type recordingGameESI struct{ calls []string }
+
+func int64Arg(p *int64) string {
+	if p == nil {
+		return "nil"
+	}
+	return "&" + strconv.FormatInt(*p, 10)
+}
+
+func (r *recordingGameESI) SetAutopilotWaypoint(_ context.Context, destinationID int64, addToBeginning, clearOtherWaypoints bool) error {
+	r.calls = append(r.calls, fmt.Sprintf("SetAutopilotWaypoint(%d|%v|%v)", destinationID, addToBeginning, clearOtherWaypoints))
+	return nil
+}
+
+func (r *recordingGameESI) OpenContractWindow(_ context.Context, contractID int64) error {
+	r.calls = append(r.calls, fmt.Sprintf("OpenContractWindow(%d)", contractID))
+	return nil
+}
+
+func (r *recordingGameESI) OpenInformationWindow(_ context.Context, targetID int64) error {
+	r.calls = append(r.calls, fmt.Sprintf("OpenInformationWindow(%d)", targetID))
+	return nil
+}
+
+func (r *recordingGameESI) OpenMarketDetailsWindow(_ context.Context, typeID int64) error {
+	r.calls = append(r.calls, fmt.Sprintf("OpenMarketDetailsWindow(%d)", typeID))
+	return nil
+}
+
+func (r *recordingGameESI) OpenNewMailWindow(_ context.Context, recipients []int64, subject, body string, toCorpOrAllianceID, toMailingListID *int64) error {
+	r.calls = append(r.calls, fmt.Sprintf("OpenNewMailWindow(%v|%s|%s|%s|%s)", recipients, subject, body, int64Arg(toCorpOrAllianceID), int64Arg(toMailingListID)))
+	return nil
+}
+
+// gameOps builds the game operations over r; opened records the characters
+// whose client was built.
+func gameOps(r *recordingGameESI, opened *[]int32) []operation.Operation {
+	return game.New(func(_ context.Context, id int32) (*recordingGameESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}, onePilot{}).Operations()
+}
+
+// Each game write, through the CLI and through MCP over the same recording
+// fake, answers the same JSON and makes the same ESI calls.
+func TestCLIAndMCPGameWritesTheSame(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		tool  string
+		input map[string]any
+		want  string
+	}{
+		{"contract", []string{"game", "open", "contract", "--character", "7", "--contract", "5001"},
+			"open_contract_window", map[string]any{"characterId": 7, "contractId": 5001}, "OpenContractWindow(5001)"},
+		{"information", []string{"game", "open", "information", "--character", "7", "--target", "98000001"},
+			"open_information_window", map[string]any{"characterId": 7, "targetId": 98000001}, "OpenInformationWindow(98000001)"},
+		{"market details", []string{"game", "open", "market-details", "--character", "7", "--type", "587"},
+			"open_market_details_window", map[string]any{"characterId": 7, "typeId": 587}, "OpenMarketDetailsWindow(587)"},
+		{"new mail, corporation", []string{"game", "open", "new-mail", "--json", `{"characterId":7,"recipients":[12345],"subject":"S","body":"B","toCorpOrAllianceId":1000035}`},
+			"open_new_mail_window", map[string]any{"characterId": 7, "recipients": []int64{12345}, "subject": "S", "body": "B", "toCorpOrAllianceId": 1000035},
+			"OpenNewMailWindow([12345]|S|B|&1000035|nil)"},
+		{"new mail, mailing list", []string{"game", "open", "new-mail", "--character", "7", "--subject", "S", "--body", "B", "--to-mailing-list", "2", "--recipients", "12345"},
+			"open_new_mail_window", map[string]any{"characterId": 7, "recipients": []int64{12345}, "subject": "S", "body": "B", "toMailingListId": 2},
+			"OpenNewMailWindow([12345]|S|B|nil|&2)"},
+		{"new mail, neither group", []string{"game", "open", "new-mail", "--json", `{"characterId":7,"recipients":[12345],"subject":"S","body":"B"}`},
+			"open_new_mail_window", map[string]any{"characterId": 7, "recipients": []int64{12345}, "subject": "S", "body": "B"},
+			"OpenNewMailWindow([12345]|S|B|nil|nil)"},
+		{"waypoint, true and false", []string{"game", "waypoint", "--character", "7", "--destination", "30000142", "--add-to-beginning", "--clear-other-waypoints=false"},
+			"set_autopilot_waypoint", map[string]any{"characterId": 7, "destinationId": 30000142, "addToBeginning": true, "clearOtherWaypoints": false},
+			"SetAutopilotWaypoint(30000142|true|false)"},
+		{"waypoint, false and true", []string{"game", "waypoint", "--character", "7", "--destination", "30000142", "--add-to-beginning=false", "--clear-other-waypoints"},
+			"set_autopilot_waypoint", map[string]any{"characterId": 7, "destinationId": 30000142, "addToBeginning": false, "clearOtherWaypoints": true},
+			"SetAutopilotWaypoint(30000142|false|true)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingGameESI
+			var openedCLI, openedMCP []int32
+			fromCLI := throughCLI(t, cli.DefaultTable(), gameOps(&viaCLI, &openedCLI), tc.args...)
+			fromMCP := throughMCP(t, gameOps(&viaMCP, &openedMCP), tc.tool, tc.input)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+			}
+			want := []string{tc.want}
+			if !slices.Equal(viaCLI.calls, want) || !slices.Equal(viaMCP.calls, want) {
+				t.Errorf("ESI calls: CLI %v, MCP %v, want %v", viaCLI.calls, viaMCP.calls, want)
+			}
+			if !slices.Equal(openedCLI, []int32{7}) || !slices.Equal(openedMCP, []int32{7}) {
+				t.Errorf("clients opened: CLI %v, MCP %v, want character 7 once each", openedCLI, openedMCP)
+			}
+		})
+	}
+}
+
+// The waypoint schema requires both booleans, so leaving either flag out is a
+// usage error before anything is opened or sent.
+func TestCLI_WaypointNeedsBothBooleans(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"game", "waypoint", "--character", "7", "--destination", "1", "--clear-other-waypoints"}, "--add-to-beginning"},
+		{[]string{"game", "waypoint", "--character", "7", "--destination", "1", "--add-to-beginning"}, "--clear-other-waypoints"},
+		{[]string{"game", "waypoint", "--character", "7", "--destination", "1"}, "--add-to-beginning"},
+		{[]string{"game", "waypoint", "--character", "7", "--add-to-beginning", "--clear-other-waypoints"}, "--destination"},
+		{[]string{"game", "open", "contract", "--character", "7"}, "--contract"},
+		{[]string{"game", "open", "information", "--character", "7"}, "--target"},
+		{[]string{"game", "open", "market-details", "--character", "7"}, "--type"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var opened []int32
+			r := &recordingGameESI{}
+			stdout, stderr, code := exitOf(t, gameOps(r, &opened), tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d stdout %q stderr %q, want 2, nothing and %q named", code, stdout, stderr, tc.want)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// Giving both mailing groups to new-mail exits 2 with the flags' names; MCP
+// keeps the field names it always used. No client is opened and nothing is sent.
+func TestGameNewMail_BothMailingGroupsIsBadInput(t *testing.T) {
+	var opened []int32
+	r := &recordingGameESI{}
+	stdout, stderr, code := exitOf(t, gameOps(r, &opened), "game", "open", "new-mail", "--character", "7", "--subject", "S", "--body", "B",
+		"--to-corp-or-alliance", "1000035", "--to-mailing-list", "2", "--recipients", "1")
+	if code != 2 || stdout != "" {
+		t.Fatalf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+	}
+	lines := jsonLines(t, stderr)
+	const want = "open new mail window: --to-corp-or-alliance and --to-mailing-list are mutually exclusive, set at most one"
+	if len(lines) != 1 || lines[0]["error"] != want {
+		t.Errorf("stderr = %q, want one error %q", stderr, want)
+	}
+	if len(opened) != 0 || len(r.calls) != 0 {
+		t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+	}
+
+	var mcpOpened []int32
+	mcpR := &recordingGameESI{}
+	text := mcpErrorText(t, gameOps(mcpR, &mcpOpened), "open_new_mail_window", map[string]any{
+		"characterId": 7, "recipients": []int64{1}, "subject": "S", "body": "B", "toCorpOrAllianceId": 1000035, "toMailingListId": 2})
+	const wantMCP = "open new mail window: toCorpOrAllianceId and toMailingListId are mutually exclusive, set at most one"
+	if text != wantMCP {
+		t.Errorf("MCP error text = %q, want %q", text, wantMCP)
+	}
+	if len(mcpOpened) != 0 || len(mcpR.calls) != 0 {
+		t.Errorf("MCP opened %v and called %v, want nothing", mcpOpened, mcpR.calls)
+	}
+}
+
+// mcpErrorText calls tool on a server holding ops and returns the text of its
+// error result.
+func mcpErrorText(t *testing.T, ops []operation.Operation, tool string, args map[string]any) string {
+	t.Helper()
+	ctx := context.Background()
+	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
+	mcp.Register(s, ops)
+	st, ct := mcpsdk.NewInMemoryTransports()
+	ss, err := s.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := cs.Close(); err != nil {
+			t.Errorf("close client: %v", err)
+		}
+		waitServer(t, ss)
+	})
+	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: tool, Arguments: args})
+	if err != nil {
+		t.Fatalf("CallTool %s: %v", tool, err)
+	}
+	if !res.IsError || len(res.Content) != 1 {
+		t.Fatalf("CallTool %s result = %+v, want one error content", tool, res)
+	}
+	text, ok := res.Content[0].(*mcpsdk.TextContent)
+	if !ok {
+		t.Fatalf("%s: content is %T, want *TextContent", tool, res.Content[0])
+	}
+	return text.Text
+}
+
+// An unknown character fails every game command with the character-not-found
+// error (exit 1), and no client is opened.
+func TestCLI_GameUnknownCharacter(t *testing.T) {
+	for _, args := range [][]string{
+		{"game", "waypoint", "--destination", "1", "--add-to-beginning=false", "--clear-other-waypoints=false"},
+		{"game", "open", "contract", "--contract", "1"},
+		{"game", "open", "information", "--target", "1"},
+		{"game", "open", "market-details", "--type", "1"},
+		{"game", "open", "new-mail", "--subject", "s", "--body", "b", "--recipients", "1"},
+	} {
+		t.Run(strings.Join(args[:min(3, len(args))], " "), func(t *testing.T) {
+			args = append(slices.Clone(args), "--character", "999")
+			var opened []int32
+			r := &recordingGameESI{}
+			stdout, stderr, code := exitOf(t, gameOps(r, &opened), args...)
+			if code != 1 || stdout != "" || !strings.Contains(stderr, "for character 999: "+character.ErrNotFound.Error()) {
+				t.Errorf("exit %d stdout %q stderr %q, want 1, nothing and a character-not-found error", code, stdout, stderr)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// Help of the game commands says they change state on EVE's server, opens
+// nothing (HOME is a file, so touching ~/.neat would fail) and shows no
+// placeholder.
+func TestCLI_GameHelp(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.WriteFile(home, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("write HOME file: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"game", "waypoint"}, "this changes the character's active autopilot route"},
+		{[]string{"game", "open", "contract"}, "this changes what's displayed on the character's screen"},
+		{[]string{"game", "open", "information"}, "this changes what's displayed on the character's screen"},
+		{[]string{"game", "open", "market-details"}, "this changes what's displayed on the character's screen"},
+		{[]string{"game", "open", "new-mail"}, "--to-mailing-list"},
+		{[]string{"game", "open"}, "new-mail"},
+		{[]string{"game"}, "waypoint"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, append(slices.Clone(tc.args), "--help")...)
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if !strings.Contains(stdout, tc.want) {
+				t.Errorf("help lacks %q:\n%s", tc.want, stdout)
+			}
+			if strings.Contains(stdout, "{{") {
+				t.Errorf("help shows a placeholder:\n%s", stdout)
+			}
+		})
+	}
+}
+
+// The game operations are all writes.
+func TestMCP_GameOperationsAreWrites(t *testing.T) {
+	var opened []int32
+	ops := gameOps(&recordingGameESI{}, &opened)
+	if len(ops) != 5 {
+		t.Fatalf("%d game operations, want 5", len(ops))
+	}
+	for _, op := range ops {
+		if op.Kind != operation.Write {
+			t.Errorf("%s: kind %v, want Write", op.Name, op.Kind)
+		}
 	}
 }

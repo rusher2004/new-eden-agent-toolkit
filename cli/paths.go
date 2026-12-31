@@ -59,6 +59,12 @@ func DefaultTable() Table {
 			"list_character_mail_lists":   {Path: []string{"mail", "mailing-lists"}},
 			"get_character_cspa_cost":     {Path: []string{"mail", "cspa-cost"}},
 
+			"open_contract_window":       {Path: []string{"game", "open", "contract"}},
+			"open_information_window":    {Path: []string{"game", "open", "information"}},
+			"open_market_details_window": {Path: []string{"game", "open", "market-details"}},
+			"open_new_mail_window":       {Path: []string{"game", "open", "new-mail"}},
+			"set_autopilot_waypoint":     {Path: []string{"game", "waypoint"}},
+
 			"add_character":                        {Path: []string{"character", "add"}},
 			"get_character":                        {Path: []string{"character", "get"}},
 			"get_character_affiliations":           {Path: []string{"character", "affiliations", "lookup"}},
@@ -307,6 +313,8 @@ func DefaultTable() Table {
 			"faction-warfare leaderboard": "the top factions, pilots and corporations by kills and victory points",
 			"fitting":                     "a character's saved ship fittings, saving a new one and deleting one",
 			"freelance-job":               "freelance jobs: browsing the public board, one job's details, a character's or corporation's jobs and who took part",
+			"game":                        "a character's live EVE client: setting an autopilot waypoint and opening windows",
+			"game open":                   "open a window on a character's live EVE client",
 			"incursion":                   "the incursions currently active",
 			"insurance":                   "insurance prices for every insurable ship",
 			"killmail":                    "recent killmails of a character or corporation, and one killmail's details",
