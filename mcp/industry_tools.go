@@ -1023,7 +1023,7 @@ func (p *planner) solveOreMix(ctx context.Context, needs map[int64]int64, refine
 	for t := range needs {
 		typeIDs = append(typeIDs, t)
 	}
-	books, err := p.hubBooks(ctx, hub, typeIDs)
+	books, err := p.prices.HubBooks(ctx, hub, typeIDs)
 	if err != nil {
 		return SolveOreMixOutput{}, err
 	}

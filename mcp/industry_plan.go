@@ -370,7 +370,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 			bookIDs = append(bookIDs, m.TypeID)
 		}
 	}
-	books, err := p.hubBooks(ctx, hub, bookIDs)
+	books, err := p.prices.HubBooks(ctx, hub, bookIDs)
 	if err != nil {
 		return out, err
 	}

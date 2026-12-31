@@ -260,7 +260,7 @@ func TestPlannerReads_ReportUnopenableClients(t *testing.T) {
 		"corporation jobs":       {func() error { _, err := p.findJob(ctx, testPilot, testCorp, 1); return err }, "corporation jobs"},
 		"implants":               {func() error { _, _, err := p.implantRefiningBonus(ctx, testPilot); return err }, "implants"},
 		"contacts":               {func() error { _, err := p.badStandingAlliances(ctx, testPilot); return err }, "character contacts"},
-		"structure market":       {func() error { _, err := p.hubBooks(ctx, structureHub, []int64{34}); return err }, "read structure 1049345291823's market through character"},
+		"structure market":       {func() error { _, err := p.prices.HubBooks(ctx, structureHub, []int64{34}); return err }, "read structure 1049345291823's market through character"},
 	} {
 		err := tt.read()
 		if !errors.Is(err, wantErr) || !strings.Contains(err.Error(), tt.want) {

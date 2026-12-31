@@ -397,7 +397,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 // warning and still returns the record.
 func TestRecordTools_ReadThrough(t *testing.T) {
 	mass, packaged := 1067000.0, 2500.0
-	graphicFile := "file.gr2"
+	graphicFile, secClass := "file.gr2", "B"
 	regionDesc, stationOwner, stationServices := "Trade.", int64(1000035), []string{"market"}
 	for _, tc := range []struct {
 		name  string
@@ -458,8 +458,8 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 				}
 			},
 			// The dogma fields survive both paths.
-			wantHit:   `"dogmaAttributes":[{"attributeId":182,"value":3386}],"dogmaEffects":[{"effectId":4,"isDefault":true}]`,
-			wantMiss:  `"dogmaAttributes":[{"attributeId":9,"value":2500}],"dogmaEffects":[{"effectId":1,"isDefault":true}]`,
+			wantHit:   `{"description":"Fast.","dogmaAttributes":[{"attributeId":182,"value":3386}],"dogmaEffects":[{"effectId":4,"isDefault":true}],"groupId":25,"mass":1067000,"name":"Rifter","packagedVolume":2500,"published":true,"typeId":587}`,
+			wantMiss:  `{"description":"Fast.","dogmaAttributes":[{"attributeId":9,"value":2500}],"dogmaEffects":[{"effectId":1,"isDefault":true}],"groupId":25,"mass":1067000,"name":"Rifter","packagedVolume":2500,"published":true,"typeId":587}`,
 			errPrefix: "get universe type: ", warning: "sde: failed to write read-through type into cache",
 			wantPut: sde.Type{
 				ID: 587, GroupID: 25, Name: "Rifter", Description: "Fast.", Published: true, Mass: &mass, PackagedVolume: &packaged,
@@ -524,7 +524,7 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			},
 			esi: func(e *fakeESI) {
 				e.systemDetail = &esiapi.UniverseSystemsSystemIdGet{
-					SystemId: 30000142, ConstellationId: 20000020, Name: "Jita", SecurityStatus: 0.9459,
+					SystemId: 30000142, ConstellationId: 20000020, Name: "Jita", SecurityStatus: 0.9459, SecurityClass: &secClass,
 					Stargates: []int64{50001248}, Stations: []int64{60003760},
 					Planets: []esiapi.UniverseSystemsSystemIdGetPlanetsInner{{PlanetId: 40009077, Moons: []int64{40009078}, AsteroidBelts: []int64{40009079}}},
 				}
@@ -532,10 +532,10 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			// The planets list, with its moons and belts, survives both paths; the
 			// displayed security is derived either way.
 			wantHit:   `{"constellationId":20000020,"name":"Jita","planets":[{"moonIds":[40009078],"planetId":40009077}],"position":{"x":0,"y":0,"z":0},"securityColor":"#399AEB","securityDisplay":"0.9","securityStatus":0.9459,"systemId":30000142}`,
-			wantMiss:  `{"constellationId":20000020,"name":"Jita","planets":[{"asteroidBeltIds":[40009079],"moonIds":[40009078],"planetId":40009077}],"position":{"x":0,"y":0,"z":0},"securityColor":"#399AEB","securityDisplay":"0.9","securityStatus":0.9459,"stargateIds":[50001248],"stationIds":[60003760],"systemId":30000142}`,
+			wantMiss:  `{"constellationId":20000020,"name":"Jita","planets":[{"asteroidBeltIds":[40009079],"moonIds":[40009078],"planetId":40009077}],"position":{"x":0,"y":0,"z":0},"securityClass":"B","securityColor":"#399AEB","securityDisplay":"0.9","securityStatus":0.9459,"stargateIds":[50001248],"stationIds":[60003760],"systemId":30000142}`,
 			errPrefix: "get universe system: ", warning: "sde: failed to write read-through system into cache",
 			wantPut: sde.System{
-				ID: 30000142, ConstellationID: 20000020, Name: "Jita", SecurityStatus: 0.9459,
+				ID: 30000142, ConstellationID: 20000020, Name: "Jita", SecurityStatus: 0.9459, SecurityClass: &secClass,
 				StargateIDs: []int64{50001248}, StationIDs: []int64{60003760},
 				Planets: []sde.SystemPlanet{{PlanetID: 40009077, AsteroidBeltIDs: []int64{40009079}, MoonIDs: []int64{40009078}}},
 			},
@@ -759,10 +759,10 @@ func TestWholeRecordLists_ReadThrough(t *testing.T) {
 				s.factions = []sde.Faction{{ID: 500001, Name: "Caldari State", CorporationID: &corp, StationCount: 120}}
 			},
 			esi: func(e *fakeESI) {
-				e.factions = []esiapi.UniverseFactionsGetInner{{FactionId: 500001, Name: "Caldari State", IsUnique: true, StationCount: 100}}
+				e.factions = []esiapi.UniverseFactionsGetInner{{FactionId: 500001, Name: "Caldari State", CorporationId: &corp, IsUnique: true, StationCount: 100}}
 			},
 			wantH: `"factions":[{"corporationId":1000035,"description":"","factionId":500001,"name":"Caldari State","sizeFactor":0,"stationCount":120,"stationSystemCount":0}]`,
-			wantM: `"factions":[{"description":"","factionId":500001,"isUnique":true,"name":"Caldari State","sizeFactor":0,"stationCount":100,"stationSystemCount":0}]`,
+			wantM: `"factions":[{"corporationId":1000035,"description":"","factionId":500001,"isUnique":true,"name":"Caldari State","sizeFactor":0,"stationCount":100,"stationSystemCount":0}]`,
 		},
 	} {
 		t.Run(tc.name+" from the SDE", func(t *testing.T) {
@@ -866,6 +866,48 @@ func TestUnpagedIDLists_ReturnEveryID(t *testing.T) {
 			}
 			if client.calls != 0 {
 				t.Errorf("ESI calls = %d, want 0", client.calls)
+			}
+		})
+	}
+}
+
+// A record read from the SDE keeps the optional fields the SDE has, including
+// those that come from EVE Ref (a race's alliance, a graphic's SOF DNA) and a
+// region's description, which only a written-back ESI record carries.
+func TestSDEHits_KeepOptionalFields(t *testing.T) {
+	alliance, ship := int64(500001), int64(601)
+	short, desc, folder, sof := "Short.", "A dangerous frontier region.", "res:/icons", "ab1_t1:caldaribase:caldari"
+	for _, tc := range []struct {
+		tool, input string
+		sde         *fakeSDE
+		want        string
+	}{
+		{"list_universe_ancestries", `{}`, &fakeSDE{ancestries: []sde.Ancestry{{ID: 1, BloodlineID: 5, Name: "Liberal Holders", Description: "d", ShortDescription: &short}}},
+			`{"ancestries":[{"bloodlineId":5,"description":"d","id":1,"name":"Liberal Holders","shortDescription":"Short."}]}`},
+		{"list_universe_bloodlines", `{}`, &fakeSDE{bloodlines: []sde.Bloodline{{ID: 1, Name: "Deteis", RaceID: 1, ShipTypeID: &ship}}},
+			`{"bloodlines":[{"charisma":0,"corporationId":0,"description":"","id":1,"intelligence":0,"memory":0,"name":"Deteis","perception":0,"raceId":1,"shipTypeId":601,"willpower":0}]}`},
+		{"list_universe_races", `{}`, &fakeSDE{races: []sde.Race{{ID: 1, Name: "Caldari", Description: "d", AllianceID: &alliance}}},
+			`{"races":[{"allianceId":500001,"description":"d","name":"Caldari","raceId":1}]}`},
+		{"list_universe_factions", `{}`, &fakeSDE{factions: []sde.Faction{{ID: 500001, Name: "Caldari State", StationCount: 120, StationSystemCount: 45}}},
+			`{"factions":[{"description":"","factionId":500001,"name":"Caldari State","sizeFactor":0,"stationCount":120,"stationSystemCount":45}]}`},
+		{"get_universe_graphic", `{"graphicId":38}`, &fakeSDE{graphicOK: true, graphic: sde.Graphic{ID: 38, IconFolder: &folder, SofDNA: &sof}},
+			`{"graphicId":38,"iconFolder":"res:/icons","sofDna":"ab1_t1:caldaribase:caldari"}`},
+		{"get_universe_region", `{"regionId":10000001}`, &fakeSDE{regionOK: true, region: sde.Region{ID: 10000001, Name: "Derelik", Description: &desc, ConstellationIDs: []int64{20000001}}},
+			`{"constellationIds":[20000001],"description":"A dangerous frontier region.","name":"Derelik","regionId":10000001}`},
+		{"get_universe_system", `{"systemId":30000001}`, &fakeSDE{systemOK: true, system: sde.System{
+			ID: 30000001, ConstellationID: 20000001, Name: "Tanoo", SecurityStatus: 0.85, StargateIDs: []int64{50000056}, StationIDs: []int64{60000001},
+			Planets: []sde.SystemPlanet{{PlanetID: 40000002, MoonIDs: []int64{40000004}, AsteroidBeltIDs: []int64{40000003}}},
+		}},
+			`{"constellationId":20000001,"name":"Tanoo","planets":[{"asteroidBeltIds":[40000003],"moonIds":[40000004],"planetId":40000002}],"position":{"x":0,"y":0,"z":0},"securityColor":"#399AEB","securityDisplay":"0.9","securityStatus":0.85,"stargateIds":[50000056],"stationIds":[60000001],"systemId":30000001}`},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			client := &fakeESI{}
+			got, err := run(t, tc.sde, client, tc.tool, tc.input)
+			if err != nil || got != tc.want {
+				t.Errorf("result = %s, err = %v, want %s", got, err, tc.want)
+			}
+			if client.calls != 0 {
+				t.Errorf("ESI calls = %d, want 0 on an SDE hit", client.calls)
 			}
 		})
 	}

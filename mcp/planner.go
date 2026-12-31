@@ -275,11 +275,6 @@ func newPlanner(userAgent string, openESI func(ctx context.Context, characterID 
 // hub looks up a saved trade hub; an empty name is the first one.
 func (p *planner) hub(name string) (config.HubProfile, error) { return p.prices.Hub(name) }
 
-// hubBooks reads the sell orders for typeIDs at a hub.
-func (p *planner) hubBooks(ctx context.Context, hub config.HubProfile, typeIDs []int64) (map[int64][]market.Order, error) {
-	return p.prices.HubBooks(ctx, hub, typeIDs)
-}
-
 // quote prices items at a hub, on books when the caller has read them.
 func (p *planner) quote(ctx context.Context, hub config.HubProfile, items []industry.TypeQty, books map[int64][]market.Order) ([]trade.QuoteLine, error) {
 	list := make([]trade.Item, len(items))
