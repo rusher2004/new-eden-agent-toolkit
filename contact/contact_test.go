@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
@@ -274,7 +275,7 @@ func TestESIAndOpenErrorsAreWrapped(t *testing.T) {
 			return err
 		},
 		"update character contacts": func(s *contact.Service) error {
-			_, err := s.Update(ctx, contact.UpdateInput{CharacterID: 7, ContactIDs: []int64{5}, Standing: 5})
+			_, err := s.Update(ctx, contact.UpdateInput{CharacterID: 7, ContactIDs: []int64{5}, Standing: 5, LabelIDs: []int64{1}, Watched: new(true)})
 			return err
 		},
 		"remove character contacts": func(s *contact.Service) error {
@@ -313,7 +314,7 @@ func TestAdd_SendsEverythingAndEchoesTheAddedIDs(t *testing.T) {
 func TestUpdate_SendsEverythingAndEchoesTheIDs(t *testing.T) {
 	client := &fakeESI{}
 	out, err := service(client, nil).Update(context.Background(), contact.UpdateInput{
-		CharacterID: 7, ContactIDs: []int64{10}, Standing: 3, LabelIDs: []int64{2}, Watched: true})
+		CharacterID: 7, ContactIDs: []int64{10}, Standing: 3, LabelIDs: []int64{2}, Watched: new(true)})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -409,5 +410,106 @@ func TestList_ExportedReadersPassPagesAndErrors(t *testing.T) {
 	}
 	if _, _, err := contact.ListAlliance(ctx, failing, 1, 1); !errors.Is(err, errBoom) {
 		t.Errorf("ListAlliance err = %v, want errBoom", err)
+	}
+}
+
+// listESI answers the character's contacts with pages and records each
+// update, failing the one numbered failAt (from 1).
+type listESI struct {
+	fakeESI
+	pages   [][]esiapi.CharactersCharacterIdContactsGetInner
+	readErr error
+	failAt  int
+	updates []update
+}
+
+type update struct {
+	ids     []int64
+	labels  []int64
+	watched bool
+}
+
+func (f *listESI) CharacterContacts(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error) {
+	if f.readErr != nil {
+		return nil, 0, f.readErr
+	}
+	return f.pages[page-1], int32(len(f.pages)), nil
+}
+
+func (f *listESI) UpdateCharacterContacts(_ context.Context, ids []int64, _ float64, labels []int64, watched bool) error {
+	f.updates = append(f.updates, update{ids, labels, watched})
+	if len(f.updates) == f.failAt {
+		return errBoom
+	}
+	return nil
+}
+
+func updateWith(client *listESI, in contact.UpdateInput) (contact.UpdateOutput, error) {
+	in.CharacterID = 7
+	return contact.New(func(context.Context, int32) (*listESI, error) { return client, nil }, registry{ids: []int32{7}}).Update(context.Background(), in)
+}
+
+// savedContacts is two pages: 1 and 4 watched with labels 8 and 9, 2 with
+// neither, 3 watched without labels.
+func savedContacts() [][]esiapi.CharactersCharacterIdContactsGetInner {
+	return [][]esiapi.CharactersCharacterIdContactsGetInner{
+		{{ContactId: 1, IsWatched: new(true), LabelIds: []int64{8, 9}}, {ContactId: 2}},
+		{{ContactId: 3, IsWatched: new(true)}, {ContactId: 4, IsWatched: new(true), LabelIds: []int64{9, 8}}},
+	}
+}
+
+// EVE's update replaces the labels and watched flag, so one the caller left
+// out must be sent back as it was.
+func TestUpdate_KeepsWhatTheCallerLeftOut(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in   contact.UpdateInput
+		want []update
+	}{
+		"standing only": {contact.UpdateInput{ContactIDs: []int64{1, 2, 3, 4}},
+			[]update{{[]int64{1, 4}, []int64{8, 9}, true}, {[]int64{2}, nil, false}, {[]int64{3}, nil, true}}},
+		"labels given": {contact.UpdateInput{ContactIDs: []int64{1, 2, 3}, LabelIDs: []int64{5}},
+			[]update{{[]int64{1, 3}, []int64{5}, true}, {[]int64{2}, []int64{5}, false}}},
+		"empty labels given": {contact.UpdateInput{ContactIDs: []int64{1}, LabelIDs: []int64{}},
+			[]update{{[]int64{1}, []int64{}, true}}},
+		"watched given": {contact.UpdateInput{ContactIDs: []int64{1, 3}, Watched: new(false)},
+			[]update{{[]int64{1}, []int64{8, 9}, false}, {[]int64{3}, nil, false}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := &listESI{pages: savedContacts()}
+			out, err := updateWith(client, tc.in)
+			if err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+			if !slices.Equal(out.ContactIDs, tc.in.ContactIDs) {
+				t.Errorf("ContactIDs = %v, want %v", out.ContactIDs, tc.in.ContactIDs)
+			}
+			if !slices.EqualFunc(client.updates, tc.want, func(a, b update) bool {
+				return slices.Equal(a.ids, b.ids) && slices.Equal(a.labels, b.labels) && a.watched == b.watched
+			}) {
+				t.Errorf("updates = %+v, want %+v", client.updates, tc.want)
+			}
+		})
+	}
+}
+
+func TestUpdate_ChangesNothingWhenCurrentValuesAreUnknown(t *testing.T) {
+	client := &listESI{pages: savedContacts()}
+	if _, err := updateWith(client, contact.UpdateInput{ContactIDs: []int64{1, 99}}); !errors.Is(err, operation.ErrInvalidInput) || !strings.Contains(err.Error(), "99 is not in the character's contacts") {
+		t.Errorf("unknown contact: err = %v, want bad input naming 99", err)
+	}
+	if len(client.updates) != 0 {
+		t.Errorf("unknown contact: updates = %+v, want none", client.updates)
+	}
+	client = &listESI{readErr: errBoom}
+	if _, err := updateWith(client, contact.UpdateInput{ContactIDs: []int64{1}}); !errors.Is(err, errBoom) || len(client.updates) != 0 {
+		t.Errorf("failed read: err = %v, updates = %+v, want errBoom and no update", err, client.updates)
+	}
+}
+
+func TestUpdate_NamesWhatWasUpdatedBeforeAFailure(t *testing.T) {
+	client := &listESI{pages: savedContacts(), failAt: 2}
+	_, err := updateWith(client, contact.UpdateInput{ContactIDs: []int64{1, 2, 4}})
+	if !errors.Is(err, errBoom) || !strings.Contains(err.Error(), "contacts [1 4] were updated, the rest were not") {
+		t.Errorf("err = %v, want errBoom naming contacts 1 and 4 as updated", err)
 	}
 }

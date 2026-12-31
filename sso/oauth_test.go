@@ -480,6 +480,47 @@ func TestAddCharacters_CancelAfterSavingNamesSavedCharacters(t *testing.T) {
 	}
 }
 
+// A login cancelled while a character is still being saved waits for the save
+// and names that character too.
+func TestAddCharacters_CancelWhileSavingNamesTheCharacter(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	saving, release := make(chan struct{}), make(chan struct{})
+	s := startSessionWith(t, ctx, pilots(), "test-agent", nil, func(o *sso.AddOptions) {
+		o.OnAdded = func(sso.Character) error {
+			close(saving)
+			<-release
+			return nil
+		}
+	})
+	state := s.state()
+	answered := make(chan error, 1)
+	go func() {
+		resp, err := s.client.Get(s.base + "/callback?" + url.Values{"code": {"char-998877"}, "state": {state}}.Encode())
+		if err == nil {
+			err = resp.Body.Close()
+		}
+		answered <- err
+	}()
+	select {
+	case <-saving:
+	case err := <-answered:
+		t.Fatalf("callback answered before saving: %v", err)
+	}
+	cancel()
+	// Give the session time to notice the cancel before the save completes.
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+
+	res := s.wait()
+	if !errors.Is(res.err, context.Canceled) || !strings.Contains(res.err.Error(), "already saved: Test Pilot (998877)") {
+		t.Errorf("err = %v, want a cancel naming Test Pilot (998877) as already saved", res.err)
+	}
+	if err := <-answered; err != nil {
+		t.Errorf("callback: %v", err)
+	}
+}
+
 // OnReady tells the user where the login page is, so the page must answer by
 // the time it runs.
 func TestAddCharacters_OnReadyRunsAfterListening(t *testing.T) {
