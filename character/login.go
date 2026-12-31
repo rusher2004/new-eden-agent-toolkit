@@ -163,7 +163,7 @@ type AddOutput struct {
 func (a *Accounts) Add(ctx context.Context, in AddInput) (AddOutput, error) {
 	scopes, err := a.login.ScopesFor(in.ScopeGroups)
 	if err != nil {
-		return AddOutput{}, err
+		return AddOutput{}, operation.BadInput(fmt.Errorf("add character: %w", err))
 	}
 	// How a warning tells the caller to run this again for the character.
 	names := operation.NamesFrom(ctx)
