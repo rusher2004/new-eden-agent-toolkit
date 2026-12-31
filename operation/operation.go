@@ -34,6 +34,26 @@ const (
 // tell a caller's bad input from a failure inside the operation.
 var ErrInvalidInput = errors.New("invalid input")
 
+// BadInput marks err as the caller's bad input without changing what it says:
+// the result's Error() is err's text, errors.Is(result, ErrInvalidInput) is
+// true and errors.Is(result, err) stays true. An operation wraps the errors of
+// its own input checks in it, so the CLI exits 2 for them while MCP clients
+// read the same text as before. BadInput(nil) is nil.
+func BadInput(err error) error {
+	if err == nil {
+		return nil
+	}
+	return badInput{err}
+}
+
+type badInput struct{ err error }
+
+func (b badInput) Error() string { return b.err.Error() }
+
+func (b badInput) Unwrap() error { return b.err }
+
+func (b badInput) Is(target error) bool { return target == ErrInvalidInput }
+
 // Operation is one thing neat can do, independent of how it is invoked.
 type Operation struct {
 	Name, Description string

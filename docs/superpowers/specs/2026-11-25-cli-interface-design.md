@@ -1,6 +1,6 @@
 # A command line interface for all of neat — design
 
-Status: approved by the owner, 2026-11-25, including dropping the MCP server from the plugin's default registration (see "Decisions for the owner"). Amended by the owner 2026-12-30: `contract public` is a group (`list|items|bids`) rather than a leaf, a more specific owner flag wins over `--character` (which is then the acting character) instead of exactly one being allowed, and the command table can rename a flag. Details: `docs/superpowers/plans/2026-11-25-tool-package-assignment.md`.
+Status: approved by the owner, 2026-11-25, including dropping the MCP server from the plugin's default registration (see "Decisions for the owner"). Amended by the owner 2026-12-30: `contract public` is a group (`list|items|bids`) rather than a leaf, a more specific owner flag wins over `--character` (which is then the acting character) instead of exactly one being allowed, and the command table can rename a flag. Amended by the owner 2026-12-30 (plan 3): the rule that verbs come from a fixed set, with a test rejecting any other, is dropped (see "Verb-set note" in the assignment). Details: `docs/superpowers/plans/2026-11-25-tool-package-assignment.md`.
 
 ## Intent and why
 
@@ -166,9 +166,9 @@ neat
 
 Rules:
 
-- Verbs come from a fixed set: `list`, `get`, `save`, `delete`, `add`, `update`, `remove`, `create`, `plan`, `estimate`, `check`, `find`, `compare`, `validate`, `lookup`, `resolve`. A test rejects any other.
-- Owner selection is by flag: `--character`, `--corporation`, `--alliance`, `--fleet`, `--region`. A command that serves several owners takes one of them, exactly one required, and runs the matching operation. Path IDs become kebab-case flags (`--contract`, `--market-group`). Operations that need an acting character in addition to a corporation take both flags.
-- A hand-maintained table in `cli/` links each operation name to its command path and owner flag. A test fails when an operation has no entry, when two operations share a path and owner, when a path uses an unknown verb or when a command has no description. The table is the only place command naming lives. It is not derived from the ESI spec.
+- Commands are named for what they do: the usual verbs are `list`, `get`, `save`, `delete`, `add`, `update`, `remove`, `create`, `plan`, `estimate`, `check`, `find`, `compare`, `validate`, `lookup` and `resolve`, but a plain noun (`loyalty points`) or a clearer verb (`mail send`, `calendar respond`, `game open`) is fine. No test limits the verbs.
+- Owner selection is by flag: `--character`, `--corporation`, `--alliance`, `--fleet`, `--region`. A command that serves several owners runs the operation matching the most specific owner flag given, which wins over `--character` (then the acting character); giving none is a usage error. Path IDs become kebab-case flags (`--contract`, `--market-group`). Operations that need an acting character in addition to a corporation take both flags.
+- A hand-maintained table in `cli/` links each operation name to its command path and owner flag. A test fails when an operation has no entry, when two operations share a path and owner or when a command has no description. The table is the only place command naming lives. It is not derived from the ESI spec.
 - The ESI spec still matters for completeness, not for naming. A test in `esi/` that each spec operation is called by some method there stays (see `docs/reference/esi-coverage-roadmap.md`).
 - `neat --help` lists groups only; each group's own help lists its verbs, so an agent reads only what it uses.
 

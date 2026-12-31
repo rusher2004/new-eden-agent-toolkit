@@ -1,6 +1,6 @@
 # Tool-to-package assignment
 
-Status: proposal for owner review, 2026-11-25. Input to the next plan (moving areas out of `mcp/`). The owner settled the questions plan 2 needs on 2026-12-30: 1, 3 and 12 in full, 2 for contracts and 14 for `character` and `corporation`. The rest stay open until their area is planned; each has a recommendation in `2026-12-30-plan-3-open-questions.md`. Migrated so far: 44 tools (`character`, `corporation`, `contract`, `loyalty`), each marked in its row; 233 remain.
+Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 44 tools (`character`, `corporation`, `contract`, `loyalty`), each marked in its row; 233 remain.
 
 Every MCP tool, its target domain package, its CLI command path, the owner flag that selects it where a path serves several operations, and whether it reads or writes. Inputs: the design spec `docs/superpowers/specs/2026-11-25-cli-interface-design.md` ("Domain packages", "The command tree") and the tool list in `commands/testdata/tools.golden.json`. Tool names, schemas and behavior don't change; only where the code lives and how the CLI reaches it.
 
@@ -21,11 +21,12 @@ Verified by script: the table below lists 277 distinct tools, the same 277 names
 | `contract` | `contract` | 9 | 0 |
 | `trade` | `market` | 17 | 3 |
 | `loyalty` | `loyalty` | 2 | 0 |
-| `build` | `industry` | 24 | 4 |
+| `build` | `industry` | 20 | 4 |
+| `mining` | `industry` | 4 | 0 |
 | `planet` | `planet` | 4 | 0 |
-| `structure` | `structure` | 15 | 3 |
-| `universe` | `universe` | 29 | 0 |
-| `route` | `route` | 4 | 2 |
+| `structure` | `structure` | 13 | 3 |
+| `universe` | `universe` | 28 | 0 |
+| `route` | `route` | 5 | 2 |
 | `haul` | `haul` | 6 | 2 |
 | `ship` | `ship` | 2 | 0 |
 | `logistics` | `logistics` | 3 | 0 |
@@ -44,7 +45,7 @@ Verified by script: the table below lists 277 distinct tools, the same 277 names
 | `skinr` | `skinr` | 8 | 0 |
 | `accesslist` | `access-list` | 2 | 0 |
 | `itemstats` | `dogma` | 5 | 0 |
-| `mercenaryden` | `mercenary-den` | 2 | 0 |
+| `mercenaryden` | `mercenary-den` | 4 | 0 |
 | `incursion` | `incursion` | 1 | 0 |
 | `insurance` | `insurance` | 1 | 0 |
 | `search` | `search` | 1 | 0 |
@@ -52,21 +53,21 @@ Verified by script: the table below lists 277 distinct tools, the same 277 names
 | `server` | `server` | 5 | 0 |
 | **Total** | | **277** | **43** |
 
-Status counts: 151 on a path the approved tree names, 76 on a proposed leaf under a group the tree names without leaves, 8 decided by the owner, 42 marked NEEDS DECISION. Kinds: 234 read, 43 write.
+Status counts: 150 on a path the approved tree names, 75 on a proposed leaf under a group the tree names without leaves, 52 decided by the owner, none left marked NEEDS DECISION. Kinds: 234 read, 43 write.
 
-Columns: **Command** is the full path. **Owner flag selects** is filled only where several operations share one path, and names the flag that picks this one; `(none)` is the variant run when no owner flag is given. **Other flags** are indicative: the CLI derives them from each input's `json` names (kebab-case, a scalar's trailing `Id` dropped, slices repeatable), and nested inputs go through `--json`. **Kind** follows `operation.Kind`: write means it changes state in the game or under `~/.neat`. **Status**: `tree` is a path the approved tree names; `proposed` is a leaf under a group the tree names without listing leaves (`fleet`, `mail`, `calendar`, ... on the tree's last line); `NEEDS DECISION` doesn't fit the tree, or its package isn't obvious, and carries the nearest proposal; `decided` was one of those and is now settled.
+Columns: **Command** is the full path. **Owner flag selects** is filled only where several operations share one path, and names the flag that picks this one. **Other flags** are indicative: the CLI derives them from each input's `json` names (kebab-case, a scalar's trailing `Id` dropped, slices repeatable), and nested inputs go through `--json`. **Kind** follows `operation.Kind`: write means it changes state in the game or under `~/.neat`. **Status**: `tree` is a path the approved tree names; `proposed` is a leaf under a group the tree names without listing leaves (`fleet`, `mail`, `calendar`, ... on the tree's last line); `NEEDS DECISION` doesn't fit the tree, or its package isn't obvious, and carried the nearest proposal; `decided` rows were those, now settled by the owner (none are left open).
 
 ## Package names that collide with the pure packages
 
 - **`trade`** (working name) for market orders, prices, history, trade hubs and quotes: `market/` is the pure buying package. The CLI group stays `market`; only the Go package is renamed.
-- **`build`** (working name) for industry jobs, blueprints, mining, facility profiles and build planning: `industry/` is the pure industry package. The CLI group stays `industry`.
-- **`itemstats`** (working name) for dogma attributes, effects and mutated items: `dogma/` is the pure dogma evaluator. The spec lists `dogma` as a domain candidate but names only `market` and `industry` as collisions; this is a third. The CLI group stays `dogma`.
+- **`build`** (working name) for industry jobs, blueprints, facility profiles and build planning: `industry/` is the pure industry package. The CLI group stays `industry`. Mining (the ledger, observers and moon extractions) is its own package `mining` (question 9), also under `neat industry`.
+- **`itemstats`** (decided, question 8) for dogma attributes, effects and mutated items: `dogma/` is the pure dogma evaluator. The spec lists `dogma` as a domain candidate but names only `market` and `industry` as collisions; this is a third. The CLI group stays `dogma`.
 
 No other proposed package collides with an existing directory. `character` and `universe` already exist as domain packages and grow; all of `character`, `corporation`, `contract` and `loyalty` are already migrated (`universe` holds only name resolvers so far).
 
 ## Commands that merge several operations behind owner flags
 
-Each is one command path whose operations stay separate, with their own schemas and outputs (spec: "Owner flags select between separate operations"). Corporation and alliance variants also take `--character` as the acting character, so selection can't be "exactly one owner flag present". Decided: `--corporation`, `--alliance`, `--fleet`, `--region` or `--campaign` selects its variant when present, `--character` alone selects the character variant, and no owner flag selects the `(none)` variant where one exists (otherwise it's a usage error, exit 2).
+Each is one command path whose operations stay separate, with their own schemas and outputs (spec: "Owner flags select between separate operations"). Corporation and alliance variants also take `--character` as the acting character, so selection can't be "exactly one owner flag present". Decided: `--corporation`, `--alliance`, `--fleet`, `--region` or `--campaign` selects its variant when present, `--character` alone selects the character variant, and no owner flag is a usage error, exit 2 (no merged command has a `(none)` variant any more).
 
 - `neat wallet balance`: `--character` → `get_wallet_balance`; `--corporation` → `list_corporation_wallets`
 - `neat wallet journal`: `--character` → `list_character_wallet_journal`; `--corporation` → `list_corporation_wallet_journal`
@@ -81,45 +82,47 @@ Each is one command path whose operations stay separate, with their own schemas 
 - `neat market orders`: `--character` → `list_character_market_orders`; `--corporation` → `list_corporation_market_orders`; `--region` → `list_market_orders`
 - `neat industry blueprints`: `--character` → `list_character_blueprints`; `--corporation` → `list_corporation_blueprints`
 - `neat industry jobs`: `--character` → `list_character_industry_jobs`; `--corporation` → `list_corporation_industry_jobs`
-- `neat structure list`: `--corporation` → `list_corporation_structures`; `(none)` → `list_universe_structures`
+- `neat structure list`: `--corporation` → `list_corporation_structures` (public structure IDs are `structure public`, question 2)
 - `neat fleet get`: `--character` → `get_character_fleet`; `--fleet` → `get_fleet`
 - `neat contact labels`: `--character` → `list_character_contact_labels`; `--corporation` → `list_corporation_contact_labels`; `--alliance` → `list_alliance_contact_labels`
 - `neat contact list`: `--character` → `list_character_contacts`; `--corporation` → `list_corporation_contacts`; `--alliance` → `list_alliance_contacts`
 - `neat killmail list`: `--character` → `list_character_killmails_recent`; `--corporation` → `list_corporation_killmails_recent`
-- `neat faction-warfare stats`: `--character` → `get_character_fw_stats`; `--corporation` → `get_corporation_fw_stats`; `(none)` → `list_fw_stats`
+- `neat faction-warfare stats`: `--character` → `get_character_fw_stats`; `--corporation` → `get_corporation_fw_stats` (every faction is `faction-warfare faction-stats`, question 2)
 - `neat military-campaign objectives`: `--campaign` → `list_military_campaign_objectives`; `--character` → `list_character_military_campaign_objectives`
 - `neat freelance-job list`: `--character` → `list_character_freelance_jobs`; `--corporation` → `list_corporation_freelance_jobs`
-- `neat skinr listings`: `(none)` → `list_paragon_hub_skinr_listings`; `--character` → `list_paragon_hub_skinr_listings_for_character`; `--corporation` → `list_paragon_hub_skinr_listings_for_corporation`; `--alliance` → `list_paragon_hub_skinr_listings_for_alliance`
+- `neat skinr listings`: `--character` → `list_paragon_hub_skinr_listings_for_character`; `--corporation` → `list_paragon_hub_skinr_listings_for_corporation`; `--alliance` → `list_paragon_hub_skinr_listings_for_alliance` (the public listings are `skinr public-listings`, question 2)
 
 Not merges: `find_owned_blueprints`, `check_material_stock` and `plan_build` are single operations whose own input takes a character or a corporation; their flags pass straight through.
 
 ## Verb-set note
 
-The spec's rules say verbs come from a fixed set (`list`, `get`, `save`, `delete`, `add`, `update`, `remove`, `create`, `plan`, `estimate`, `check`, `find`, `compare`, `validate`, `lookup`, `resolve`) and that a test rejects any other, but the approved tree itself uses bare resource names as leaves (`loyalty points`, `loyalty store-offers`, `character roles`, `wallet balance`, `market prices`, `skill queue`, ...) and compound leaves (`industry plan-build`, `industry check-skills`, `ship estimate-hold`). The CLI foundation followed the approved tree and doesn't test a verb set (`Table.Commands` has `loyalty points`). This table does the same: bare nouns where the tree uses them, verbs where it does, and the same style for proposed leaves. It also proposes a few leaves that are neither: `mail send`, `calendar respond`, `industry profile describe|calibrate` (in the tree), `game open ...` and `game waypoint`. If a verb test is wanted later, it has to allow bare nouns or the tree changes.
+The spec's rules say verbs come from a fixed set (`list`, `get`, `save`, `delete`, `add`, `update`, `remove`, `create`, `plan`, `estimate`, `check`, `find`, `compare`, `validate`, `lookup`, `resolve`) but the approved tree itself uses bare resource names as leaves (`loyalty points`, `loyalty store-offers`, `character roles`, `wallet balance`, `market prices`, `skill queue`, ...) and compound leaves (`industry plan-build`, `industry check-skills`, `ship estimate-hold`). The CLI foundation followed the approved tree and doesn't test a verb set (`Table.Commands` has `loyalty points`). This table does the same: bare nouns where the tree uses them, verbs where it does, and the same style for proposed leaves. It also proposes a few leaves that are neither: `mail send`, `calendar respond`, `industry profile describe|calibrate` (in the tree), `game open ...` and `game waypoint`. **Decided 2026-12-30 (question C):** the verb rule is dropped from the spec; `mail send`, `calendar respond`, `game open`, `game waypoint` and `industry profile describe|calibrate` stay as named, and no test rejects a verb.
 
 ## Open questions
 
+The proposal wording in 5, 10, 12 and 14 is kept as history; each ends with the decision.
+
 1. **Owner-flag selection rule.** The spec says a merged command takes exactly one owner flag, and also that corporation operations take `--character` too. Proposed above: the more specific owner flag wins, `--character` alone means the character variant. Confirm. **Decided: as proposed.** The more specific owner flag wins and `--character` is then the acting character.
-2. **No-owner variants.** Public contract items and bids, public structure IDs, every faction's FW stats and the public SKINR listings are proposed as the `(none)` variant of the owned command. Confirm, or give them their own leaves. **Decided for contracts: their own leaves**, `contract public items|bids` (see 3). The others stay open.
+2. **No-owner variants.** Public contract items and bids, public structure IDs, every faction's FW stats and the public SKINR listings are proposed as the `(none)` variant of the owned command. Confirm, or give them their own leaves. **Decided for contracts: their own leaves**, `contract public items|bids` (see 3). The others stay open. **Decided 2026-12-30: the same rule everywhere: `faction-warfare faction-stats`, `structure public` and `skinr public-listings`.**
 3. **`contract public`.** The tree has a `public` leaf and a `--region` flag. This table puts `list_public_contracts` on `contract list --region` and leaves `public` unused. Alternative: `contract public --region` for the list, with public items and bids still on `contract items|bids` with no owner flag. **Decided: neither.** `contract public` is a group, `contract public list|items|bids`, so forgetting an owner flag never turns into a public lookup.
-4. **`route plan`.** The tree names `route plan` and `route plan-jump`, but only `plan_jump_route` fits there. `get_route` stays `universe route` (tree and spec put gate routes in `universe`). Either drop `route plan`, or move `get_route` to `route plan` in package `route`.
-5. **Detail operations under a plural leaf.** The tree has `market groups`, `structure skyhooks|sovereignty-hubs|starbases` and (proposed) `industry mining-observers` and `structure mercenary-dens` with no place for the matching get. Proposed: a singular leaf for the get (`market group`, `structure skyhook`, `structure starbase`, ...). Alternative: turn each into a group with `list|get`, which changes tree leaves.
-6. **Selectors outside the spec's owner set.** `--campaign` (military campaign objectives) is used as a selector; the spec lists `--character`, `--corporation`, `--alliance`, `--fleet`, `--region`. `list_war_killmails` is kept out of `killmail list` so `--war` doesn't become one. Confirm `--campaign`, or split the objectives commands.
-7. **Write operations named like reads.** `list_structures` records clone bays it finds into `structures.yaml`, so it is `Write`; `validate_trade_hub`, `calibrate_facility_profile` and `plan_build` also write. Keep `list_structures` as a write, or move the recording into its own operation (a behavior change, out of scope for the migration).
-8. **`dogma` collision.** `itemstats` is a working name; alternatives are folding attribute and effect definitions into `universe` (they're static data beside types and groups) and keeping mutated items elsewhere.
-9. **Mining.** The character mining ledger, corporation mining observers and moon extractions go in `build` because the tree puts `mining` under `industry`. A separate `mining` package would pass the one-sentence test better.
-10. **Mercenary dens and tactical operations.** Not in the spec's candidates. Proposed: dens in `structure` (they're deployables, and `mcp/structures.go` already holds them with skyhooks and sovereignty hubs), tactical operations in a new `mercenaryden` package with CLI group `mercenary-den`. Alternative: both in `structure`, or both in `mercenaryden`.
-11. **ESI's own metadata.** `get_esi_status`, `get_esi_changelog`, `get_esi_name` and `list_esi_compatibility_dates` describe the data source itself, against the spec's anti-goal of exposing where data comes from. Proposed `server esi status|changelog|name|compatibility-dates`. Alternative: keep them MCP-only, which breaks "every tool is reachable as a CLI command".
+4. **`route plan`.** The tree names `route plan` and `route plan-jump`, but only `plan_jump_route` fits there. `get_route` stays `universe route` (tree and spec put gate routes in `universe`). Either drop `route plan`, or move `get_route` to `route plan` in package `route`. **Decided 2026-12-30: move it.** `get_route` is `route plan` in package `route`; `universe route` goes away.
+5. **Detail operations under a plural leaf.** The tree has `market groups`, `structure skyhooks|sovereignty-hubs|starbases` and (proposed) `industry mining-observers` and `structure mercenary-dens` with no place for the matching get. Proposed: a singular leaf for the get (`market group`, `structure skyhook`, `structure starbase`, ...). Alternative: turn each into a group with `list|get`, which changes tree leaves. **Decided 2026-12-30: a singular command beside the plural one (`market group`, `structure skyhook`, `structure sovereignty-hub`, `structure starbase`, `industry mining-observer`).**
+6. **Selectors outside the spec's owner set.** `--campaign` (military campaign objectives) is used as a selector; the spec lists `--character`, `--corporation`, `--alliance`, `--fleet`, `--region`. `list_war_killmails` is kept out of `killmail list` so `--war` doesn't become one. Confirm `--campaign`, or split the objectives commands. **Decided 2026-12-30: `--campaign` is an owner flag. `list_war_killmails` stays out of `killmail list`.**
+7. **Write operations named like reads.** `list_structures` records clone bays it finds into `structures.yaml`, so it is `Write`; `validate_trade_hub`, `calibrate_facility_profile` and `plan_build` also write. Keep `list_structures` as a write, or move the recording into its own operation (a behavior change, out of scope for the migration). **Decided 2026-12-30: keep all four as writes.**
+8. **`dogma` collision.** `itemstats` is a working name; alternatives are folding attribute and effect definitions into `universe` (they're static data beside types and groups) and keeping mutated items elsewhere. **Decided 2026-12-30: package `itemstats`, commands under `neat dogma`.**
+9. **Mining.** The character mining ledger, corporation mining observers and moon extractions go in `build` because the tree puts `mining` under `industry`. A separate `mining` package would pass the one-sentence test better. **Decided 2026-12-30: a separate `mining` package, with the commands under `neat industry`.**
+10. **Mercenary dens and tactical operations.** Not in the spec's candidates. Proposed: dens in `structure` (they're deployables, and `mcp/structures.go` already holds them with skyhooks and sovereignty hubs), tactical operations in a new `mercenaryden` package with CLI group `mercenary-den`. Alternative: both in `structure`, or both in `mercenaryden`. **Decided 2026-12-30: all four in `mercenaryden`, as `mercenary-den list|get|operations|operation`; `structure` loses `mercenary-dens` and `mercenary-den`.**
+11. **ESI's own metadata.** `get_esi_status`, `get_esi_changelog`, `get_esi_name` and `list_esi_compatibility_dates` describe the data source itself, against the spec's anti-goal of exposing where data comes from. Proposed `server esi status|changelog|name|compatibility-dates`. Alternative: keep them MCP-only, which breaks "every tool is reachable as a CLI command". **Decided 2026-12-30: `server esi status|changelog|name|compatibility-dates`, as the one stated exception.**
 12. **Input names that break the acting-character convention.** `list_haul_ships` and `list_location_assets` take `corporationCharacterId` (`--corporation-character`), and the ship and haul tools use `pilotId`, `ownerId`, `lighterId`. MCP schemas can't change, so their CLI flags differ from the corporation tools'. Allow a per-operation flag alias in the `cli/` table, or accept the difference. **Decided: allow renames.** The `cli/` table can rename one operation's flag; a test rejects clashes, and `--json` keeps the original field names.
-13. **Output shape differs across merged variants.** `faction-warfare stats` (one entity, or every faction), `wallet balance` (one balance, or every division) and `fleet get` (membership, or the fleet's settings) return different shapes per variant. The spec allows this; the merged help must show each variant's output.
-14. **Tools placed outside the tree's leaves** (all marked NEEDS DECISION below): `character contact-notifications`, `location fatigue`, `corporation member-titles|roles-history|medals-issued|members-limit`, `asset container-logs`, `industry mining-observers|mining-observer|moon-extractions`, `structure raidable-skyhooks|mercenary-dens|mercenary-den`, `logistics inventory` (`list_location_assets`), `mail cspa-cost`, `war killmails`, `freelance-job find`, `skinr posted-listings`, `faction-warfare leaderboard factions|characters|corporations`, `game open ...`, `game waypoint`. **Decided for `character` and `corporation`: the five proposed names are accepted.** The rest stay open.
-15. **Packages not obvious from the concept** (kept where the tree puts them, flagged in Notes): `list_character_agents_research` (character or build), `list_jump_clones` (clone or logistics), `list_corporation_facilities` (corporation or build), `get_character_cspa_cost` (mail), `get_universe_structure` and `list_universe_structures` (structure, though their MCP names say universe), `list_war_killmails` (war or killmail), `list_raidable_skyhooks` (structure or sovereignty), `list_location_assets` (logistics or asset).
+13. **Output shape differs across merged variants.** `faction-warfare stats` (one entity, or every faction), `wallet balance` (one balance, or every division) and `fleet get` (membership, or the fleet's settings) return different shapes per variant. The spec allows this; the merged help must show each variant's output. **Decided 2026-12-30: accepted.**
+14. **Tools placed outside the tree's leaves** (all now `decided` below): `character contact-notifications`, `location fatigue`, `corporation member-titles|roles-history|medals-issued|members-limit`, `asset container-logs`, `industry mining-observers|mining-observer|moon-extractions`, `structure raidable-skyhooks|mercenary-dens|mercenary-den`, `logistics inventory` (`list_location_assets`), `mail cspa-cost`, `war killmails`, `freelance-job find`, `skinr posted-listings`, `faction-warfare leaderboard factions|characters|corporations`, `game open ...`, `game waypoint`. **Decided for `character` and `corporation`: the five proposed names are accepted.** **Decided 2026-12-30: every proposed name is accepted, with `mercenary-den` as in 10.**
+15. **Packages not obvious from the concept** (kept where the tree puts them, flagged in Notes): `list_character_agents_research` (character or build), `list_jump_clones` (clone or logistics), `list_corporation_facilities` (corporation or build), `get_character_cspa_cost` (mail), `get_universe_structure` and `list_universe_structures` (structure, though their MCP names say universe), `list_war_killmails` (war or killmail), `list_raidable_skyhooks` (structure or sovereignty), `list_location_assets` (logistics or asset). **Decided 2026-12-30: each stays where the table puts it. `list_jump_clones` and `list_location_assets` move with the planners (plan 3d).**
 
 ## What the first four areas taught
 
 Moving `loyalty`, `character`, `corporation` and `contract` settled or exposed these, which later rows inherit:
 
-- **A public listing gets its own command, not the no-owner variant.** `contract public` is a group for this reason (question 3). The rows still proposed as `(none)`, `list_universe_structures`, `list_fw_stats` and `list_paragon_hub_skinr_listings`, have the same problem: forgetting `--corporation` would silently answer a different question.
+- **A public listing gets its own command, not the no-owner variant.** `contract public` is a group for this reason (question 3). The rows proposed as `(none)`, `list_universe_structures`, `list_fw_stats` and `list_paragon_hub_skinr_listings`, had the same problem, so they got their own commands (question 2): `structure public`, `faction-warfare faction-stats`, `skinr public-listings`.
 - **References to a shared command carry the owner flag.** `{{op list_corporation_contracts}}` renders as `neat contract list --corporation`, so text in later merged areas needs only the placeholder.
 - **The text of 47 remaining tools names another tool**, 3 in the description and 45 in the schemas (one in both; 13 of the 47 are `fleet`). Each becomes a placeholder when its area moves. A placeholder must name an operation already in the list, so a tool that names one in another package moves with it or after it. `ship` and `haul` name each other, and both lead to `asset`, `structure`, `route`, `logistics` and `clone`, so plan those together. `TestCLIHelpHasNoPlaceholdersOrToolNames` and `TestMCPTextHasNoPlaceholdersOrCommands` check the result.
 - **The remaining merged commands fit the rules as they are.** In their schemas, no variant takes another variant's owner field except the acting `characterId`, no input differs in type between variants, and reads never mix with writes.
@@ -174,7 +177,7 @@ Small things left from these moves, for the next plan to pick up:
 |---|---|---|---|---|---|---|
 | `get_character_clones` | `neat clone list` |  | --character | read | tree |  |
 | `list_character_implants` | `neat clone implants` |  | --character | read | tree |  |
-| `list_jump_clones` | `neat clone jump-clones` |  | --character-ids | read | tree | Package not obvious: a planning view (jumpFromHere reads structures.yaml and every character's clones, nav clone rules); could sit in `logistics`. Kept in `clone` per the tree. |
+| `list_jump_clones` | `neat clone jump-clones` |  | --character-ids | read | tree | Package not obvious: a planning view (jumpFromHere reads structures.yaml and every character's clones, nav clone rules); kept in `clone` per the tree (question 15, decided). It moves with the planners (plan 3d), not with the first areas. |
 
 ### `location` (4)
 
@@ -183,7 +186,7 @@ Small things left from these moves, for the next plan to pick up:
 | `get_character_location` | `neat location get` |  | --character | read | tree |  |
 | `get_character_online` | `neat location online` |  | --character | read | tree |  |
 | `get_character_ship` | `neat location ship` |  | --character | read | tree |  |
-| `get_character_fatigue` | `neat location fatigue` |  | --character | read | NEEDS DECISION | Not in the tree. Jump fatigue is movement state, so `location`; alternatives `character fatigue` or `logistics fatigue`. |
+| `get_character_fatigue` | `neat location fatigue` |  | --character | read | decided | Not in the tree. Jump fatigue is movement state, so `location`; alternatives `character fatigue` or `logistics fatigue`. |
 
 ### `corporation` (17)
 
@@ -237,7 +240,7 @@ Small things left from these moves, for the next plan to pick up:
 | `get_corporation_asset_locations` | `neat asset locations lookup` | `--corporation` | --character (acting), --item-ids | read | tree |  |
 | `get_asset_names` | `neat asset names lookup` | `--character` | --item-ids | read | tree |  |
 | `get_corporation_asset_names` | `neat asset names lookup` | `--corporation` | --character (acting), --item-ids | read | tree |  |
-| `list_corporation_container_logs` | `neat asset container-logs` |  | --corporation, --character (acting), --page | read | NEEDS DECISION | Not in the tree. Container access logs are about who touched assets; alternative `corporation container-logs`. |
+| `list_corporation_container_logs` | `neat asset container-logs` |  | --corporation, --character (acting), --page | read | decided | Not in the tree. Container access logs are about who touched assets; alternative `corporation container-logs`. |
 
 ### `contract` (9)
 
@@ -266,7 +269,7 @@ Small things left from these moves, for the next plan to pick up:
 | `get_market_history` | `neat market history` |  | --region, --type | read | tree |  |
 | `list_market_prices` | `neat market prices` |  |  | read | tree |  |
 | `list_market_groups` | `neat market groups` |  |  | read | tree |  |
-| `get_market_group` | `neat market group` |  | --market-group | read | NEEDS DECISION | The tree has only `market groups`; the list and the get can't share it with no owner flag between them. Proposed singular leaf for the get (same pattern as structure skyhook/starbase). |
+| `get_market_group` | `neat market group` |  | --market-group | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). |
 | `list_market_types` | `neat market types` |  | --region, --page | read | tree |  |
 | `quote_market_purchase` | `neat market quote` |  | --hub, --character (optional, structure market), --json for items | read | tree |  |
 | `list_hub_profiles` | `neat market hub list` |  |  | read | tree | Loading hubs.yaml seeds built-in hubs once (config's documented seeding write); the operation itself is a read. |
@@ -282,16 +285,12 @@ Small things left from these moves, for the next plan to pick up:
 | `list_character_loyalty_points` | `neat loyalty points` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 | `list_loyalty_store_offers` | `neat loyalty store-offers` |  | --corporation (public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
-### `build` (24)
+### `build` (20)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
 | `list_character_industry_jobs` | `neat industry jobs` | `--character` | --include-completed | read | tree |  |
 | `list_corporation_industry_jobs` | `neat industry jobs` | `--corporation` | --character (acting), --include-completed, --page | read | tree |  |
-| `list_character_mining` | `neat industry mining` |  | --character, --page | read | tree | Package not obvious: mining is not building. Alternative: a `mining` package for the character ledger and the corporation observers and extractions. |
-| `list_corporation_mining_observers` | `neat industry mining-observers` |  | --corporation, --character (acting), --page | read | NEEDS DECISION | Not in the tree; `industry mining` is a leaf so it can't be a group. Same package question as list_character_mining. |
-| `get_corporation_mining_observer_detail` | `neat industry mining-observer` |  | --corporation, --character (acting), --observer, --page | read | NEEDS DECISION | Not in the tree; singular leaf for the detail. |
-| `list_corporation_mining_extractions` | `neat industry moon-extractions` |  | --corporation, --character (acting), --page | read | NEEDS DECISION | Not in the tree. |
 | `list_character_blueprints` | `neat industry blueprints` | `--character` | --page | read | tree |  |
 | `list_corporation_blueprints` | `neat industry blueprints` | `--corporation` | --character (acting), --page | read | tree |  |
 | `list_industry_facilities` | `neat industry facilities` |  |  | read | tree |  |
@@ -311,6 +310,15 @@ Small things left from these moves, for the next plan to pick up:
 | `describe_facility` | `neat industry profile describe` |  | --name, --product-name | read | tree | `describe` is not in the fixed verb set. |
 | `calibrate_facility_profile` | `neat industry profile calibrate` |  | --name, --job, --character, --corporation | write | tree | Write: saves the backed-out fee rate on the profile. `calibrate` is not in the fixed verb set. |
 
+### `mining` (4)
+
+| Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
+|---|---|---|---|---|---|---|
+| `list_character_mining` | `neat industry mining` |  | --character, --page | read | tree | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. |
+| `list_corporation_mining_observers` | `neat industry mining-observers` |  | --corporation, --character (acting), --page | read | decided | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. Named in question 14. |
+| `get_corporation_mining_observer_detail` | `neat industry mining-observer` |  | --corporation, --character (acting), --observer, --page | read | decided | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. A singular command beside the plural one (question 5). |
+| `list_corporation_mining_extractions` | `neat industry moon-extractions` |  | --corporation, --character (acting), --page | read | decided | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. Named in question 14. |
+
 ### `planet` (4)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
@@ -320,27 +328,25 @@ Small things left from these moves, for the next plan to pick up:
 | `get_planetary_schematic` | `neat planet schematic` |  | --schematic | read | tree |  |
 | `list_corporation_customs_offices` | `neat planet customs-offices` |  | --corporation, --character (acting), --page | read | tree |  |
 
-### `structure` (15)
+### `structure` (13)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
 | `list_corporation_structures` | `neat structure list` | `--corporation` | --character (acting), --page | read | tree |  |
-| `list_universe_structures` | `neat structure list` | `(none)` | --filter | read | NEEDS DECISION | Public structure IDs. Proposed as the no-owner variant of `structure list`; alternative `universe structure list`. Its MCP name says universe; it moves by concept. |
+| `list_universe_structures` | `neat structure public` |  | --filter | read | decided | Decided 2026-12-30. Public structure IDs on their own command (question 2). Its MCP name says universe; it moves by concept. |
 | `get_universe_structure` | `neat structure get` |  | --structure, --character (acting: docking access) | read | tree | MCP name says universe; the tree and the spec put Upwell structures in `structure`. |
 | `list_corporation_skyhooks` | `neat structure skyhooks` |  | --corporation, --character (acting) | read | tree |  |
-| `get_corporation_skyhook` | `neat structure skyhook` |  | --corporation, --character (acting), --skyhook | read | NEEDS DECISION | The tree has only the list leaf; singular leaf for the detail. |
-| `list_raidable_skyhooks` | `neat structure raidable-skyhooks` |  | --character | read | NEEDS DECISION | Not in the tree. Alternative: `sovereignty raidable-skyhooks` (raids are a sovereignty mechanic). |
+| `get_corporation_skyhook` | `neat structure skyhook` |  | --corporation, --character (acting), --skyhook | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). |
+| `list_raidable_skyhooks` | `neat structure raidable-skyhooks` |  | --character | read | decided | Not in the tree. Alternative: `sovereignty raidable-skyhooks` (raids are a sovereignty mechanic). |
 | `list_corporation_sovereignty_hubs` | `neat structure sovereignty-hubs` |  | --corporation, --character (acting) | read | tree |  |
-| `get_corporation_sovereignty_hub` | `neat structure sovereignty-hub` |  | --corporation, --character (acting), --sovereignty-hub | read | NEEDS DECISION | Singular leaf for the detail. |
+| `get_corporation_sovereignty_hub` | `neat structure sovereignty-hub` |  | --corporation, --character (acting), --sovereignty-hub | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). |
 | `list_corporation_starbases` | `neat structure starbases` |  | --corporation, --character (acting), --page | read | tree |  |
-| `get_corporation_starbase` | `neat structure starbase` |  | --corporation, --character (acting), --starbase, --system | read | NEEDS DECISION | Singular leaf for the detail. |
-| `list_character_mercenary_dens` | `neat structure mercenary-dens` |  | --character | read | NEEDS DECISION | Not in the tree. Mercenary dens are deployable structures (today in mcp/structures.go). See mercenary tactical operations below. |
-| `get_character_mercenary_den` | `neat structure mercenary-den` |  | --character, --mercenary-den | read | NEEDS DECISION | Singular leaf for the detail. |
+| `get_corporation_starbase` | `neat structure starbase` |  | --corporation, --character (acting), --starbase, --system | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). |
 | `list_structures` | `neat structure saved list` |  | --character-ids | write | tree | Write: records a clone bay as yes/jump_clone in structures.yaml when a jump clone is found there, and reports the change. A list that writes; see open questions. |
 | `save_structure` | `neat structure saved save` |  | --id, --character, --uses, --facility-profile, --clone-bay, --notes | write | tree |  |
 | `delete_structure` | `neat structure saved delete` |  | --id | write | tree |  |
 
-### `universe` (29)
+### `universe` (28)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
@@ -372,12 +378,12 @@ Small things left from these moves, for the next plan to pick up:
 | `list_universe_races` | `neat universe race list` |  |  | read | tree |  |
 | `resolve_universe_ids` | `neat universe ids resolve` |  | --names | read | tree |  |
 | `resolve_universe_names` | `neat universe names resolve` |  | --ids | read | tree |  |
-| `get_route` | `neat universe route` |  | --origin-system, --destination-system, --preference, --avoid-systems, --security-penalty; --json for connections | read | tree | The tree also has `route plan`, which no tool fills; see open questions. |
 
-### `route` (4)
+### `route` (5)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
+| `get_route` | `neat route plan` |  | --origin-system, --destination-system, --preference, --avoid-systems, --security-penalty; --json for connections | read | decided | Decided 2026-12-30. Moved from `universe route` to `route plan`, beside `route plan-jump` (question 4). |
 | `plan_jump_route` | `neat route plan-jump` |  | --from, --to, --haul-profile, --route, --waypoints; --json for prefs | read | tree |  |
 | `list_routes` | `neat route saved list` |  |  | read | tree |  |
 | `save_route` | `neat route saved save` |  | --name, --systems, --ship-class, --notes | write | tree |  |
@@ -388,7 +394,7 @@ Small things left from these moves, for the next plan to pick up:
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
 | `plan_haul` | `neat haul plan` |  | --from, --to, --haul-profile, --hub, --with; --json for items | read | tree |  |
-| `list_haul_ships` | `neat haul ships` |  | --character-ids, --classes, --corporation, --corporation-character | read | tree | Its acting corporation character is `corporationCharacterId` (--corporation-character), not --character: input names differ from the corporation tools' convention. |
+| `list_haul_ships` | `neat haul ships` |  | --character-ids, --classes, --corporation, --character (acting) | read | tree | Decided 2026-12-30. Its acting corporation character is `corporationCharacterId`; the CLI flag is renamed to `--character` (question B). `--character-ids` stays the characters to include. Moves with the planners (plan 3d). |
 | `compare_haul_hulls` | `neat haul compare-hulls` |  | --hulls, --classes, --pilot | read | tree |  |
 | `list_haul_profiles` | `neat haul profile list` |  |  | read | tree |  |
 | `save_haul_profile` | `neat haul profile save` |  | --name, --ship, --ship-item, --pilot, --hold-m3, ...; --json for prefs | write | tree |  |
@@ -407,7 +413,7 @@ Small things left from these moves, for the next plan to pick up:
 |---|---|---|---|---|---|---|
 | `get_logistics_overview` | `neat logistics overview` |  | --character-ids | read | tree |  |
 | `list_character_capabilities` | `neat logistics capabilities` |  | --character-ids, --include-missing | read | tree |  |
-| `list_location_assets` | `neat logistics inventory` |  | --location, --character-ids, --corporation, --corporation-character | read | NEEDS DECISION | Not in the tree. Everything owned at one station, laid out for a move (cargo.Inventory); alternative `asset at-location` in `asset`. |
+| `list_location_assets` | `neat logistics inventory` |  | --location, --character-ids, --corporation, --character (acting) | read | decided | Decided 2026-12-30. Everything owned at one station, laid out for a move (cargo.Inventory), in `logistics` (question 15). Its acting character `corporationCharacterId` is `--character` on the CLI (question B). Moves with the planners (plan 3d). |
 
 ### `fleet` (14)
 
@@ -434,14 +440,14 @@ Small things left from these moves, for the next plan to pick up:
 |---|---|---|---|---|---|---|
 | `list_character_mail` | `neat mail list` |  | --character, --label-ids, --last-mail | read | proposed |  |
 | `get_character_mail` | `neat mail get` |  | --character, --mail | read | proposed |  |
-| `send_character_mail` | `neat mail send` |  | --character, --subject, --body, --approved-cost; --json for recipients | write | NEEDS DECISION | `send` is not in the fixed verb set; `create` reads poorly for mail. See the verb-set note. |
+| `send_character_mail` | `neat mail send` |  | --character, --subject, --body, --approved-cost; --json for recipients | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
 | `update_character_mail` | `neat mail update` |  | --character, --mail, --read, --labels | write | proposed |  |
 | `delete_character_mail` | `neat mail delete` |  | --character, --mail | write | proposed |  |
 | `get_character_mail_labels` | `neat mail label list` |  | --character | read | proposed | A get returning every label with unread counts, mapped to `list`. |
 | `create_character_mail_label` | `neat mail label create` |  | --character, --name, --color | write | proposed |  |
 | `delete_character_mail_label` | `neat mail label delete` |  | --character, --label | write | proposed |  |
 | `list_character_mail_lists` | `neat mail mailing-lists` |  | --character | read | proposed |  |
-| `get_character_cspa_cost` | `neat mail cspa-cost` |  | --character, --target-character-ids | read | NEEDS DECISION | Package not obvious (ESI's Character tag). CSPA is the charge for mailing or messaging a character, and send_character_mail takes approvedCost, so `mail`. |
+| `get_character_cspa_cost` | `neat mail cspa-cost` |  | --character, --target-character-ids | read | decided | Package not obvious (ESI's Character tag). CSPA is the charge for mailing or messaging a character, and send_character_mail takes approvedCost, so `mail`. |
 
 ### `calendar` (4)
 
@@ -450,7 +456,7 @@ Small things left from these moves, for the next plan to pick up:
 | `list_calendar_events` | `neat calendar list` |  | --character | read | proposed |  |
 | `get_calendar_event` | `neat calendar get` |  | --character, --event | read | proposed |  |
 | `list_calendar_event_attendees` | `neat calendar attendees` |  | --character, --event | read | proposed |  |
-| `respond_calendar_event` | `neat calendar respond` |  | --character, --event, --response | write | NEEDS DECISION | `respond` is not in the fixed verb set; `update` would hide what it does. |
+| `respond_calendar_event` | `neat calendar respond` |  | --character, --event, --response | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
 
 ### `contact` (9)
 
@@ -488,7 +494,7 @@ Small things left from these moves, for the next plan to pick up:
 |---|---|---|---|---|---|---|
 | `list_wars` | `neat war list` |  | --max-war | read | proposed |  |
 | `get_war` | `neat war get` |  | --war | read | proposed |  |
-| `list_war_killmails` | `neat war killmails` |  | --war, --page | read | NEEDS DECISION | Package not obvious: killmail references, like killmail list. Alternative `killmail list --war`, which would make --war an owner flag the spec doesn't list. |
+| `list_war_killmails` | `neat war killmails` |  | --war, --page | read | decided | Package not obvious: killmail references, like killmail list. Alternative `killmail list --war`, which would make --war an owner flag the spec doesn't list. |
 
 ### `factionwarfare` (8)
 
@@ -496,10 +502,10 @@ Small things left from these moves, for the next plan to pick up:
 |---|---|---|---|---|---|---|
 | `get_character_fw_stats` | `neat faction-warfare stats` | `--character` |  | read | proposed |  |
 | `get_corporation_fw_stats` | `neat faction-warfare stats` | `--corporation` | --character (acting) | read | proposed |  |
-| `list_fw_stats` | `neat faction-warfare stats` | `(none)` |  | read | NEEDS DECISION | Every faction's stats: the no-owner variant. Output shapes differ by variant (one entity vs all factions). |
-| `get_fw_leaderboards` | `neat faction-warfare leaderboard factions` |  |  | read | NEEDS DECISION | The three leaderboards take no input (character/corporation name what is ranked, not an owner), so owner flags can't split them. Proposed subgroup. |
-| `get_fw_character_leaderboards` | `neat faction-warfare leaderboard characters` |  |  | read | NEEDS DECISION | As get_fw_leaderboards. |
-| `get_fw_corporation_leaderboards` | `neat faction-warfare leaderboard corporations` |  |  | read | NEEDS DECISION | As get_fw_leaderboards. |
+| `list_fw_stats` | `neat faction-warfare faction-stats` |  |  | read | decided | Decided 2026-12-30. Every faction's stats, on its own command so a missing owner flag on `stats` is a usage error (question 2). Output shapes differ by variant (question 13). |
+| `get_fw_leaderboards` | `neat faction-warfare leaderboard factions` |  |  | read | decided | The three leaderboards take no input (character/corporation name what is ranked, not an owner), so owner flags can't split them. Proposed subgroup. |
+| `get_fw_character_leaderboards` | `neat faction-warfare leaderboard characters` |  |  | read | decided | As get_fw_leaderboards. |
+| `get_fw_corporation_leaderboards` | `neat faction-warfare leaderboard corporations` |  |  | read | decided | As get_fw_leaderboards. |
 | `list_fw_systems` | `neat faction-warfare systems` |  |  | read | proposed |  |
 | `list_fw_wars` | `neat faction-warfare wars` |  |  | read | proposed |  |
 
@@ -516,8 +522,8 @@ Small things left from these moves, for the next plan to pick up:
 |---|---|---|---|---|---|---|
 | `list_military_campaigns` | `neat military-campaign list` |  |  | read | proposed |  |
 | `get_military_campaign` | `neat military-campaign get` |  | --campaign | read | proposed |  |
-| `list_military_campaign_objectives` | `neat military-campaign objectives` | `--campaign` | --after, --before, --limit | read | NEEDS DECISION | Merged with the character's objectives; --campaign is not one of the spec's owner flags. |
-| `list_character_military_campaign_objectives` | `neat military-campaign objectives` | `--character` | --after, --before, --limit | read | NEEDS DECISION | As list_military_campaign_objectives. |
+| `list_military_campaign_objectives` | `neat military-campaign objectives` | `--campaign` | --after, --before, --limit | read | decided | Decided 2026-12-30. Merged; `--campaign` is allowed as an owner flag (question 6). Giving neither flag, or both, is a usage error. |
+| `list_character_military_campaign_objectives` | `neat military-campaign objectives` | `--character` | --after, --before, --limit | read | decided | Decided 2026-12-30. Merged; `--campaign` is allowed as an owner flag (question 6). Giving neither flag, or both, is a usage error. |
 | `get_military_campaign_objective` | `neat military-campaign objective` |  | --campaign, --objective | read | proposed |  |
 | `get_character_military_campaign_objective_participation` | `neat military-campaign participation` |  | --character, --objective | read | proposed |  |
 
@@ -525,7 +531,7 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_freelance_jobs` | `neat freelance-job find` |  | --corporation (filter), --after, --before, --limit | read | NEEDS DECISION | Public browse whose --corporation is a filter, not an owner; on `freelance-job list` it would collide with the corporation variant. Proposed `find`. |
+| `list_freelance_jobs` | `neat freelance-job find` |  | --corporation (filter), --after, --before, --limit | read | decided | Public browse whose --corporation is a filter, not an owner; on `freelance-job list` it would collide with the corporation variant. Proposed `find`. |
 | `list_character_freelance_jobs` | `neat freelance-job list` | `--character` |  | read | proposed |  |
 | `list_corporation_freelance_jobs` | `neat freelance-job list` | `--corporation` | --character (acting), --after, --before, --limit | read | proposed |  |
 | `get_freelance_job` | `neat freelance-job get` |  | --job (public) | read | proposed |  |
@@ -548,11 +554,11 @@ Small things left from these moves, for the next plan to pick up:
 | `get_skinr` | `neat skinr get` |  | --skinr (public) | read | proposed |  |
 | `list_character_skinr_licenses` | `neat skinr licenses` |  | --character | read | proposed |  |
 | `list_character_skinr_component_licenses` | `neat skinr component-licenses` |  | --character | read | proposed |  |
-| `list_paragon_hub_skinr_listings` | `neat skinr listings` | `(none)` | --after, --before, --limit | read | proposed | Paragon Hub (an ESI tag) folds into `skinr` by concept. |
+| `list_paragon_hub_skinr_listings` | `neat skinr public-listings` |  | --after, --before, --limit | read | decided | Decided 2026-12-30. Paragon Hub (an ESI tag) folds into `skinr` by concept. Its own command, so a missing owner flag on `listings` is a usage error (question 2). |
 | `list_paragon_hub_skinr_listings_for_character` | `neat skinr listings` | `--character` | --after, --before, --limit | read | proposed | Listings other sellers targeted at the character. |
 | `list_paragon_hub_skinr_listings_for_corporation` | `neat skinr listings` | `--corporation` | --character (acting), --after, --before, --limit | read | proposed |  |
 | `list_paragon_hub_skinr_listings_for_alliance` | `neat skinr listings` | `--alliance` | --character (acting), --after, --before, --limit | read | proposed |  |
-| `list_character_paragon_hub_skinr_listings` | `neat skinr posted-listings` |  | --character, --after, --before, --limit | read | NEEDS DECISION | The listings the character posted; can't share `skinr listings --character` with the listings targeted at it. |
+| `list_character_paragon_hub_skinr_listings` | `neat skinr posted-listings` |  | --character, --after, --before, --limit | read | decided | The listings the character posted; can't share `skinr listings --character` with the listings targeted at it. |
 
 ### `accesslist` (2)
 
@@ -565,18 +571,20 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_dogma_attributes` | `neat dogma attribute list` |  |  | read | NEEDS DECISION | Package name collides with pure `dogma/`; working name `itemstats`. CLI group `dogma` is free. |
-| `get_dogma_attribute` | `neat dogma attribute get` |  | --attribute | read | NEEDS DECISION | As list_dogma_attributes. |
-| `list_dogma_effects` | `neat dogma effect list` |  |  | read | NEEDS DECISION | As list_dogma_attributes. |
-| `get_dogma_effect` | `neat dogma effect get` |  | --effect | read | NEEDS DECISION | As list_dogma_attributes. |
-| `get_dogma_dynamic_item` | `neat dogma dynamic-item get` |  | --type, --item | read | NEEDS DECISION | As list_dogma_attributes. A mutated (abyssal) item's rolled stats. |
+| `list_dogma_attributes` | `neat dogma attribute list` |  |  | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. |
+| `get_dogma_attribute` | `neat dogma attribute get` |  | --attribute | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. |
+| `list_dogma_effects` | `neat dogma effect list` |  |  | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. |
+| `get_dogma_effect` | `neat dogma effect get` |  | --effect | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. |
+| `get_dogma_dynamic_item` | `neat dogma dynamic-item get` |  | --type, --item | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. |
 
-### `mercenaryden` (2)
+### `mercenaryden` (4)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_mercenary_tactical_operations` | `neat mercenary-den operations` |  | --character | read | NEEDS DECISION | Not a spec candidate. Tactical operations are run from mercenary dens; proposed new package `mercenaryden` (alternative: dens and operations both in `structure`). |
-| `get_mercenary_tactical_operation` | `neat mercenary-den operation` |  | --character, --operation | read | NEEDS DECISION | As list_mercenary_tactical_operations. |
+| `list_character_mercenary_dens` | `neat mercenary-den list` |  | --character | read | decided | Decided 2026-12-30. Moved from `structure` into package `mercenaryden` with the tactical operations (question 10). |
+| `get_character_mercenary_den` | `neat mercenary-den get` |  | --character, --mercenary-den | read | decided | Decided 2026-12-30. Moved from `structure` into package `mercenaryden` with the tactical operations (question 10). |
+| `list_mercenary_tactical_operations` | `neat mercenary-den operations` |  | --character | read | decided | Decided 2026-12-30. Package `mercenaryden` with the dens (question 10). |
+| `get_mercenary_tactical_operation` | `neat mercenary-den operation` |  | --character, --operation | read | decided | Decided 2026-12-30. Package `mercenaryden` with the dens (question 10). |
 
 ### `incursion` (1)
 
@@ -600,18 +608,18 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `open_contract_window` | `neat game open contract` |  | --character, --contract | write | NEEDS DECISION | `open` is not in the fixed verb set; proposed subgroup `game open`. |
-| `open_information_window` | `neat game open information` |  | --character, --target | write | NEEDS DECISION | As open_contract_window. |
-| `open_market_details_window` | `neat game open market-details` |  | --character, --type | write | NEEDS DECISION | As open_contract_window. |
-| `open_new_mail_window` | `neat game open new-mail` |  | --character, --subject, --body, --to-corp-or-alliance, --to-mailing-list; --json for recipients | write | NEEDS DECISION | As open_contract_window. |
-| `set_autopilot_waypoint` | `neat game waypoint` |  | --character, --destination, --add-to-beginning, --clear-other-waypoints | write | NEEDS DECISION | `set` is not in the fixed verb set. |
+| `open_contract_window` | `neat game open contract` |  | --character, --contract | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
+| `open_information_window` | `neat game open information` |  | --character, --target | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
+| `open_market_details_window` | `neat game open market-details` |  | --character, --type | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
+| `open_new_mail_window` | `neat game open new-mail` |  | --character, --subject, --body, --to-corp-or-alliance, --to-mailing-list; --json for recipients | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
+| `set_autopilot_waypoint` | `neat game waypoint` |  | --character, --destination, --add-to-beginning, --clear-other-waypoints | write | decided | Decided 2026-12-30. The verb is outside the old fixed set; the verb rule is dropped (question C), so the plain verb stays. See the verb-set note. |
 
 ### `server` (5)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
 | `get_status` | `neat server status` |  |  | read | proposed |  |
-| `get_esi_status` | `neat server esi status` |  |  | read | NEEDS DECISION | These four describe ESI itself; the spec's anti-goal is exposing the data source, which these can't avoid. Proposed subgroup `server esi`. |
-| `get_esi_changelog` | `neat server esi changelog` |  |  | read | NEEDS DECISION | As get_esi_status. |
-| `get_esi_name` | `neat server esi name` |  |  | read | NEEDS DECISION | As get_esi_status. |
-| `list_esi_compatibility_dates` | `neat server esi compatibility-dates` |  |  | read | NEEDS DECISION | As get_esi_status. |
+| `get_esi_status` | `neat server esi status` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). |
+| `get_esi_changelog` | `neat server esi changelog` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). |
+| `get_esi_name` | `neat server esi name` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). |
+| `list_esi_compatibility_dates` | `neat server esi compatibility-dates` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). |

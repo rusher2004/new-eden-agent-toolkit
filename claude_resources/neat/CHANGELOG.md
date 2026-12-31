@@ -1,5 +1,8 @@
 # neat plugin — changelog
 
+## 0.25.1
+- Internal: bad input that only the operation can tell exits 2 in the command line preview, including an unknown scope group on `neat character add`, and Ctrl-C there names the characters already saved, one still being saved included. No tool changes.
+
 ## 0.25.0
 - The command line preview gains `neat contract`: `list`, `items` and `bids` show a character's contracts with `--character`, or a corporation's with `--corporation` plus `--character` for the member whose in-game roles allow it. `neat contract public list --region`, and `items` and `bids` for one contract, do the same for public contracts, with no login. It only reads: nothing here creates, accepts or changes a contract. It prints the same JSON as the matching tools. Run `neat contract --help` for the list.
 

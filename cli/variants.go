@@ -92,8 +92,8 @@ func variantsCommand(name string, all []variant) (*urfave.Command, error) {
 }
 
 // checkVariants fails when two variants have the same owner, or owners on the
-// same flag, when they mix reads and writes, or when one requires another's
-// owner flag, so that no flags could ever select it.
+// same flag, when they mix reads and writes, or when one takes another's
+// owner flag, which no one could ever give it.
 func checkVariants(all []variant) error {
 	var errs []error
 	for i, b := range all {
@@ -117,8 +117,14 @@ func checkVariants(all []variant) error {
 			if other.owner == actingField && b.owner != "" {
 				continue
 			}
-			if f, ok := b.flag(other.ownerFlag); ok && f.required {
+			f, ok := b.flag(other.ownerFlag)
+			switch {
+			case ok && f.required:
 				errs = append(errs, fmt.Errorf("operation %q can never be selected: it requires --%s, which selects %q", b.op.Name, f.name, other.op.Name))
+			case ok:
+				// Giving the flag selects the other variant, so b could never
+				// be run with it.
+				errs = append(errs, fmt.Errorf("operation %q takes --%s optionally, which can never be given to it: the flag selects %q", b.op.Name, f.name, other.op.Name))
 			}
 		}
 	}

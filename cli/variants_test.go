@@ -213,6 +213,21 @@ func TestVariants_SelectionFromJSON(t *testing.T) {
 	}
 }
 
+// An owner given as zero is given: it selects its variant, which the schema
+// then accepts or rejects, rather than falling through as if unset.
+func TestVariants_ZeroOwnerCountsAsGiven(t *testing.T) {
+	for _, tc := range []variantCase{
+		{name: "flag", args: []string{"--alliance", "0"}, stdout: `{"character":0,"contract":0,"owner":0,"ran":"alliance"}`},
+		{name: "flag over a variant for no owner", public: true, args: []string{"--alliance", "0"}, stdout: `{"character":0,"contract":0,"owner":0,"ran":"alliance"}`},
+		{name: "json", args: []string{"--json", `{"allianceId":0}`}, stdout: `{"character":0,"contract":0,"owner":0,"ran":"alliance"}`},
+		{name: "json over a variant for no owner", public: true, args: []string{"--json", `{"allianceId":0}`}, stdout: `{"character":0,"contract":0,"owner":0,"ran":"alliance"}`},
+		{name: "zero and another owner conflict", args: []string{"--corporation", "0", "--alliance", "3"}, names: []string{"--corporation", "--alliance"}},
+		{name: "json zero and another owner conflict", args: []string{"--json", `{"corporationId":0,"allianceId":3}`}, names: []string{`"corporationId"`, `"allianceId"`}},
+	} {
+		t.Run(tc.name, tc.check)
+	}
+}
+
 func TestVariants_JSONKeepsLargeIntegers(t *testing.T) {
 	// 2^53+1: a float64 would round it.
 	variantCase{
@@ -262,7 +277,13 @@ func TestVariants_IntegerWidthsMerge(t *testing.T) {
 	// The character variant's int32 can't.
 	variantCase{
 		args:  []string{"--character", "7", "--contract", "99999999999"},
-		names: []string{"99999999999"},
+		names: []string{"--contract", "99999999999"},
+		lacks: []string{"/properties", "contractId"},
+	}.check(t)
+	// The same by --json keeps the field name, which is what the caller wrote.
+	variantCase{
+		args:  []string{"--json", `{"characterId":7,"contractId":99999999999}`},
+		names: []string{"contractId"},
 	}.check(t)
 }
 
@@ -493,6 +514,10 @@ func TestVariants_BuildErrors(t *testing.T) {
 		AllianceID    int32 `json:"allianceId"`
 		CorporationID int64 `json:"corporationId"`
 	}
+	type optionalCorporationIn struct {
+		AllianceID    int32 `json:"allianceId"`
+		CorporationID int64 `json:"corporationId,omitempty"`
+	}
 	alliance := func(kind operation.Kind) operation.Operation {
 		return operation.New("bids_alliance", "List an alliance's bids.", kind,
 			func(context.Context, bidsAllianceIn) (bidsOut, error) { return bidsOut{}, nil })
@@ -537,6 +562,9 @@ func TestVariants_BuildErrors(t *testing.T) {
 		{name: "requires another variant's owner", ops: []operation.Operation{bidsCorporation(),
 			operation.New("bids_alliance", "Needs both.", operation.Read, func(context.Context, needsCorporationIn) (bidsOut, error) { return bidsOut{}, nil })},
 			want: []string{"bids_corporation", "bids_alliance", "--corporation"}},
+		{name: "takes another variant's owner, optionally", ops: []operation.Operation{bidsCorporation(),
+			operation.New("bids_alliance", "Takes both.", operation.Read, func(context.Context, optionalCorporationIn) (bidsOut, error) { return bidsOut{}, nil })},
+			want: []string{"bids_corporation", "bids_alliance", "--corporation", "optional"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

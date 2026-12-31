@@ -342,6 +342,9 @@ func (l leaf) usageMessage(cmd *urfave.Command, err error, code int) error {
 	msg := err.Error()
 	for _, f := range l.flags {
 		msg = strings.ReplaceAll(msg, strconv.Quote(f.jsonName), "--"+f.name)
+		// A value the schema's bounds reject (a merged flag wider than the
+		// selected operation's field) is reported at its schema path.
+		msg = strings.ReplaceAll(msg, "/properties/"+f.jsonName+":", "--"+f.name+":")
 	}
 	if msg == err.Error() {
 		return err
@@ -392,7 +395,7 @@ func (l leaf) run(ctx context.Context, raw []byte, stderr *stderrLines) (data js
 		return nil, closeFn, code, err
 	}
 	// The operation succeeded, so a failed progress or warning write is not a
-	// failure (see action). The same encoding mcp.Register uses, so both adapters return the same
+	// failure (see execute). The same encoding mcp.Register uses, so both adapters return the same
 	// bytes for the same result.
 	data, err = op.EncodeOutput(out)
 	if err != nil {

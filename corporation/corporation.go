@@ -152,26 +152,6 @@ func (s *Service) Operations() []operation.Operation {
 	}
 }
 
-// open returns the ESI client of the logged-in character a lookup acts as. An
-// unknown character fails with character.ErrNotFound before any client is
-// opened. what names the lookup in errors ("list corporation members"); a
-// config load error is returned as character.Known words it, which already
-// says what failed.
-func (s *Service) open(ctx context.Context, characterID int32, what string) (characterESI, error) {
-	found, err := character.Known(s.characters, characterID)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, fmt.Errorf("%s for character %d: %w", what, characterID, character.ErrNotFound)
-	}
-	client, err := s.openCharacter(ctx, characterID)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", what, err)
-	}
-	return client, nil
-}
-
 // pageShown is the page number a result reports for the page asked for: ESI
 // answers an omitted page with page 1.
 func pageShown(page int32) int32 { return max(page, 1) }
@@ -250,7 +230,7 @@ type MembersOutput struct {
 // Members lists the character IDs of a corporation's members.
 func (s *Service) Members(ctx context.Context, in MembersInput) (MembersOutput, error) {
 	const what = "list corporation members"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return MembersOutput{}, err
 	}
@@ -282,7 +262,7 @@ type TitlesOutput struct {
 // Titles lists the titles a corporation has defined.
 func (s *Service) Titles(ctx context.Context, in TitlesInput) (TitlesOutput, error) {
 	const what = "list corporation titles"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return TitlesOutput{}, err
 	}
@@ -318,7 +298,7 @@ type MemberTitlesOutput struct {
 // MemberTitles lists the title IDs each of a corporation's members holds.
 func (s *Service) MemberTitles(ctx context.Context, in MemberTitlesInput) (MemberTitlesOutput, error) {
 	const what = "list corporation member titles"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return MemberTitlesOutput{}, err
 	}
@@ -361,7 +341,7 @@ type RolesOutput struct {
 // Roles lists the roles each of a corporation's members has and can grant.
 func (s *Service) Roles(ctx context.Context, in RolesInput) (RolesOutput, error) {
 	const what = "list corporation roles"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return RolesOutput{}, err
 	}
@@ -407,7 +387,7 @@ type RolesHistoryOutput struct {
 // RolesHistory lists one page of the changes made to members' roles.
 func (s *Service) RolesHistory(ctx context.Context, in RolesHistoryInput) (RolesHistoryOutput, error) {
 	const what = "list corporation roles history"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return RolesHistoryOutput{}, err
 	}
@@ -450,7 +430,7 @@ type StandingsOutput struct {
 // corporations and factions.
 func (s *Service) Standings(ctx context.Context, in StandingsInput) (StandingsOutput, error) {
 	const what = "list corporation standings"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return StandingsOutput{}, err
 	}
@@ -487,7 +467,7 @@ type DivisionsOutput struct {
 // Divisions returns the names of a corporation's hangar and wallet divisions.
 func (s *Service) Divisions(ctx context.Context, in DivisionsInput) (DivisionsOutput, error) {
 	const what = "get corporation divisions"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return DivisionsOutput{}, err
 	}
@@ -531,7 +511,7 @@ type ShareholdersOutput struct {
 // Shareholders lists one page of a corporation's shareholders.
 func (s *Service) Shareholders(ctx context.Context, in ShareholdersInput) (ShareholdersOutput, error) {
 	const what = "list corporation shareholders"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return ShareholdersOutput{}, err
 	}
@@ -573,7 +553,7 @@ type MedalsOutput struct {
 // Medals lists one page of the medals a corporation has defined.
 func (s *Service) Medals(ctx context.Context, in MedalsInput) (MedalsOutput, error) {
 	const what = "list corporation medals"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return MedalsOutput{}, err
 	}
@@ -616,7 +596,7 @@ type MedalsIssuedOutput struct {
 // MedalsIssued lists one page of the medals a corporation has given members.
 func (s *Service) MedalsIssued(ctx context.Context, in MedalsIssuedInput) (MedalsIssuedOutput, error) {
 	const what = "list corporation medals issued"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return MedalsIssuedOutput{}, err
 	}
@@ -678,7 +658,7 @@ type FacilitiesOutput struct {
 // and system.
 func (s *Service) Facilities(ctx context.Context, in FacilitiesInput) (FacilitiesOutput, error) {
 	const what = "list corporation facilities"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return FacilitiesOutput{}, err
 	}
@@ -731,7 +711,7 @@ type MemberTrackingOutput struct {
 // are and the ship they fly, naming the ship's type.
 func (s *Service) MemberTracking(ctx context.Context, in MemberTrackingInput) (MemberTrackingOutput, error) {
 	const what = "list corporation member tracking"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return MemberTrackingOutput{}, err
 	}
@@ -820,7 +800,7 @@ type MembersLimitOutput struct {
 // MembersLimit returns how many members a corporation can have.
 func (s *Service) MembersLimit(ctx context.Context, in MembersLimitInput) (MembersLimitOutput, error) {
 	const what = "get corporation members limit"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return MembersLimitOutput{}, err
 	}

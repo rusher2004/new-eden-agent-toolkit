@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os/exec"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -173,7 +174,7 @@ func addCharacters(ctx context.Context, cfg oauthConfig, userAgent string, opts 
 	server := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
-	defer func() {
+	shutdown := sync.OnceFunc(func() {
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
 		if err := server.Shutdown(shutdownCtx); err != nil {
@@ -182,7 +183,8 @@ func addCharacters(ctx context.Context, cfg oauthConfig, userAgent string, opts 
 			}
 		}
 		<-serveErr
-	}()
+	})
+	defer shutdown()
 	baseURL := "http://" + listener.Addr().String()
 	onListening(baseURL)
 	if opts.OnReady != nil {
@@ -201,11 +203,26 @@ func addCharacters(ctx context.Context, cfg oauthConfig, userAgent string, opts 
 	}
 
 	waitErr := s.wait(ctx)
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, ctxErr
+	ctxErr := ctx.Err()
+	if ctxErr != nil {
+		// Shutting down waits for a callback still saving its character, so
+		// the result read below includes it.
+		shutdown()
 	}
-
 	added, lastErr := s.result()
+	if ctxErr != nil {
+		if len(added) == 0 {
+			return nil, ctxErr
+		}
+		// Characters added before the cancel are already saved (OnAdded and
+		// the keychain ran at their login): say so, so the caller does not
+		// log them in again.
+		saved := make([]string, len(added))
+		for i, c := range added {
+			saved[i] = fmt.Sprintf("%s (%d)", c.Name, c.ID)
+		}
+		return nil, fmt.Errorf("login cancelled; already saved: %s: %w", strings.Join(saved, ", "), ctxErr)
+	}
 	switch {
 	case len(added) > 0:
 		return added, nil

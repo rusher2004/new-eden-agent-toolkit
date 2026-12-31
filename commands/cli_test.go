@@ -329,12 +329,38 @@ func TestMCPTextHasNoPlaceholdersOrCommands(t *testing.T) {
 	}
 }
 
-// What the CLI's help says never names an MCP tool, and no placeholder
-// reaches it: checked on the help of every command of the real root.
+// allowedUntilMigrated lists the MCP tools whose names a CLI command's help
+// still mentions because the tool has not moved to the CLI yet (its name stays
+// literal in the text of a moved tool). The key is the tool, the value the
+// command whose help mentions it. Every area task deletes the entries its move
+// clears; an entry that no longer appears in help fails the test.
+var allowedUntilMigrated = map[string]string{}
+
+// What the CLI's help says never names an MCP tool, migrated or not, and no
+// placeholder reaches it: checked on the help of every command of the real
+// root against every tool the real server lists.
 func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+
+	data, err := listTools(context.Background(), t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools []struct{ Name string }
+	if err := json.Unmarshal(data, &tools); err != nil {
+		t.Fatalf("decode tool list: %v", err)
+	}
+	if len(tools) < len(commands.Catalog()) {
+		t.Fatalf("the server lists %d tools, fewer than the %d operations", len(tools), len(commands.Catalog()))
+	}
+	// A tool name is a whole word: underscores are word characters, so
+	// get_character does not match inside get_character_ship.
+	patterns := map[string]*regexp.Regexp{}
+	for _, tool := range tools {
+		patterns[tool.Name] = regexp.MustCompile(`\b` + regexp.QuoteMeta(tool.Name) + `\b`)
+	}
 
 	var paths [][]string
 	var walk func(cmd *urfave.Command, path []string)
@@ -357,8 +383,10 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 		}
 	}
 
+	mentioned := map[string]bool{}
 	for _, path := range paths {
-		t.Run(strings.Join(append([]string{"neat"}, path...), " "), func(t *testing.T) {
+		command := strings.Join(append([]string{"neat"}, path...), " ")
+		t.Run(command, func(t *testing.T) {
 			stdout, stderr, code := runNeat(t, append(slices.Clone(path), "--help")...)
 			if code != 0 || stdout == "" {
 				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -366,12 +394,24 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 			if strings.Contains(stdout, "{{") {
 				t.Errorf("help shows an unrendered placeholder:\n%s", stdout)
 			}
-			for name := range table.Commands {
-				if strings.Contains(stdout, name) {
-					t.Errorf("help names the tool %s:\n%s", name, stdout)
+			for name, re := range patterns {
+				if !re.MatchString(stdout) {
+					continue
 				}
+				if want, ok := allowedUntilMigrated[name]; ok && want == command {
+					mentioned[name] = true
+					continue
+				}
+				t.Errorf("help names the tool %s:\n%s", name, stdout)
 			}
 		})
+	}
+	for name, command := range allowedUntilMigrated {
+		if _, ok := patterns[name]; !ok {
+			t.Errorf("allowedUntilMigrated lists %s, which is not a tool", name)
+		} else if !mentioned[name] {
+			t.Errorf("allowedUntilMigrated lists %s for %q, whose help no longer names it: delete the entry", name, command)
+		}
 	}
 }
 
@@ -866,5 +906,90 @@ func TestCLI_MissingScopeErrorFlagsParse(t *testing.T) {
 	}
 	if !strings.Contains(gotInput, `"scopeGroups":["wallet"]`) || !strings.Contains(gotInput, `"characterId":7`) {
 		t.Errorf("input = %s, want characterId 7 and scopeGroups [wallet]", gotInput)
+	}
+}
+
+// Input the update operation alone can judge wrong is the caller's mistake:
+// the CLI exits 2 with the message worded in flags and prints nothing on
+// stdout, and an MCP client reads the same text it always has.
+func TestCLI_UpdateBadInputExits2(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"nothing to change", []string{"--character-ids", "7"},
+			"update character details: give --account, --notes or renameAccount"},
+		{"account without characters", []string{"--account", "Main"},
+			"update character details: --account and --notes need --character-ids"},
+		{"notes without characters", []string{"--notes", "x"},
+			"update character details: --account and --notes need --character-ids"},
+		{"notes for two characters", []string{"--notes", "x", "--character-ids", "7", "--character-ids", "8"},
+			"update character details: notes belong to one character, but 2 were given"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			keyring.MockInit()
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+
+			stdout, stderr, code := runNeat(t, append([]string{"character", "update"}, tc.args...)...)
+			if code != 2 {
+				t.Fatalf("exit %d, want 2 (stderr %q)", code, stderr)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			var e struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimSpace(stderr)), &e); err != nil {
+				t.Fatalf("stderr %q is not one {\"error\"} line: %v", stderr, err)
+			}
+			if e.Error != tc.want {
+				t.Errorf("CLI error = %q, want %q", e.Error, tc.want)
+			}
+		})
+	}
+}
+
+// The same nothing-to-change input through MCP keeps its text and stays an
+// error result.
+func TestMCP_UpdateNothingToChangeText(t *testing.T) {
+	ops := character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations()
+	ctx := context.Background()
+	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
+	mcp.Register(s, ops)
+	st, ct := mcpsdk.NewInMemoryTransports()
+	ss, err := s.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := cs.Close(); err != nil {
+			t.Errorf("close client: %v", err)
+		}
+		if err := ss.Wait(); err != nil {
+			t.Errorf("wait server: %v", err)
+		}
+	})
+	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: "update_character_details", Arguments: map[string]any{"characterIds": []int{7}}})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if !res.IsError || len(res.Content) != 1 {
+		t.Fatalf("result = %+v, want one error content", res)
+	}
+	text, ok := res.Content[0].(*mcpsdk.TextContent)
+	if !ok {
+		t.Fatalf("content is %T, want *TextContent", res.Content[0])
+	}
+	const want = "update character details: give account, notes or renameAccount"
+	if text.Text != want {
+		t.Errorf("MCP error text = %q, want %q", text.Text, want)
 	}
 }
