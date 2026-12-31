@@ -9,6 +9,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/asset"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 )
@@ -61,14 +62,14 @@ type ListHaulShipsOutput struct {
 type haulShipOwner struct {
 	id     int32 // the character, or 0 for a corporation
 	name   string
-	assets []AssetItem
+	assets []asset.AssetItem
 }
 
 // rootOf follows an item up through the items holding it to the station,
 // structure or solar system they're all in. It returns that location's ID
 // and kind and the item directly holding this one, if any. A corporation
 // office is transparent: a ship in a corporation hangar has no holder.
-func rootOf(byID map[int64]AssetItem, a AssetItem) (loc int64, kind string, holder int64) {
+func rootOf(byID map[int64]asset.AssetItem, a asset.AssetItem) (loc int64, kind string, holder int64) {
 	cur := a
 	for seen := 0; seen <= len(byID); seen++ {
 		parent, ok := byID[cur.LocationID]
@@ -151,7 +152,7 @@ func listHaulShipsHandler[C plannerClient, P plannerPublicClient](userAgent stri
 				warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %v", c.Name, err))
 				continue
 			}
-			assets, truncated, err := allAssetPages(func(page int32) ([]AssetItem, int32, error) { return listAssets(ctx, client, page) })
+			assets, truncated, err := asset.AllPages(func(page int32) ([]asset.AssetItem, int32, error) { return asset.ListAssets(ctx, client, page) })
 			if err != nil {
 				warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %v", c.Name, err))
 				continue
@@ -162,12 +163,12 @@ func listHaulShipsHandler[C plannerClient, P plannerPublicClient](userAgent stri
 			owners = append(owners, haulShipOwner{c.ID, c.Name, assets})
 		}
 		if in.CorporationID != 0 {
-			var assets []AssetItem
+			var assets []asset.AssetItem
 			var truncated bool
 			client, err := p.esi(ctx, in.CorporationCharacterID)
 			if err == nil {
-				assets, truncated, err = allAssetPages(func(page int32) ([]AssetItem, int32, error) {
-					return listCorporationAssets(ctx, client, in.CorporationID, page)
+				assets, truncated, err = asset.AllPages(func(page int32) ([]asset.AssetItem, int32, error) {
+					return asset.ListCorporationAssets(ctx, client, in.CorporationID, page)
 				})
 			}
 			corp := fmt.Sprintf("corporation %d", in.CorporationID)
@@ -203,7 +204,7 @@ func listHaulShipsHandler[C plannerClient, P plannerPublicClient](userAgent stri
 // out of their assets and says where each is. warning is set when the names
 // the user gave their ships couldn't be read.
 func (p *planner) haulShips(ctx context.Context, cfg config.Config, o haulShipOwner, className map[int64]string, generators map[int64]bool, want map[string]bool) (ships []HaulShip, warning string, err error) {
-	byID := make(map[int64]AssetItem, len(o.assets))
+	byID := make(map[int64]asset.AssetItem, len(o.assets))
 	ids := make([]int64, 0, len(o.assets))
 	for _, a := range o.assets {
 		byID[a.ItemID] = a
@@ -289,7 +290,7 @@ func (p *planner) haulShips(ctx context.Context, cfg config.Config, o haulShipOw
 			for _, s := range chunk {
 				shipIDs = append(shipIDs, s.ItemID)
 			}
-			got, err := getAssetNames(ctx, client, shipIDs)
+			got, err := asset.ReadNames(ctx, client, shipIDs)
 			if err != nil {
 				warning = fmt.Sprintf("couldn't read the names of %s's ships, so they're left out: %v", o.name, err)
 				continue

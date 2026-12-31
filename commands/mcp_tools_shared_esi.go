@@ -6,12 +6,9 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 )
 
-// addAssetTools registers the asset tools.
+// addAssetTools registers the location asset tool; the asset package owns
+// the rest of the asset tools (see Operations).
 func addAssetTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListAssets(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddGetAssetNames(s, d.openESI, d.store)
-	mcp.AddListCorporationAssets(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddGetCorporationAssetNames(s, d.openESI, d.store)
 	mcp.AddListLocationAssets(s, d.userAgent, d.openESI, d.store, d.sde)
 }
 

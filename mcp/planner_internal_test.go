@@ -8,6 +8,7 @@ import (
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/asset"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 )
@@ -179,7 +180,7 @@ func stubImplants(p *planner, implants func(characterID int32) ([]int64, error))
 
 // stubAssets answers each character's assets, one page, with
 // assets(characterID), written the way list_assets reports them.
-func stubAssets(p *planner, assets func(characterID int32) ([]AssetItem, error)) {
+func stubAssets(p *planner, assets func(characterID int32) ([]asset.AssetItem, error)) {
 	addESILayer(p, func(id int32, f *fakeESI) {
 		f.assets = func(context.Context, int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
 			items, err := assets(id)
@@ -192,7 +193,7 @@ func stubAssets(p *planner, assets func(characterID int32) ([]AssetItem, error))
 }
 
 // toESIAssets writes assets the way ESI sends a character's.
-func toESIAssets(items []AssetItem) []esiapi.CharactersCharacterIdAssetsGetInner {
+func toESIAssets(items []asset.AssetItem) []esiapi.CharactersCharacterIdAssetsGetInner {
 	if items == nil {
 		return nil
 	}
@@ -206,7 +207,7 @@ func toESIAssets(items []AssetItem) []esiapi.CharactersCharacterIdAssetsGetInner
 
 // stubCorporationAssets answers a corporation's assets, one page, read
 // through any character.
-func stubCorporationAssets(p *planner, assets func(corporationID int64) ([]AssetItem, error)) {
+func stubCorporationAssets(p *planner, assets func(corporationID int64) ([]asset.AssetItem, error)) {
 	addESILayer(p, func(_ int32, f *fakeESI) {
 		f.corporationAssets = func(_ context.Context, corporationID int64, _ int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error) {
 			items, err := assets(corporationID)
@@ -225,7 +226,7 @@ func stubCorporationAssets(p *planner, assets func(corporationID int64) ([]Asset
 
 // stubAssetNames answers each character's item names with
 // names(characterID, itemIDs).
-func stubAssetNames(p *planner, names func(characterID int32, itemIDs []int64) ([]AssetName, error)) {
+func stubAssetNames(p *planner, names func(characterID int32, itemIDs []int64) ([]asset.AssetName, error)) {
 	addESILayer(p, func(id int32, f *fakeESI) {
 		f.assetNames = func(_ context.Context, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error) {
 			got, err := names(id, itemIDs)
@@ -472,4 +473,28 @@ func (f fakeCharacterFatigueESI) CharacterFatigue(ctx context.Context) (*esiapi.
 		return nil, errNotFaked
 	}
 	return f.characterFatigue(ctx)
+}
+
+// fakeAssetNamesESI fakes assetNamesESI; a nil assetNames fails as an unfaked call.
+type fakeAssetNamesESI struct {
+	assetNames func(ctx context.Context, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
+}
+
+func (f fakeAssetNamesESI) AssetNames(ctx context.Context, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error) {
+	if f.assetNames == nil {
+		return nil, errNotFaked
+	}
+	return f.assetNames(ctx, itemIDs)
+}
+
+// fakeCorporationAssetNamesESI fakes corporationAssetNamesESI; a nil corporationAssetNames fails as an unfaked call.
+type fakeCorporationAssetNamesESI struct {
+	corporationAssetNames func(ctx context.Context, corporationID int64, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
+}
+
+func (f fakeCorporationAssetNamesESI) CorporationAssetNames(ctx context.Context, corporationID int64, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error) {
+	if f.corporationAssetNames == nil {
+		return nil, errNotFaked
+	}
+	return f.corporationAssetNames(ctx, corporationID, itemIDs)
 }

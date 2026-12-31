@@ -11,6 +11,7 @@ import (
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	"github.com/zalando/go-keyring"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/asset"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde/sdetest"
@@ -30,16 +31,16 @@ func shipToolsEnv(t *testing.T) (*config.Store, *planner) {
 }
 
 func stubOwnedArk(p *planner) {
-	stubAssets(p, func(int32) ([]AssetItem, error) {
-		return []AssetItem{
+	stubAssets(p, func(int32) ([]asset.AssetItem, error) {
+		return []asset.AssetItem{
 			{ItemID: 500, TypeID: 28850, LocationID: 60003760, LocationFlag: "Hangar", Quantity: 1, IsSingleton: true},
 			{ItemID: 501, TypeID: 1319, LocationID: 500, LocationFlag: "LoSlot0", Quantity: 1, IsSingleton: true},
 			{ItemID: 502, TypeID: 1319, LocationID: 500, LocationFlag: "LoSlot1", Quantity: 1, IsSingleton: true},
 			{ItemID: 503, TypeID: 16273, LocationID: 500, LocationFlag: "Cargo", Quantity: 100},
 		}, nil
 	})
-	stubAssetNames(p, func(int32, []int64) ([]AssetName, error) {
-		return []AssetName{{ItemID: 500, Name: "Big Box"}}, nil
+	stubAssetNames(p, func(int32, []int64) ([]asset.AssetName, error) {
+		return []asset.AssetName{{ItemID: 500, Name: "Big Box"}}, nil
 	})
 }
 
@@ -178,8 +179,8 @@ func TestSaveHaulProfile_ShipMustMatchShipItem(t *testing.T) {
 func TestEstimateCyno_OwnedVentureCountsFuelAboard(t *testing.T) {
 	store, p := shipToolsEnv(t)
 	ozone := int64(242)
-	stubAssets(p, func(int32) ([]AssetItem, error) {
-		return []AssetItem{
+	stubAssets(p, func(int32) ([]asset.AssetItem, error) {
+		return []asset.AssetItem{
 			{ItemID: 600, TypeID: 32880, LocationID: 60003760, LocationFlag: "Hangar", Quantity: 1, IsSingleton: true},
 			{ItemID: 601, TypeID: 1319, LocationID: 600, LocationFlag: "LoSlot0", Quantity: 1, IsSingleton: true},
 			{ItemID: 602, TypeID: 31117, LocationID: 600, LocationFlag: "RigSlot0", Quantity: 1, IsSingleton: true},
@@ -189,7 +190,7 @@ func TestEstimateCyno_OwnedVentureCountsFuelAboard(t *testing.T) {
 			{ItemID: 606, TypeID: 16273, LocationID: 600, LocationFlag: "Cargo", Quantity: ozone},
 		}, nil
 	})
-	stubAssetNames(p, func(int32, []int64) ([]AssetName, error) { return nil, nil })
+	stubAssetNames(p, func(int32, []int64) ([]asset.AssetName, error) { return nil, nil })
 	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: {{SkillID: 21603, ActiveSkillLevel: 5}}})
 
 	_, out, err := estimateCynoHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, EstimateCynoInput{ShipSpec: ShipSpec{ShipItemID: 600}, LighterID: reconPilot, Cyno: "industrial", Lights: 2})
@@ -213,8 +214,8 @@ func TestEstimateCyno_OwnedVentureCountsFuelAboard(t *testing.T) {
 // load take two fills, the first load included, same as the hull by name.
 func TestEstimateCyno_OwnedEmptyHoldCountsFirstFill(t *testing.T) {
 	store, p := shipToolsEnv(t)
-	stubAssets(p, func(int32) ([]AssetItem, error) {
-		return []AssetItem{
+	stubAssets(p, func(int32) ([]asset.AssetItem, error) {
+		return []asset.AssetItem{
 			{ItemID: 600, TypeID: 32880, LocationID: 60003760, LocationFlag: "Hangar", Quantity: 1, IsSingleton: true},
 			{ItemID: 601, TypeID: 1319, LocationID: 600, LocationFlag: "LoSlot0", Quantity: 1, IsSingleton: true},
 			{ItemID: 602, TypeID: 31117, LocationID: 600, LocationFlag: "RigSlot0", Quantity: 1, IsSingleton: true},
@@ -223,7 +224,7 @@ func TestEstimateCyno_OwnedEmptyHoldCountsFirstFill(t *testing.T) {
 			{ItemID: 605, TypeID: 52694, LocationID: 600, LocationFlag: "HiSlot0", Quantity: 1, IsSingleton: true},
 		}, nil
 	})
-	stubAssetNames(p, func(int32, []int64) ([]AssetName, error) { return nil, nil })
+	stubAssetNames(p, func(int32, []int64) ([]asset.AssetName, error) { return nil, nil })
 	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: {{SkillID: 21603, ActiveSkillLevel: 5}}})
 
 	in := EstimateCynoInput{ShipSpec: ShipSpec{ShipItemID: 600}, LighterID: reconPilot, Cyno: "industrial", Lights: 2}

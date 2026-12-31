@@ -234,13 +234,13 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_assets` | `neat asset list` | `--character` | --page | read | tree |  |
-| `list_corporation_assets` | `neat asset list` | `--corporation` | --character (acting), --page | read | tree |  |
-| `get_asset_locations` | `neat asset locations lookup` | `--character` | --item-ids | read | tree |  |
-| `get_corporation_asset_locations` | `neat asset locations lookup` | `--corporation` | --character (acting), --item-ids | read | tree |  |
-| `get_asset_names` | `neat asset names lookup` | `--character` | --item-ids | read | tree |  |
-| `get_corporation_asset_names` | `neat asset names lookup` | `--corporation` | --character (acting), --item-ids | read | tree |  |
-| `list_corporation_container_logs` | `neat asset container-logs` |  | --corporation, --character (acting), --page | read | decided | Not in the tree. Container access logs are about who touched assets; alternative `corporation container-logs`. |
+| `list_assets` | `neat asset list` | `--character` | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_assets` | `neat asset list` | `--corporation` | --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_asset_locations` | `neat asset locations lookup` | `--character` | --item-ids | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_asset_locations` | `neat asset locations lookup` | `--corporation` | --character (acting), --item-ids | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_asset_names` | `neat asset names lookup` | `--character` | --item-ids | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_asset_names` | `neat asset names lookup` | `--corporation` | --character (acting), --item-ids | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_container_logs` | `neat asset container-logs` |  | --corporation, --character (acting), --page | read | decided | Not in the tree. Container access logs are about who touched assets; alternative `corporation container-logs`. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `contract` (9)
 

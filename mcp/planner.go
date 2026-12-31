@@ -39,6 +39,19 @@ type characterImplantsESI interface {
 	CharacterImplants(ctx context.Context) ([]int64, error)
 }
 
+// assetNamesESI is the ESI call that reads the custom names of a character's
+// items; the planner family names a character's ships and containers through
+// it.
+type assetNamesESI interface {
+	AssetNames(ctx context.Context, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
+}
+
+// corporationAssetNamesESI is the ESI call that reads the custom names of a
+// corporation's items; the planner family names its containers through it.
+type corporationAssetNamesESI interface {
+	CorporationAssetNames(ctx context.Context, corporationID int64, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
+}
+
 // plannerClient is the authenticated ESI calls the planner's reads make:
 // skills, contacts for standings, structure markets and details, implants,
 // industry jobs, blueprints and assets, each interface declared beside the

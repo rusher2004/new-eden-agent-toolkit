@@ -5,6 +5,7 @@ import (
 
 	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
+	"github.com/rusher2004/new-eden-agent-toolkit/asset"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/contact"
@@ -39,6 +40,7 @@ import (
 func Operations(d toolDeps) []operation.Operation {
 	types := universe.NewTypeNamer(d.sde, d.userAgent)
 	names := universe.NewNamer(d.sde, d.userAgent)
+	volumes := universe.NewTypeVolumer(d.sde, d.userAgent)
 	login := ssoLogin{clientID: d.clientID, userAgent: d.userAgent}
 	return slices.Concat(
 		accesslist.New(d.openESI, d.store).Operations(),
@@ -61,6 +63,7 @@ func Operations(d toolDeps) []operation.Operation {
 		sovereignty.New(d.openPublicESI, names).Operations(),
 		planet.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		wallet.New(d.openESI, d.store, types).Operations(),
+		asset.New(d.openESI, d.store, types, volumes).Operations(),
 	)
 }
 
