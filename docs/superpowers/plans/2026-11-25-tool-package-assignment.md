@@ -476,9 +476,9 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_fittings` | `neat fitting list` |  | --character | read | proposed |  |
-| `create_character_fitting` | `neat fitting create` |  | --character, --name, --description, --ship-type; --json for items | write | proposed |  |
-| `delete_character_fitting` | `neat fitting delete` |  | --character, --fitting | write | proposed |  |
+| `list_character_fittings` | `neat fitting list` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `create_character_fitting` | `neat fitting create` |  | --character, --name, --description, --ship-type; --json for items | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_character_fitting` | `neat fitting delete` |  | --character, --fitting | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `killmail` (3)
 

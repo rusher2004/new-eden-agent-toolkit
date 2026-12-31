@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -28,6 +29,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
@@ -281,6 +283,13 @@ func (fakeMemberESI) AllianceContactLabels(_ context.Context, allianceID int64) 
 	return []esiapi.AlliancesAllianceIdContactsLabelsGetInner{{LabelId: allianceID, LabelName: "from-alliance"}}, nil
 }
 
+func (fakeMemberESI) CharacterFittings(context.Context) ([]esiapi.CharactersCharacterIdFittingsGetInner, error) {
+	return []esiapi.CharactersCharacterIdFittingsGetInner{{
+		FittingId: 1, ShipTypeId: 587, Name: "Fit <&>",
+		Items: []esiapi.CharactersCharacterIdFittingsGetInnerItemsInner{{Flag: "HiSlot0", Quantity: 1, TypeId: 588}},
+	}}, nil
+}
+
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
 	name := "Director"
 	return []esiapi.CharactersCharacterIdTitlesGetInner{{Name: &name}}, nil
@@ -399,6 +408,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		contract.New(func(context.Context, int32) (*fakeContractESI, error) { return &fakeContractESI{}, nil },
 			func() *esi.Client { return nil }, onePilot{}, numberedNames{}).Operations(),
 		contact.New(member, onePilot{}).Operations(),
+		fitting.New(member, onePilot{}, numberedNames{}).Operations(),
 	)
 
 	for _, tc := range []struct {
@@ -442,6 +452,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"killmailHash":"from-corporation"`},
 		{"killmail get --killmail 5 --killmail-hash abc", "get_killmail",
 			map[string]any{"killmailId": 5, "killmailHash": "abc"}, `"moonName":"moon 40000001"`},
+		{"fitting list --character 7", "list_character_fittings", map[string]any{"characterId": 7}, `"typeName":"type 588"`},
 		{"contact list --character 7", "list_character_contacts", map[string]any{"characterId": 7}, `"contactId":101,`},
 		{"contact list --corporation 2 --character 7 --page 3", "list_corporation_contacts",
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"contactType":"corporation"`},
@@ -1612,6 +1623,171 @@ func TestMCP_ContactWriteDescriptions(t *testing.T) {
 		"remove_character_contacts": "Remove contacts from a character's contact list — this deletes contacts on EVE's server.",
 	}
 	for _, op := range contactOps(&recordingContactESI{}, &opened) {
+		text, ok := want[op.Name]
+		if !ok {
+			continue
+		}
+		if op.Description != text || op.Kind != operation.Write {
+			t.Errorf("%s: description %q kind %v, want %q and Write", op.Name, op.Description, op.Kind, text)
+		}
+		delete(want, op.Name)
+	}
+	for name := range want {
+		t.Errorf("no operation %s", name)
+	}
+}
+
+// recordingFittingESI answers the fitting calls and records every write.
+type recordingFittingESI struct {
+	calls       []string
+	description string
+	name        string
+	shipTypeID  int64
+	items       []esiapi.PostCharactersCharacterIdFittingsRequestItemsInner
+	fittingID   int64
+}
+
+func (r *recordingFittingESI) CharacterFittings(context.Context) ([]esiapi.CharactersCharacterIdFittingsGetInner, error) {
+	r.calls = append(r.calls, "list")
+	return nil, nil
+}
+
+func (r *recordingFittingESI) CreateCharacterFitting(_ context.Context, description string, items []esiapi.PostCharactersCharacterIdFittingsRequestItemsInner, name string, shipTypeID int64) (int64, error) {
+	r.calls = append(r.calls, "create")
+	r.description, r.items, r.name, r.shipTypeID = description, items, name, shipTypeID
+	return 4242, nil
+}
+
+func (r *recordingFittingESI) DeleteCharacterFitting(_ context.Context, fittingID int64) error {
+	r.calls = append(r.calls, "delete")
+	r.fittingID = fittingID
+	return nil
+}
+
+// fittingOps builds the fitting operations over r; opened records the
+// characters whose client was built.
+func fittingOps(r *recordingFittingESI, opened *[]int32) []operation.Operation {
+	return fitting.New(func(_ context.Context, id int32) (*recordingFittingESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}, onePilot{}, numberedNames{}).Operations()
+}
+
+// A fitting's items go through --json, which takes the whole input, and send
+// ESI what the same call through MCP sends; the JSON answered is the same.
+func TestCLIAndMCPCreateFittingTheSame(t *testing.T) {
+	const input = `{"characterId":7,"description":"PvP fit","name":"My Fit","shipTypeId":600,` +
+		`"items":[{"flag":"HiSlot0","quantity":1,"typeId":2456},{"flag":"Cargo","quantity":5,"typeId":34}]}`
+	var args map[string]any
+	if err := json.Unmarshal([]byte(input), &args); err != nil {
+		t.Fatalf("decode input: %v", err)
+	}
+	var viaCLI, viaMCP recordingFittingESI
+	var opened []int32
+	fromCLI := throughCLI(t, cli.DefaultTable(), fittingOps(&viaCLI, &opened), "fitting", "create", "--json", input)
+	fromMCP := throughMCP(t, fittingOps(&viaMCP, &opened), "create_character_fitting", args)
+	if fromCLI != fromMCP {
+		t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+	}
+	if !slices.Equal(viaCLI.calls, []string{"create"}) || !slices.Equal(viaMCP.calls, []string{"create"}) {
+		t.Fatalf("writes: CLI %v, MCP %v, want one create each", viaCLI.calls, viaMCP.calls)
+	}
+	if viaCLI.description != "PvP fit" || viaCLI.name != "My Fit" || viaCLI.shipTypeID != 600 || len(viaCLI.items) != 2 || viaCLI.items[1].Flag != "Cargo" || viaCLI.items[1].Quantity != 5 || viaCLI.items[1].TypeId != 34 {
+		t.Errorf("CLI sent %+v, want the whole fitting with both items", viaCLI)
+	}
+	if !reflect.DeepEqual(viaCLI, viaMCP) {
+		t.Errorf("CLI sent %+v, MCP sent %+v, want the same", viaCLI, viaMCP)
+	}
+}
+
+// Flags cannot give the items, so a create from flags alone is a usage error
+// before any client is opened, and the help says items need --json.
+func TestCLI_FittingCreateNeedsItemsThroughJSON(t *testing.T) {
+	var opened []int32
+	r := &recordingFittingESI{}
+	stdout, stderr, code := exitOf(t, fittingOps(r, &opened), "fitting", "create", "--character", "7", "--name", "x", "--description", "y", "--ship-type", "600")
+	if code != 2 || stdout != "" {
+		t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "items") {
+		t.Errorf("stderr %q does not name items", stderr)
+	}
+	if len(opened) != 0 || len(r.calls) != 0 {
+		t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+	}
+	help, _, _ := exitOf(t, fittingOps(r, &opened), "fitting", "create", "--help")
+	if !strings.Contains(help, "items") || !strings.Contains(help, "--json") {
+		t.Errorf("help does not say items come through --json:\n%s", help)
+	}
+}
+
+// fitting delete needs --fitting: a usage error naming it, and nothing is
+// opened or deleted.
+func TestCLI_FittingDeleteNeedsFitting(t *testing.T) {
+	var opened []int32
+	r := &recordingFittingESI{}
+	stdout, stderr, code := exitOf(t, fittingOps(r, &opened), "fitting", "delete", "--character", "7")
+	if code != 2 || stdout != "" {
+		t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "--fitting") {
+		t.Errorf("stderr %q does not name --fitting", stderr)
+	}
+	if len(opened) != 0 || len(r.calls) != 0 {
+		t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+	}
+}
+
+func TestCLIAndMCPDeleteFittingTheSame(t *testing.T) {
+	var viaCLI, viaMCP recordingFittingESI
+	var opened []int32
+	fromCLI := throughCLI(t, cli.DefaultTable(), fittingOps(&viaCLI, &opened), "fitting", "delete", "--character", "7", "--fitting", "12345")
+	fromMCP := throughMCP(t, fittingOps(&viaMCP, &opened), "delete_character_fitting", map[string]any{"characterId": 7, "fittingId": 12345})
+	if fromCLI != fromMCP {
+		t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+	}
+	if !slices.Equal(viaCLI.calls, []string{"delete"}) || !slices.Equal(viaMCP.calls, []string{"delete"}) || viaCLI.fittingID != 12345 || viaMCP.fittingID != 12345 {
+		t.Errorf("deletes: CLI %v (%d), MCP %v (%d), want one delete of 12345 each", viaCLI.calls, viaCLI.fittingID, viaMCP.calls, viaMCP.fittingID)
+	}
+}
+
+// Help of the fitting writes shows what they change on EVE's server and opens
+// nothing: HOME is a file, so touching ~/.neat would fail.
+func TestCLI_FittingWriteHelpOpensNothing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.WriteFile(home, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("write HOME file: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	for command, want := range map[string]string{
+		"create": "creates a new fitting on EVE's server",
+		"delete": "deletes the fitting on EVE's server",
+	} {
+		t.Run(command, func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, "fitting", command, "--help")
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if !strings.Contains(stdout, want) {
+				t.Errorf("help lacks %q:\n%s", want, stdout)
+			}
+			if strings.Contains(stdout, "confirm") {
+				t.Errorf("help of a write command mentions a confirmation:\n%s", stdout)
+			}
+		})
+	}
+}
+
+// The fitting writes keep the MCP texts and the Write kind they had as tools.
+func TestMCP_FittingWriteDescriptions(t *testing.T) {
+	var opened []int32
+	want := map[string]string{
+		"create_character_fitting": "Save a new ship fitting for a logged-in character — this creates a new fitting on EVE's server.",
+		"delete_character_fitting": "Delete one of a logged-in character's saved ship fittings — this deletes the fitting on EVE's server.",
+	}
+	for _, op := range fittingOps(&recordingFittingESI{}, &opened) {
 		text, ok := want[op.Name]
 		if !ok {
 			continue

@@ -98,6 +98,10 @@ func DefaultTable() Table {
 			"update_character_contacts":       {Path: []string{"contact", "update"}},
 			"remove_character_contacts":       {Path: []string{"contact", "remove"}},
 
+			"list_character_fittings":  {Path: []string{"fitting", "list"}},
+			"create_character_fitting": {Path: []string{"fitting", "create"}},
+			"delete_character_fitting": {Path: []string{"fitting", "delete"}},
+
 			"list_incursions": {Path: []string{"incursion", "list"}},
 
 			"list_insurance_prices": {Path: []string{"insurance", "prices"}},
@@ -129,6 +133,7 @@ func DefaultTable() Table {
 			"contract public":        "the public contracts in a region, their items and bids",
 			"corporation":            "a corporation's details, members, roles, titles, medals, standings, divisions, shareholders and facilities",
 			"corporation npc":        "NPC corporations",
+			"fitting":                "a character's saved ship fittings, saving a new one and deleting one",
 			"incursion":              "the incursions currently active",
 			"insurance":              "insurance prices for every insurable ship",
 			"killmail":               "recent killmails of a character or corporation, and one killmail's details",

@@ -9,6 +9,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/contact"
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
+	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
@@ -42,6 +43,7 @@ func Operations(d toolDeps) []operation.Operation {
 		contact.New(d.openESI, d.store).Operations(),
 		contract.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 		corporation.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
+		fitting.New(d.openESI, d.store, types).Operations(),
 		incursion.New(d.openPublicESI, names).Operations(),
 		insurance.New(d.openPublicESI, types).Operations(),
 		killmail.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),

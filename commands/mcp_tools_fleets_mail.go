@@ -6,13 +6,6 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 )
 
-// addFittingsTools registers the ship fitting tools.
-func addFittingsTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListCharacterFittings(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddCreateCharacterFitting(s, d.openESI, d.store)
-	mcp.AddDeleteCharacterFitting(s, d.openESI, d.store)
-}
-
 // addFleetTools registers the fleet tools.
 func addFleetTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetCharacterFleet(s, d.openESI, d.store)
