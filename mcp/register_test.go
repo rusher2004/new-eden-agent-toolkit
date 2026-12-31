@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -67,7 +68,9 @@ func sessionWith(t *testing.T, s *mcpsdk.Server, opts *mcpsdk.ClientOptions) *mc
 		if err := cs.Close(); err != nil {
 			t.Errorf("close client session: %v", err)
 		}
-		if err := ss.Wait(); err != nil {
+		// The client may close once it has the whole reply, before the server
+		// has written the trailing newline to the unbuffered in-memory pipe.
+		if err := ss.Wait(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
 			t.Errorf("wait server session: %v", err)
 		}
 	})

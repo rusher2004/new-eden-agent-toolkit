@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -139,6 +140,18 @@ func throughCLI(t *testing.T, table cli.Table, ops []operation.Operation, args .
 	return strings.TrimSuffix(stdout.String(), "\n")
 }
 
+// waitServer waits for ss to end after its client closed. The in-memory pipe
+// is unbuffered, and a reply of some sizes fills the client's read buffer just
+// before its trailing newline: the client then has the whole reply and may
+// close before the server has written that newline. That closed pipe is not a
+// failure.
+func waitServer(t *testing.T, ss *mcpsdk.ServerSession) {
+	t.Helper()
+	if err := ss.Wait(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("wait server: %v", err)
+	}
+}
+
 // throughMCP calls tool on a server holding ops and returns the JSON text of
 // its result, after checking that the structured content is the same value.
 func throughMCP(t *testing.T, ops []operation.Operation, tool string, args map[string]any) string {
@@ -159,9 +172,7 @@ func throughMCP(t *testing.T, ops []operation.Operation, tool string, args map[s
 		if err := cs.Close(); err != nil {
 			t.Errorf("close client: %v", err)
 		}
-		if err := ss.Wait(); err != nil {
-			t.Errorf("wait server: %v", err)
-		}
+		waitServer(t, ss)
 	})
 	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
@@ -1693,9 +1704,7 @@ func TestMCP_UpdateNothingToChangeText(t *testing.T) {
 		if err := cs.Close(); err != nil {
 			t.Errorf("close client: %v", err)
 		}
-		if err := ss.Wait(); err != nil {
-			t.Errorf("wait server: %v", err)
-		}
+		waitServer(t, ss)
 	})
 	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: "update_character_details", Arguments: map[string]any{"characterIds": []int{7}}})
 	if err != nil {
