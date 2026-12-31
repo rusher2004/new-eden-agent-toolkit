@@ -102,3 +102,56 @@ func TestScopeCheckTransport(t *testing.T) {
 		})
 	}
 }
+
+// fakeNames words operations and inputs as a CLI would.
+type fakeNames struct{}
+
+func (fakeNames) Op(name string) string {
+	if name == "add_character" {
+		return "neat character add"
+	}
+	return name
+}
+
+func (fakeNames) Input(op, field string) string {
+	if op == "add_character" && field == "characterId" {
+		return "--character"
+	}
+	if op == "add_character" && field == "scopeGroups" {
+		return "--scope-groups"
+	}
+	return field
+}
+
+type plainNames struct{}
+
+func (plainNames) Op(name string) string        { return name }
+func (plainNames) Input(_, field string) string { return field }
+
+func TestMissingScopeError_ErrorFor(t *testing.T) {
+	e := &esi.MissingScopeError{CharacterID: 1001, Scope: "esi-wallet.read_character_wallet.v1", Group: "wallet"}
+	if got := e.ErrorFor(plainNames{}); got != e.Error() {
+		t.Errorf("ErrorFor(plain) = %q, want Error() %q", got, e.Error())
+	}
+	want := `character 1001 hasn't granted neat the ESI scope esi-wallet.read_character_wallet.v1 (scope group "wallet"). ` +
+		`Ask the user whether to grant it; if they agree, call add_character with characterId 1001 and scopeGroups ["wallet"] ` +
+		`and have them log in as that character. Their existing scopes are kept.`
+	if e.Error() != want {
+		t.Errorf("Error() = %q, want %q", e.Error(), want)
+	}
+	got := e.ErrorFor(fakeNames{})
+	for _, s := range []string{"neat character add", "--character 1001", "and --scope-groups wallet "} {
+		if !strings.Contains(got, s) {
+			t.Errorf("ErrorFor(cli) = %q, lacks %q", got, s)
+		}
+	}
+	if strings.Contains(got, `["wallet"]`) {
+		t.Errorf("ErrorFor(cli) = %q keeps the JSON array form", got)
+	}
+	if !strings.Contains(e.ErrorFor(plainNames{}), `scopeGroups ["wallet"]`) {
+		t.Errorf("ErrorFor(plain) = %q lost the array form", e.ErrorFor(plainNames{}))
+	}
+	if strings.Contains(got, "add_character") || strings.Contains(got, "characterId") {
+		t.Errorf("ErrorFor(cli) = %q still holds tool wording", got)
+	}
+}

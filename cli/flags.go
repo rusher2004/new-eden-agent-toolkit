@@ -2,7 +2,9 @@ package cli
 
 import (
 	"fmt"
+	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -18,18 +20,34 @@ const (
 	prettyFlag = "pretty"
 )
 
+// kebabCase is what a renamed flag must look like.
+var kebabCase = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
 var reservedFlags = []string{jsonFlag, prettyFlag, "help", "h"}
 
 // inputFlag is one flag derived from a field of an operation's input.
 type inputFlag struct {
 	name     string // flag name, without dashes
 	jsonName string // the field's key in the input object
-	flag     urfave.Flag
+	usage    string // the field's description, without "(required)"
+	required bool
+	typ      reflect.Type // the field's type, without its pointer
+}
+
+// urfaveFlag is the flag as a command of its own operation shows it.
+func (f inputFlag) urfaveFlag() urfave.Flag {
+	usage := f.usage
+	if f.required {
+		usage = strings.TrimSpace(usage + " (required)")
+	}
+	return flagFor(f.name, usage, f.typ)
 }
 
 // inputFlags derives a flag for each scalar or scalar-slice field of op's
 // input struct. Other fields get no flag; they are reachable through --json.
-func inputFlags(op operation.Operation) ([]inputFlag, error) {
+// renames gives a field's flag name where the derived one isn't wanted. n
+// words the placeholders in each flag's usage.
+func inputFlags(op operation.Operation, renames map[string]string, n operation.Names) ([]inputFlag, error) {
 	rt := op.InputType
 	if rt != nil && rt.Kind() == reflect.Pointer {
 		rt = rt.Elem()
@@ -39,6 +57,7 @@ func inputFlags(op operation.Operation) ([]inputFlag, error) {
 	}
 	schema := op.InputSchema()
 	var flags []inputFlag
+	renamed := map[string]bool{}
 	owner := map[string]string{} // flag name -> JSON name that produced it
 	var walk func(rt reflect.Type) error
 	walk = func(rt reflect.Type) error {
@@ -64,32 +83,47 @@ func inputFlags(op operation.Operation) ([]inputFlag, error) {
 			if jsonName == "" {
 				jsonName = field.Name
 			}
-			name, usage := flagName(jsonName, ft), ""
+			if ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			f := inputFlag{name: flagName(jsonName, ft), jsonName: jsonName, typ: ft}
+			rename, isRenamed := renames[jsonName]
+			if isRenamed {
+				f.name = rename
+			}
 			if schema != nil {
 				if prop := schema.Properties[jsonName]; prop != nil {
-					usage = prop.Description
+					f.usage = operation.Render(prop.Description, n)
 				}
-				if slices.Contains(schema.Required, jsonName) {
-					usage = strings.TrimSpace(usage + " (required)")
-				}
+				f.required = slices.Contains(schema.Required, jsonName)
 			}
-			f := flagFor(name, usage, ft)
-			if f == nil {
+			if f.urfaveFlag() == nil {
 				continue
 			}
-			if slices.Contains(reservedFlags, name) {
-				return fmt.Errorf("operation %q: input field %q would take the reserved flag --%s", op.Name, jsonName, name)
+			if isRenamed {
+				renamed[jsonName] = true
+				if !kebabCase.MatchString(f.name) {
+					return fmt.Errorf("operation %q: input field %q renamed to --%s, which is not kebab-case (lowercase letters, digits, single hyphens)", op.Name, jsonName, f.name)
+				}
 			}
-			if other, dup := owner[name]; dup {
-				return fmt.Errorf("operation %q: input fields %q and %q both become flag --%s", op.Name, other, jsonName, name)
+			if slices.Contains(reservedFlags, f.name) {
+				return fmt.Errorf("operation %q: input field %q would take the reserved flag --%s", op.Name, jsonName, f.name)
 			}
-			owner[name] = jsonName
-			flags = append(flags, inputFlag{name: name, jsonName: jsonName, flag: f})
+			if other, dup := owner[f.name]; dup {
+				return fmt.Errorf("operation %q: input fields %q and %q both become flag --%s", op.Name, other, jsonName, f.name)
+			}
+			owner[f.name] = jsonName
+			flags = append(flags, f)
 		}
 		return nil
 	}
 	if err := walk(rt); err != nil {
 		return nil, err
+	}
+	for _, field := range slices.Sorted(maps.Keys(renames)) {
+		if !renamed[field] {
+			return nil, fmt.Errorf("operation %q: flag rename for %q, which is not an input field with a flag", op.Name, field)
+		}
 	}
 	return flags, nil
 }

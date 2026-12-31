@@ -95,7 +95,7 @@ Not merges: `find_owned_blueprints`, `check_material_stock` and `plan_build` are
 
 ## Verb-set note
 
-The spec's rules say verbs come from a fixed set (`list`, `get`, `save`, `delete`, `add`, `update`, `remove`, `create`, `plan`, `estimate`, `check`, `find`, `compare`, `validate`, `lookup`, `resolve`) and that a test rejects any other, but the approved tree itself uses bare resource names as leaves (`loyalty points`, `loyalty store-offers`, `character roles`, `wallet balance`, `market prices`, `skill queue`, ...) and compound leaves (`industry plan-build`, `industry check-skills`, `ship estimate-hold`). The CLI foundation followed the approved tree and doesn't test a verb set (`cli.Paths` has `loyalty points`). This table does the same: bare nouns where the tree uses them, verbs where it does, and the same style for proposed leaves. It also proposes a few leaves that are neither: `mail send`, `calendar respond`, `industry profile describe|calibrate` (in the tree), `game open ...` and `game waypoint`. If a verb test is wanted later, it has to allow bare nouns or the tree changes.
+The spec's rules say verbs come from a fixed set (`list`, `get`, `save`, `delete`, `add`, `update`, `remove`, `create`, `plan`, `estimate`, `check`, `find`, `compare`, `validate`, `lookup`, `resolve`) and that a test rejects any other, but the approved tree itself uses bare resource names as leaves (`loyalty points`, `loyalty store-offers`, `character roles`, `wallet balance`, `market prices`, `skill queue`, ...) and compound leaves (`industry plan-build`, `industry check-skills`, `ship estimate-hold`). The CLI foundation followed the approved tree and doesn't test a verb set (`Table.Commands` has `loyalty points`). This table does the same: bare nouns where the tree uses them, verbs where it does, and the same style for proposed leaves. It also proposes a few leaves that are neither: `mail send`, `calendar respond`, `industry profile describe|calibrate` (in the tree), `game open ...` and `game waypoint`. If a verb test is wanted later, it has to allow bare nouns or the tree changes.
 
 ## Open questions
 
@@ -257,8 +257,8 @@ The spec's rules say verbs come from a fixed set (`list`, `get`, `save`, `delete
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_loyalty_points` | `neat loyalty points` |  | --character | read | tree | Migrated (cli.Paths). |
-| `list_loyalty_store_offers` | `neat loyalty store-offers` |  | --corporation (public) | read | tree | Migrated (cli.Paths). |
+| `list_character_loyalty_points` | `neat loyalty points` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_loyalty_store_offers` | `neat loyalty store-offers` |  | --corporation (public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `build` (24)
 

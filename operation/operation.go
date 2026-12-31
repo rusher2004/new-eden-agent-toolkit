@@ -64,6 +64,11 @@ type Operation struct {
 // removed, resolved with ValidateDefaults; an In of type any gets
 // {"type":"object"}, and an Out of type any gets no output schema.
 //
+// Descriptions may refer to other operations and inputs with {{op name}} and
+// {{in name.field}}, which each adapter words for itself (see Render). New
+// panics on a malformed placeholder, in the description or in any description
+// in the schemas.
+//
 // New panics when a schema can't be derived or resolved (for example a
 // self-referential type, or an unsupported field type such as a channel).
 // That is what the SDK's AddTool does for the same types, and operations are
@@ -90,7 +95,7 @@ func New[In, Out any](name, description string, kind Kind, run func(context.Cont
 		}
 	}
 
-	return Operation{
+	op := Operation{
 		Name:        name,
 		Description: description,
 		Kind:        kind,
@@ -118,6 +123,10 @@ func New[In, Out any](name, description string, kind Kind, run func(context.Cont
 			return in, nil
 		},
 	}
+	if err := checkPlaceholders(op); err != nil {
+		panic(fmt.Sprintf("operation.New: %q: %v", name, err))
+	}
+	return op
 }
 
 // schemaFor derives and resolves T's schema the way the SDK's setSchema does.

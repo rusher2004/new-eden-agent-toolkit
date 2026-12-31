@@ -27,11 +27,12 @@ func TestCLIPathsCoverOperations(t *testing.T) {
 		if strings.TrimSpace(op.Description) == "" {
 			t.Errorf("%s has no description", op.Name)
 		}
-		path, ok := table.Paths[op.Name]
+		cmd, ok := table.Commands[op.Name]
 		if !ok {
 			t.Errorf("%s has no entry in the cli table", op.Name)
 			continue
 		}
+		path := cmd.Path
 		if len(path) < 2 {
 			t.Errorf("%s: path %q needs a group and a leaf", op.Name, path)
 			continue
@@ -76,8 +77,8 @@ func parityOp() operation.Operation {
 
 func TestCLIAndMCPReturnTheSameJSON(t *testing.T) {
 	table := cli.Table{
-		Paths:  map[string][]string{"parity_demo": {"parity", "demo"}},
-		Groups: map[string]string{"parity": "parity demo"},
+		Commands: map[string]cli.Command{"parity_demo": {Path: []string{"parity", "demo"}}},
+		Groups:   map[string]string{"parity": "parity demo"},
 	}
 	ops := []operation.Operation{parityOp()}
 
