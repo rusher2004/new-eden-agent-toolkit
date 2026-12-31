@@ -6,7 +6,7 @@ MCP tool names, schemas and behavior don't change under any answer. These decide
 
 ## What is left (before the decisions)
 
-44 of 277 tools have moved; 233 remain, 42 of them were marked NEEDS DECISION (all now decided). The decisions changed the area sizes: build 20, mining 4 (new), structure 13, mercenaryden 4, route 5, universe 28.
+44 of 277 tools had moved when this table was written; 233 remained, 42 of them marked NEEDS DECISION (all now decided). Plan 3 has since moved 56 more (`accesslist`, `alliance`, `asset`, `clone`, `contact`, `fitting`, `incursion`, `insurance`, `killmail`, `location`, `planet`, `project`, `search`, `skill`, `sovereignty` and `wallet`): 100 of 277 have moved and 177 remain. The table below is the state before that. The decisions changed the area sizes: build 20, mining 4 (new), structure 13, mercenaryden 4, route 5, universe 28.
 
 | Area (package) | Tools left | Needing a decision | Questions |
 |---|---:|---:|---|
