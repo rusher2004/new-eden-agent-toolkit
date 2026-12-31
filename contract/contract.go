@@ -118,26 +118,6 @@ func (s *Service) Operations() []operation.Operation {
 	}
 }
 
-// open returns the ESI client of the logged-in character a lookup acts as. An
-// unknown character fails with character.ErrNotFound before any client is
-// opened. what names the lookup in errors ("list character contracts"); a
-// config load error is returned as character.Known words it, which already
-// says what failed.
-func (s *Service) open(ctx context.Context, characterID int32, what string) (characterESI, error) {
-	found, err := character.Known(s.characters, characterID)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, fmt.Errorf("%s for character %d: %w", what, characterID, character.ErrNotFound)
-	}
-	client, err := s.openCharacter(ctx, characterID)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", what, err)
-	}
-	return client, nil
-}
-
 // pageShown is the page number a result reports for the page asked for: ESI
 // answers an omitted page with page 1.
 func pageShown(page int32) int32 { return max(page, 1) }
@@ -247,7 +227,7 @@ type CharacterContractsOutput struct {
 // CharacterContracts lists one page of a character's contracts.
 func (s *Service) CharacterContracts(ctx context.Context, in CharacterContractsInput) (CharacterContractsOutput, error) {
 	const what = "list character contracts"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return CharacterContractsOutput{}, err
 	}
@@ -286,7 +266,7 @@ type CharacterBidsOutput struct {
 // CharacterBids lists the bids on one of a character's contracts.
 func (s *Service) CharacterBids(ctx context.Context, in CharacterBidsInput) (CharacterBidsOutput, error) {
 	const what = "list character contract bids"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return CharacterBidsOutput{}, err
 	}
@@ -314,7 +294,7 @@ type CharacterItemsOutput struct {
 // their types.
 func (s *Service) CharacterItems(ctx context.Context, in CharacterItemsInput) (CharacterItemsOutput, error) {
 	const what = "list character contract items"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return CharacterItemsOutput{}, err
 	}
@@ -346,7 +326,7 @@ type CorporationContractsOutput struct {
 // CorporationContracts lists one page of a corporation's contracts.
 func (s *Service) CorporationContracts(ctx context.Context, in CorporationContractsInput) (CorporationContractsOutput, error) {
 	const what = "list corporation contracts"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return CorporationContractsOutput{}, err
 	}
@@ -391,7 +371,7 @@ type CorporationBidsOutput struct {
 // contracts.
 func (s *Service) CorporationBids(ctx context.Context, in CorporationBidsInput) (CorporationBidsOutput, error) {
 	const what = "list corporation contract bids"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return CorporationBidsOutput{}, err
 	}
@@ -421,7 +401,7 @@ type CorporationItemsOutput struct {
 // naming their types.
 func (s *Service) CorporationItems(ctx context.Context, in CorporationItemsInput) (CorporationItemsOutput, error) {
 	const what = "list corporation contract items"
-	client, err := s.open(ctx, in.CharacterID, what)
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return CorporationItemsOutput{}, err
 	}

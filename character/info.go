@@ -122,25 +122,6 @@ func (i *Info) Operations() []operation.Operation {
 	}
 }
 
-// open returns a logged-in character's ESI client. An unknown character fails
-// with ErrNotFound before any client is opened. what names the lookup in
-// errors ("list character medals"); a config load error is returned as Known
-// words it, which already says what failed.
-func (i *Info) open(ctx context.Context, characterID int32, what string) (characterESI, error) {
-	found, err := Known(i.characters, characterID)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, fmt.Errorf("%s for character %d: %w", what, characterID, ErrNotFound)
-	}
-	client, err := i.openCharacter(ctx, characterID)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", what, err)
-	}
-	return client, nil
-}
-
 // --- get_character (public) ---
 
 type GetInput struct {
@@ -324,7 +305,7 @@ type AgentsResearchOutput struct {
 // skill each one researches.
 func (i *Info) AgentsResearch(ctx context.Context, in AgentsResearchInput) (AgentsResearchOutput, error) {
 	const what = "list character agents research"
-	client, err := i.open(ctx, in.CharacterID, what)
+	client, err := Open(ctx, i.characters, i.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return AgentsResearchOutput{}, err
 	}
@@ -378,7 +359,7 @@ type MedalsOutput struct {
 // Medals lists the medals a logged-in character has been given.
 func (i *Info) Medals(ctx context.Context, in MedalsInput) (MedalsOutput, error) {
 	const what = "list character medals"
-	client, err := i.open(ctx, in.CharacterID, what)
+	client, err := Open(ctx, i.characters, i.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return MedalsOutput{}, err
 	}
@@ -424,7 +405,7 @@ type NotificationsOutput struct {
 // Notifications lists a logged-in character's notifications.
 func (i *Info) Notifications(ctx context.Context, in NotificationsInput) (NotificationsOutput, error) {
 	const what = "list character notifications"
-	client, err := i.open(ctx, in.CharacterID, what)
+	client, err := Open(ctx, i.characters, i.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return NotificationsOutput{}, err
 	}
@@ -462,7 +443,7 @@ type NotificationContactsOutput struct {
 // others adding them as a contact.
 func (i *Info) NotificationContacts(ctx context.Context, in NotificationContactsInput) (NotificationContactsOutput, error) {
 	const what = "list character notification contacts"
-	client, err := i.open(ctx, in.CharacterID, what)
+	client, err := Open(ctx, i.characters, i.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return NotificationContactsOutput{}, err
 	}
@@ -494,7 +475,7 @@ type RolesOutput struct {
 // Roles returns a logged-in character's roles in its corporation.
 func (i *Info) Roles(ctx context.Context, in RolesInput) (RolesOutput, error) {
 	const what = "get character roles"
-	client, err := i.open(ctx, in.CharacterID, what)
+	client, err := Open(ctx, i.characters, i.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return RolesOutput{}, err
 	}
@@ -526,7 +507,7 @@ type StandingsOutput struct {
 // corporations and factions.
 func (i *Info) Standings(ctx context.Context, in StandingsInput) (StandingsOutput, error) {
 	const what = "list character standings"
-	client, err := i.open(ctx, in.CharacterID, what)
+	client, err := Open(ctx, i.characters, i.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return StandingsOutput{}, err
 	}
@@ -560,7 +541,7 @@ type TitlesOutput struct {
 // Titles lists the corporation titles a logged-in character holds.
 func (i *Info) Titles(ctx context.Context, in TitlesInput) (TitlesOutput, error) {
 	const what = "list character titles"
-	client, err := i.open(ctx, in.CharacterID, what)
+	client, err := Open(ctx, i.characters, i.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return TitlesOutput{}, err
 	}
