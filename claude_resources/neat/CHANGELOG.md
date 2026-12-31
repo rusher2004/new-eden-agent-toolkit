@@ -6,6 +6,7 @@
 ## 0.23.0
 - The command line preview gains `neat character`: `list`, `add`, `update`, `remove` and `scope-groups` manage the characters logged in to neat, and `get`, `roles`, `titles`, `medals`, `standings`, `notifications`, `contact-notifications`, `portrait`, `corporation-history`, `agents-research` and `affiliations lookup` look things up about a character. They print the same JSON as the matching tools. Run `neat character --help` for the list.
 - Run the commands that change saved characters (`add`, `update` and `remove`) one at a time, and not while Claude or another neat is running: two copies of neat saving at once can lose one of the changes. A later version will lift this.
+- Access you grant or remove with `neat character add` or `remove` reaches a neat that is already running, such as Claude's, on its next call, with no restart.
 - Adding a character now says where the login page is as soon as it's up, for when no browser tab opens. The command line prints it, and apps that show a tool's progress can too.
 
 ## 0.22.1

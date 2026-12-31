@@ -31,6 +31,56 @@ func TestAuthenticatedClient_CachesPerCharacter(t *testing.T) {
 	}
 }
 
+// Another neat process, such as `neat character add` in a terminal, writes
+// the keychain without being able to evict this process's cached client.
+func TestAuthenticatedClient_TokenReplacedByAnotherProcess_RebuildsClient(t *testing.T) {
+	keyring.MockInit()
+	const characterID int32 = 60
+	if err := creds.SaveCharacterRefreshToken(characterID, "refresh-old"); err != nil {
+		t.Fatalf("SaveCharacterRefreshToken: %v", err)
+	}
+	before, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, "test-agent")
+	if err != nil {
+		t.Fatalf("AuthenticatedClient before the other login: %v", err)
+	}
+
+	if err := creds.SaveCharacterRefreshToken(characterID, "refresh-new"); err != nil {
+		t.Fatalf("SaveCharacterRefreshToken: %v", err)
+	}
+	after, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, "test-agent")
+	if err != nil {
+		t.Fatalf("AuthenticatedClient after the other login: %v", err)
+	}
+	if after == before {
+		t.Error("got the client built from the replaced refresh token, want a new one")
+	}
+
+	again, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, "test-agent")
+	if err != nil {
+		t.Fatalf("AuthenticatedClient again: %v", err)
+	}
+	if again != after {
+		t.Error("the rebuilt client was not cached")
+	}
+}
+
+func TestAuthenticatedClient_TokenRemovedByAnotherProcess_ReturnsError(t *testing.T) {
+	keyring.MockInit()
+	const characterID int32 = 61
+	if err := creds.SaveCharacterRefreshToken(characterID, "refresh-61"); err != nil {
+		t.Fatalf("SaveCharacterRefreshToken: %v", err)
+	}
+	if _, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, "test-agent"); err != nil {
+		t.Fatalf("AuthenticatedClient before removal: %v", err)
+	}
+	if err := creds.DeleteCharacterRefreshToken(characterID); err != nil {
+		t.Fatalf("DeleteCharacterRefreshToken: %v", err)
+	}
+	if _, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, "test-agent"); !errors.Is(err, creds.ErrNotFound) {
+		t.Errorf("err = %v, want wrapping creds.ErrNotFound", err)
+	}
+}
+
 func TestAuthenticatedClient_DifferentCharactersGetDifferentClients(t *testing.T) {
 	keyring.MockInit()
 	if err := creds.SaveCharacterRefreshToken(2, "refresh-2"); err != nil {
