@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"slices"
@@ -345,6 +346,15 @@ func (l leaf) usageMessage(cmd *urfave.Command, err error, code int) error {
 		// A value the schema's bounds reject (a merged flag wider than the
 		// selected operation's field) is reported at its schema path.
 		msg = strings.ReplaceAll(msg, "/properties/"+f.jsonName+":", "--"+f.name+":")
+	}
+	// An input with no flag can only come from --json: say so where it is
+	// missing.
+	if schema := l.op.InputSchema(); schema != nil && strings.Contains(msg, "missing properties:") {
+		for _, name := range slices.Sorted(maps.Keys(schema.Properties)) {
+			if !slices.ContainsFunc(l.flags, func(f inputFlag) bool { return f.jsonName == name }) {
+				msg = strings.ReplaceAll(msg, strconv.Quote(name), strconv.Quote(name)+" (no flag: give it with --json)")
+			}
+		}
 	}
 	if msg == err.Error() {
 		return err
