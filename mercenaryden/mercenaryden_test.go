@@ -135,7 +135,9 @@ func TestGetOperation_InputSchemaNamesTheListingByPlaceholder(t *testing.T) {
 		if props == nil || props.Description != "the operation ID, from {{op list_mercenary_tactical_operations}}" {
 			t.Errorf("operationId schema = %+v, want the {{op list_mercenary_tactical_operations}} placeholder", props)
 		}
+		return
 	}
+	t.Error("service has no get_mercenary_tactical_operation operation")
 }
 
 func TestDens_NamesPlanetsAndPinsFullOutput(t *testing.T) {
