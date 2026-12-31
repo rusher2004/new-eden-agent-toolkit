@@ -329,12 +329,38 @@ func TestMCPTextHasNoPlaceholdersOrCommands(t *testing.T) {
 	}
 }
 
-// What the CLI's help says never names an MCP tool, and no placeholder
-// reaches it: checked on the help of every command of the real root.
+// allowedUntilMigrated lists the MCP tools whose names a CLI command's help
+// still mentions because the tool has not moved to the CLI yet (its name stays
+// literal in the text of a moved tool). The key is the tool, the value the
+// command whose help mentions it. Every area task deletes the entries its move
+// clears; an entry that no longer appears in help fails the test.
+var allowedUntilMigrated = map[string]string{}
+
+// What the CLI's help says never names an MCP tool, migrated or not, and no
+// placeholder reaches it: checked on the help of every command of the real
+// root against every tool the real server lists.
 func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+
+	data, err := listTools(context.Background(), t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools []struct{ Name string }
+	if err := json.Unmarshal(data, &tools); err != nil {
+		t.Fatalf("decode tool list: %v", err)
+	}
+	if len(tools) < len(commands.Catalog()) {
+		t.Fatalf("the server lists %d tools, fewer than the %d operations", len(tools), len(commands.Catalog()))
+	}
+	// A tool name is a whole word: underscores are word characters, so
+	// get_character does not match inside get_character_ship.
+	patterns := map[string]*regexp.Regexp{}
+	for _, tool := range tools {
+		patterns[tool.Name] = regexp.MustCompile(`\b` + regexp.QuoteMeta(tool.Name) + `\b`)
+	}
 
 	var paths [][]string
 	var walk func(cmd *urfave.Command, path []string)
@@ -357,8 +383,10 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 		}
 	}
 
+	mentioned := map[string]bool{}
 	for _, path := range paths {
-		t.Run(strings.Join(append([]string{"neat"}, path...), " "), func(t *testing.T) {
+		command := strings.Join(append([]string{"neat"}, path...), " ")
+		t.Run(command, func(t *testing.T) {
 			stdout, stderr, code := runNeat(t, append(slices.Clone(path), "--help")...)
 			if code != 0 || stdout == "" {
 				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
@@ -366,12 +394,24 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 			if strings.Contains(stdout, "{{") {
 				t.Errorf("help shows an unrendered placeholder:\n%s", stdout)
 			}
-			for name := range table.Commands {
-				if strings.Contains(stdout, name) {
-					t.Errorf("help names the tool %s:\n%s", name, stdout)
+			for name, re := range patterns {
+				if !re.MatchString(stdout) {
+					continue
 				}
+				if want, ok := allowedUntilMigrated[name]; ok && want == command {
+					mentioned[name] = true
+					continue
+				}
+				t.Errorf("help names the tool %s:\n%s", name, stdout)
 			}
 		})
+	}
+	for name, command := range allowedUntilMigrated {
+		if _, ok := patterns[name]; !ok {
+			t.Errorf("allowedUntilMigrated lists %s, which is not a tool", name)
+		} else if !mentioned[name] {
+			t.Errorf("allowedUntilMigrated lists %s for %q, whose help no longer names it: delete the entry", name, command)
+		}
 	}
 }
 
