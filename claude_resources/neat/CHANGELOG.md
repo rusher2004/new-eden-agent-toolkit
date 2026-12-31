@@ -1,5 +1,8 @@
 # neat plugin — changelog
 
+## 0.26.0
+- The command line preview gains eight more groups, all printing the same JSON as the matching tools: `neat alliance` (every alliance, one alliance's details, its corporations and icons), `neat planet` (your Planetary Interaction colonies, a corporation's customs offices and PI schematics), `neat sovereignty` (active campaigns and every system's claim), `neat incursion` (the incursions now active), `neat insurance` (insurance prices), `neat killmail` (`list` shows a character's recent killmails with `--character`, or a corporation's with `--corporation` plus `--character`; `get` shows one killmail by `--killmail` and `--killmail-hash`), `neat search find` (look up characters, corporations, systems, items and more by name; add `--strict` for an exact match) and `neat access-list` (`list` and `get` a character's access lists). The rest of these work with no character logged in; your planets, customs offices, `killmail list`, `search` and `access-list` need one. Run `neat --help` for the list. The MCP tools are unchanged.
+
 ## 0.25.1
 - Internal: bad input that only the operation can tell exits 2 in the command line preview, and Ctrl-C on `neat character add` names the characters already saved. No tool changes.
 
