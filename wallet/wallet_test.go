@@ -280,7 +280,7 @@ func TestOperations_Failures(t *testing.T) {
 				if op.Name != tc.name {
 					continue
 				}
-				in, err := op.Decode([]byte(fmt.Sprintf(tc.input, characterID)))
+				in, err := op.Decode(fmt.Appendf(nil, tc.input, characterID))
 				if err != nil {
 					t.Fatalf("Decode: %v", err)
 				}
