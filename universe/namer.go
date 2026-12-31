@@ -14,10 +14,12 @@ type namerCache interface {
 	System(ctx context.Context, userAgent string, id int64) (sde.System, bool, error)
 	Station(ctx context.Context, userAgent string, id int64) (sde.Station, bool, error)
 	Moon(ctx context.Context, userAgent string, id int64) (sde.Moon, bool, error)
+	Planet(ctx context.Context, userAgent string, id int64) (sde.Planet, bool, error)
+	Constellation(ctx context.Context, userAgent string, id int64) (sde.Constellation, bool, error)
 }
 
-// Namer resolves race, bloodline, faction, system, station and moon IDs to
-// names from the local SDE. Each method follows TypeNamer.TypeNames's
+// Namer resolves race, bloodline, faction, system, station, moon, planet and
+// constellation IDs to names from the local SDE. Each method follows TypeNamer.TypeNames's
 // contract: deduplicate, drop a miss or an error, never call ESI, and return
 // nil for no IDs or no cache.
 type Namer struct {
@@ -93,4 +95,24 @@ func (n *Namer) MoonNames(ctx context.Context, ids []int64) map[int64]string {
 	return NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Moon, bool, error) {
 		return n.cache.Moon(ctx, n.userAgent, id)
 	}, func(v sde.Moon) string { return v.Name })
+}
+
+// PlanetNames looks up planet names.
+func (n *Namer) PlanetNames(ctx context.Context, ids []int64) map[int64]string {
+	if n == nil || n.cache == nil {
+		return nil
+	}
+	return NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Planet, bool, error) {
+		return n.cache.Planet(ctx, n.userAgent, id)
+	}, func(v sde.Planet) string { return v.Name })
+}
+
+// ConstellationNames looks up constellation names.
+func (n *Namer) ConstellationNames(ctx context.Context, ids []int64) map[int64]string {
+	if n == nil || n.cache == nil {
+		return nil
+	}
+	return NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Constellation, bool, error) {
+		return n.cache.Constellation(ctx, n.userAgent, id)
+	}, func(v sde.Constellation) string { return v.Name })
 }

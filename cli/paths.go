@@ -87,6 +87,11 @@ func DefaultTable() Table {
 
 			"list_character_loyalty_points": {Path: []string{"loyalty", "points"}},
 			"list_loyalty_store_offers":     {Path: []string{"loyalty", "store-offers"}},
+
+			"get_character_planet":             {Path: []string{"planet", "get"}},
+			"get_planetary_schematic":          {Path: []string{"planet", "schematic"}},
+			"list_character_planets":           {Path: []string{"planet", "list"}},
+			"list_corporation_customs_offices": {Path: []string{"planet", "customs-offices"}},
 		},
 		Groups: map[string]string{
 			"alliance":               "every alliance, one alliance's details, its corporations and its icons",
@@ -97,6 +102,7 @@ func DefaultTable() Table {
 			"corporation":            "a corporation's details, members, roles, titles, medals, standings, divisions, shareholders and facilities",
 			"corporation npc":        "NPC corporations",
 			"loyalty":                "loyalty point balances and loyalty stores",
+			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
 		},
 	}
 }

@@ -51,23 +51,12 @@ type regionNameCache interface {
 }
 
 var resolveRegionNames = func(ctx context.Context, sdeStore regionNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		r, ok, err := sdeStore.Region(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = r.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Region, bool, error) {
+		return sdeStore.Region(ctx, userAgent, id)
+	}, func(v sde.Region) string { return v.Name })
 }
 
 // constellationNameCache is the minimal read-only view of
@@ -77,23 +66,12 @@ type constellationNameCache interface {
 }
 
 var resolveConstellationNames = func(ctx context.Context, sdeStore constellationNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		c, ok, err := sdeStore.Constellation(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = c.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Constellation, bool, error) {
+		return sdeStore.Constellation(ctx, userAgent, id)
+	}, func(v sde.Constellation) string { return v.Name })
 }
 
 // stationNameCache is the minimal read-only view of sde.Store.Station() that
@@ -123,23 +101,12 @@ type planetNameCache interface {
 // resolvePlanetNames follows resolveStationNames's plain-string shape --
 // sde.Planet.Name is also a plain string, not a localized map.
 var resolvePlanetNames = func(ctx context.Context, sdeStore planetNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		p, ok, err := sdeStore.Planet(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = p.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Planet, bool, error) {
+		return sdeStore.Planet(ctx, userAgent, id)
+	}, func(v sde.Planet) string { return v.Name })
 }
 
 // moonNameCache is the minimal read-only view of sde.Store.Moon() that
@@ -183,23 +150,12 @@ type groupNameCache interface {
 }
 
 var resolveGroupNames = func(ctx context.Context, sdeStore groupNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		g, ok, err := sdeStore.Group(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = g.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Group, bool, error) {
+		return sdeStore.Group(ctx, userAgent, id)
+	}, func(v sde.Group) string { return v.Name })
 }
 
 // skinrComponentNameCache is the minimal read-only view of sde.Store.SkinrComponent() that
@@ -213,23 +169,12 @@ type skinrComponentNameCache interface {
 // erroring. Unlike the other resolvers, a miss has no ESI resource to fall back to even in
 // principle -- SKINR components exist only in the SDE.
 var resolveSkinrComponentNames = func(ctx context.Context, sdeStore skinrComponentNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		c, ok, err := sdeStore.SkinrComponent(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = c.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.SkinrComponent, bool, error) {
+		return sdeStore.SkinrComponent(ctx, userAgent, id)
+	}, func(v sde.SkinrComponent) string { return v.Name })
 }
 
 // skinrSlotNameCache is the minimal read-only view of sde.Store.SkinrSlot() that
@@ -241,23 +186,12 @@ type skinrSlotNameCache interface {
 // resolveSkinrSlotNames looks up SKINR cosmetic slot names for a set of slot IDs, following
 // resolveTypeNames's exact contract.
 var resolveSkinrSlotNames = func(ctx context.Context, sdeStore skinrSlotNameCache, userAgent string, ids []int64) map[int64]string {
-	if len(ids) == 0 || sdeStore == nil {
+	if sdeStore == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		s, ok, err := sdeStore.SkinrSlot(ctx, userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = s.Name
-	}
-	return names
+	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.SkinrSlot, bool, error) {
+		return sdeStore.SkinrSlot(ctx, userAgent, id)
+	}, func(v sde.SkinrSlot) string { return v.Name })
 }
 
 // typeBasicsCache is the minimal read-only view of sde.Store.TypeBasics()

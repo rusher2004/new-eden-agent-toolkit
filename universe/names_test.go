@@ -113,6 +113,16 @@ func (f *namerFake) Moon(_ context.Context, _ string, id int64) (sde.Moon, bool,
 	return sde.Moon{Name: n}, ok, err
 }
 
+func (f *namerFake) Planet(_ context.Context, _ string, id int64) (sde.Planet, bool, error) {
+	n, ok, err := f.get(id)
+	return sde.Planet{Name: n}, ok, err
+}
+
+func (f *namerFake) Constellation(_ context.Context, _ string, id int64) (sde.Constellation, bool, error) {
+	n, ok, err := f.get(id)
+	return sde.Constellation{Name: n}, ok, err
+}
+
 type namerLooker interface {
 	Race(ctx context.Context, userAgent string, id int64) (sde.Race, bool, error)
 	Bloodline(ctx context.Context, userAgent string, id int64) (sde.Bloodline, bool, error)
@@ -120,6 +130,8 @@ type namerLooker interface {
 	System(ctx context.Context, userAgent string, id int64) (sde.System, bool, error)
 	Station(ctx context.Context, userAgent string, id int64) (sde.Station, bool, error)
 	Moon(ctx context.Context, userAgent string, id int64) (sde.Moon, bool, error)
+	Planet(ctx context.Context, userAgent string, id int64) (sde.Planet, bool, error)
+	Constellation(ctx context.Context, userAgent string, id int64) (sde.Constellation, bool, error)
 }
 
 func TestNamer(t *testing.T) {
@@ -133,6 +145,8 @@ func TestNamer(t *testing.T) {
 		{"SystemNames", (*universe.Namer).SystemNames},
 		{"StationNames", (*universe.Namer).StationNames},
 		{"MoonNames", (*universe.Namer).MoonNames},
+		{"PlanetNames", (*universe.Namer).PlanetNames},
+		{"ConstellationNames", (*universe.Namer).ConstellationNames},
 	}
 	for _, m := range methods {
 		t.Run(m.name+"/dedupes lookups", func(t *testing.T) {

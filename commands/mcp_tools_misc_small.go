@@ -56,14 +56,6 @@ func addMetaTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetEsiStatus(s, d.openPublicESI)
 }
 
-// addPlanetaryInteractionTools registers the planetary interaction tools.
-func addPlanetaryInteractionTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListCharacterPlanets(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddGetCharacterPlanet(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddListCorporationCustomsOffices(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddGetPlanetarySchematic(s, d.openPublicESI)
-}
-
 // addRouteTools registers the route tool.
 func addRouteTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetRoute(s, d.userAgent, d.openPublicESI, d.sde)

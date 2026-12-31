@@ -71,7 +71,6 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addInsuranceTools(s, d)
 	addKillmailTools(s, d)
 	addMetaTools(s, d)
-	addPlanetaryInteractionTools(s, d)
 	addRouteTools(s, d)
 	addSearchTools(s, d)
 	addStatusTools(s, d)

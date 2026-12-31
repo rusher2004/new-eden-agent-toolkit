@@ -28,6 +28,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 )
 
 func TestCLIPathsCoverOperations(t *testing.T) {
@@ -202,6 +203,26 @@ func (fakeMemberESI) CorporationMembers(_ context.Context, corporationID int64) 
 	return []int64{corporationID, 7}, nil
 }
 
+func (fakeMemberESI) CharacterPlanets(context.Context) ([]esiapi.CharactersCharacterIdPlanetsGetInner, error) {
+	return []esiapi.CharactersCharacterIdPlanetsGetInner{{PlanetId: 40000001, SolarSystemId: 30000001, PlanetType: "plasma"}}, nil
+}
+
+func (fakeMemberESI) CharacterPlanetDetail(_ context.Context, planetID int64) (*esiapi.CharactersCharacterIdPlanetsPlanetIdGet, error) {
+	return &esiapi.CharactersCharacterIdPlanetsPlanetIdGet{
+		Pins:   []esiapi.CharactersCharacterIdPlanetsPlanetIdGetPinsInner{{PinId: planetID, TypeId: 2254}},
+		Routes: []esiapi.CharactersCharacterIdPlanetsPlanetIdGetRoutesInner{{RouteId: 1, ContentTypeId: 2073}},
+	}, nil
+}
+
+func (fakeMemberESI) CorporationCustomsOffices(_ context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdCustomsOfficesGetInner, int32, error) {
+	typeID := int64(2233)
+	return []esiapi.CorporationsCorporationIdCustomsOfficesGetInner{{OfficeId: corporationID, SystemId: 30000001, TypeId: &typeID}}, 4, nil
+}
+
+func (fakePublicESI) PlanetarySchematic(_ context.Context, id int64) (*esiapi.UniverseSchematicsSchematicIdGet, error) {
+	return &esiapi.UniverseSchematicsSchematicIdGet{SchematicName: "Schematic " + strconv.FormatInt(id, 10), CycleTime: 1800}, nil
+}
+
 // numberedNames names every ID after its number.
 type numberedNames struct{}
 
@@ -231,6 +252,10 @@ func (n numberedNames) FactionNames(_ context.Context, ids []int64) map[int64]st
 
 func (n numberedNames) SystemNames(_ context.Context, ids []int64) map[int64]string {
 	return n.names("system", ids)
+}
+
+func (n numberedNames) PlanetNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("planet", ids)
 }
 
 func (n numberedNames) StationNames(_ context.Context, ids []int64) map[int64]string {
@@ -266,6 +291,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 	public := func() fakePublicESI { return fakePublicESI{} }
 	ops := slices.Concat(
 		alliance.New(public, numberedNames{}).Operations(),
+		planet.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations(),
 		character.NewInfo(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -293,6 +319,12 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"alliance get --alliance 99000001", "get_alliance", map[string]any{"allianceId": 99000001}, `"faction 500001"`},
 		{"alliance corporations --alliance 99000001", "list_alliance_corporations", map[string]any{"allianceId": 99000001}, `[99000002,99000003]`},
 		{"alliance icons --alliance 99000001", "get_alliance_icons", map[string]any{"allianceId": 99000001}, `"px128x128":"https://images.evetech.net/a.png"`},
+		{"planet list --character 7", "list_character_planets", map[string]any{"characterId": 7}, `"planet 40000001"`},
+		{"planet get --character 7 --planet 40000001", "get_character_planet",
+			map[string]any{"characterId": 7, "planetId": 40000001}, `"type 2073"`},
+		{"planet customs-offices --corporation 2 --character 7 --page 3", "list_corporation_customs_offices",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"totalPages":4`},
+		{"planet schematic --schematic 90", "get_planetary_schematic", map[string]any{"schematicId": 90}, `"Schematic 90"`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
@@ -317,8 +349,13 @@ func (emptyRegistry) Load() (config.Config, error) { return config.Config{}, nil
 // as a character.
 func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 	public := func() fakePublicESI { return fakePublicESI{} }
+	noCharacter := func(context.Context, int32) (fakeMemberESI, error) {
+		t.Error("a public command opened a character's ESI client")
+		return fakeMemberESI{}, errNoLogin
+	}
 	ops := slices.Concat(
 		alliance.New(public, numberedNames{}).Operations(),
+		planet.New(noCharacter, public, emptyRegistry{}, numberedNames{}, numberedNames{}).Operations(),
 	)
 	for _, tc := range []struct {
 		command string
@@ -328,6 +365,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"alliance get --alliance 99000001", `"Alliance \u003c\u0026\u003e 99000001"`},
 		{"alliance corporations --alliance 99000001", `[99000002,99000003]`},
 		{"alliance icons --alliance 99000001", `"px128x128"`},
+		{"planet schematic --schematic 90", `"Schematic 90"`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			got := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
