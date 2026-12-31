@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -879,11 +880,10 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	store, err := config.NewStore()
-	if err != nil {
-		t.Fatal(err)
-	}
+	// An explicit path, not HOME: Windows finds the home directory through
+	// USERPROFILE, so setting HOME there would leave every test on the real
+	// ~/.neat.
+	store := config.NewStoreAt(filepath.Join(t.TempDir(), "config.json"))
 	if err := store.Save(config.Config{Characters: []config.Character{{ID: pilot, Name: pilotNam}}}); err != nil {
 		t.Fatal(err)
 	}
