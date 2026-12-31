@@ -14,6 +14,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde/sdetest"
+	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 )
 
 func shipToolsEnv(t *testing.T) (*config.Store, *planner) {
@@ -45,7 +46,7 @@ func stubOwnedArk(p *planner) {
 func TestEstimateShipHold_OwnedArkWithPilotSkills(t *testing.T) {
 	store, p := shipToolsEnv(t)
 	stubOwnedArk(p)
-	stubSkills(p, map[int32][]CharacterSkill{reconPilot: {{SkillID: 20524, ActiveSkillLevel: 4}}})
+	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: {{SkillID: 20524, ActiveSkillLevel: 4}}})
 	_, out, err := estimateShipHoldHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, EstimateShipHoldInput{ShipSpec: ShipSpec{ShipItemID: 500}, PilotID: reconPilot})
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +85,7 @@ func TestEstimateCyno_VentureIndustrial(t *testing.T) {
 		{4, 240, 1, 3},
 		{5, 200, 1, 3},
 	} {
-		stubSkills(p, map[int32][]CharacterSkill{reconPilot: {{SkillID: 21603, ActiveSkillLevel: tt.cft}}})
+		stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: {{SkillID: 21603, ActiveSkillLevel: tt.cft}}})
 		_, out, err := estimateCynoHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, EstimateCynoInput{ShipSpec: fit, LighterID: reconPilot, Cyno: "industrial", Lights: 3})
 		if err != nil {
 			t.Fatal(err)
@@ -96,7 +97,7 @@ func TestEstimateCyno_VentureIndustrial(t *testing.T) {
 			t.Errorf("CFT %d: lights per hold %d fills %d fuel %v fits %v missing %v", tt.cft, out.LightsPerHold, out.Fills, out.FuelForLights, !out.GeneratorNotFits, out.MissingSkills)
 		}
 	}
-	stubSkills(p, map[int32][]CharacterSkill{reconPilot: nil})
+	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: nil})
 	_, out, err := estimateCynoHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, EstimateCynoInput{ShipSpec: ShipSpec{ShipType: "Ark"}, LighterID: reconPilot, Cyno: "industrial"})
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +110,7 @@ func TestEstimateCyno_VentureIndustrial(t *testing.T) {
 func TestSaveHaulProfile_HoldFromShipItem(t *testing.T) {
 	store, p := shipToolsEnv(t)
 	stubOwnedArk(p)
-	stubSkills(p, map[int32][]CharacterSkill{reconPilot: {{SkillID: 20524, ActiveSkillLevel: 4}}})
+	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: {{SkillID: 20524, ActiveSkillLevel: 4}}})
 	_, prof, err := saveHaulProfileHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, SaveHaulProfileInput{Name: "Ark run", PilotID: int64(reconPilot), ShipItemID: 500})
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +131,7 @@ func TestEstimateShipHold_LoadedChargeIsNotAModule(t *testing.T) {
 			return append(items, esiapi.CharactersCharacterIdAssetsGetInner{ItemId: 504, TypeId: 222, LocationId: 500, LocationFlag: "LoSlot0", Quantity: 100}), pages, err
 		}
 	})
-	stubSkills(p, map[int32][]CharacterSkill{reconPilot: {{SkillID: 20524, ActiveSkillLevel: 4}}})
+	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: {{SkillID: 20524, ActiveSkillLevel: 4}}})
 	_, out, err := estimateShipHoldHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, EstimateShipHoldInput{ShipSpec: ShipSpec{ShipItemID: 500}, PilotID: reconPilot})
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +162,7 @@ func TestEstimateShipHold_ShipItemNeedsOwner(t *testing.T) {
 func TestSaveHaulProfile_ShipMustMatchShipItem(t *testing.T) {
 	store, p := shipToolsEnv(t)
 	stubOwnedArk(p)
-	stubSkills(p, map[int32][]CharacterSkill{reconPilot: {{SkillID: 20524, ActiveSkillLevel: 4}}})
+	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: {{SkillID: 20524, ActiveSkillLevel: 4}}})
 	save := saveHaulProfileHandler("test", p.openESI, p.openPublicESI, store, p.sde)
 	if _, _, err := save(context.Background(), nil, SaveHaulProfileInput{Name: "Wrong hull", Ship: "Rhea", PilotID: int64(reconPilot), ShipItemID: 500}); err == nil || !strings.Contains(err.Error(), "Ark") {
 		t.Errorf("Rhea named for an Ark: err = %v, want a mismatch error", err)
@@ -189,7 +190,7 @@ func TestEstimateCyno_OwnedVentureCountsFuelAboard(t *testing.T) {
 		}, nil
 	})
 	stubAssetNames(p, func(int32, []int64) ([]AssetName, error) { return nil, nil })
-	stubSkills(p, map[int32][]CharacterSkill{reconPilot: {{SkillID: 21603, ActiveSkillLevel: 5}}})
+	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: {{SkillID: 21603, ActiveSkillLevel: 5}}})
 
 	_, out, err := estimateCynoHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, EstimateCynoInput{ShipSpec: ShipSpec{ShipItemID: 600}, LighterID: reconPilot, Cyno: "industrial", Lights: 2})
 	if err != nil {
@@ -223,7 +224,7 @@ func TestEstimateCyno_OwnedEmptyHoldCountsFirstFill(t *testing.T) {
 		}, nil
 	})
 	stubAssetNames(p, func(int32, []int64) ([]AssetName, error) { return nil, nil })
-	stubSkills(p, map[int32][]CharacterSkill{reconPilot: {{SkillID: 21603, ActiveSkillLevel: 5}}})
+	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: {{SkillID: 21603, ActiveSkillLevel: 5}}})
 
 	in := EstimateCynoInput{ShipSpec: ShipSpec{ShipItemID: 600}, LighterID: reconPilot, Cyno: "industrial", Lights: 2}
 	_, owned, err := estimateCynoHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, in)

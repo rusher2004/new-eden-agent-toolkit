@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/contact"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
@@ -83,7 +85,7 @@ func (p *planner) routePrefs(ctx context.Context, pilotID int32, prefs config.Ro
 	if prefs.AvoidBadStanding {
 		hostile, err := p.badStandingAlliances(ctx, pilotID)
 		if err != nil {
-			notes = append(notes, "couldn't read contacts, so bad-standing sovereignty isn't avoided: "+err.Error())
+			notes = append(notes, "couldn't read every contact list, so some bad-standing sovereignty may not be avoided: "+err.Error())
 		}
 		for id := range hostile {
 			avoidAlliances[id] = true
@@ -132,10 +134,11 @@ func (p *planner) routePrefs(ctx context.Context, pilotID int32, prefs config.Ro
 }
 
 // badStandingAlliances returns alliances the pilot, their corporation or
-// their alliance have set below zero standing.
+// their alliance have set below zero standing. With an error it still returns
+// those from the lists it could read.
 func (p *planner) badStandingAlliances(ctx context.Context, pilotID int32) (map[int64]bool, error) {
 	out := map[int64]bool{}
-	add := func(cs []Contact) {
+	add := func(cs []contact.Contact) {
 		for _, c := range cs {
 			if c.ContactType == "alliance" && c.Standing < 0 {
 				out[c.ContactID] = true
@@ -146,30 +149,38 @@ func (p *planner) badStandingAlliances(ctx context.Context, pilotID int32) (map[
 	if err != nil {
 		return out, fmt.Errorf("character contacts: %w", err)
 	}
-	mine, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]Contact, int32, error) {
-		return listCharacterContacts(ctx, client, page)
+	mine, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contact.Contact, int32, error) {
+		return contact.ListCharacter(ctx, client, page)
 	})
 	if err != nil {
 		return out, fmt.Errorf("character contacts: %w", err)
 	}
 	add(mine)
 	aff, err := character.Affiliations(ctx, p.openPublicESI(), []int64{int64(pilotID)})
-	if err != nil || len(aff) == 0 {
-		return out, nil
+	if err != nil {
+		return out, fmt.Errorf("corporation and alliance contacts: %w", err)
 	}
-	if corp, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]Contact, int32, error) {
-		return listCorporationContacts(ctx, client, aff[0].CorporationID, page)
-	}); err == nil {
-		add(corp)
+	if len(aff) == 0 {
+		return out, fmt.Errorf("corporation and alliance contacts: ESI returned no affiliation for character %d", pilotID)
 	}
+	var errs []error
+	corp, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contact.Contact, int32, error) {
+		return contact.ListCorporation(ctx, client, aff[0].CorporationID, page)
+	})
+	if err != nil {
+		errs = append(errs, fmt.Errorf("corporation contacts: %w", err))
+	}
+	add(corp)
 	if aff[0].AllianceID != nil {
-		if al, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]Contact, int32, error) {
-			return listAllianceContacts(ctx, client, *aff[0].AllianceID, page)
-		}); err == nil {
-			add(al)
+		al, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contact.Contact, int32, error) {
+			return contact.ListAlliance(ctx, client, *aff[0].AllianceID, page)
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("alliance contacts: %w", err))
 		}
+		add(al)
 	}
-	return out, nil
+	return out, errors.Join(errs...)
 }
 
 type RoutePrefsInput struct {

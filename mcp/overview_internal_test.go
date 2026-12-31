@@ -12,11 +12,12 @@ import (
 
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 )
 
 func TestCompareHaulHulls_FromSDE(t *testing.T) {
 	store, p := readinessEnv(t)
-	stubSkills(p, map[int32][]CharacterSkill{carrierPilot: requirementsOf(t, p, map[int64]int64{21611: 5, 21610: 4}, 23757)})
+	stubSkills(p, map[int32][]skill.CharacterSkill{carrierPilot: requirementsOf(t, p, map[int64]int64{21611: 5, 21610: 4}, 23757)})
 	_, out, err := compareHaulHullsHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, CompareHaulHullsInput{Hulls: []string{"Nomad", "Archon", "Badger"}, PilotID: carrierPilot})
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +65,7 @@ func TestGetLogisticsOverview(t *testing.T) {
 	if err := store.Save(cfg); err != nil {
 		t.Fatal(err)
 	}
-	stubSkills(p, map[int32][]CharacterSkill{
+	stubSkills(p, map[int32][]skill.CharacterSkill{
 		reconPilot: requirementsOf(t, p, map[int64]int64{21603: 4}, 11957, 21096),
 	})
 	origN := now

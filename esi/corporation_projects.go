@@ -71,7 +71,7 @@ func (c *Client) CorporationProjectContributors(ctx context.Context, corporation
 }
 
 // CorporationProjectDetail returns the full details of corporationID's project projectID,
-// including its polymorphic Configuration (17 variants -- see mcp/corporation_projects.go's
+// including its polymorphic Configuration (17 variants -- see project/project.go's
 // ProjectConfiguration and its toProjectConfiguration mapper for the flattened shape and the
 // full variant-by-variant field mapping).
 func (c *Client) CorporationProjectDetail(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {

@@ -24,15 +24,6 @@ func addCharacterStatusTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetCharacterClones(s, d.openESI, d.store)
 	mcp.AddListCharacterImplants(s, d.openESI, d.store)
 	mcp.AddGetCharacterFatigue(s, d.openESI, d.store)
-	mcp.AddListCharacterSkills(s, d.openESI, d.store)
-}
-
-// addContactTools registers the character, corporation and alliance contact
-// list tools.
-func addContactTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListCharacterContacts(s, d.openESI, d.store)
-	mcp.AddListCorporationContacts(s, d.openESI, d.store)
-	mcp.AddListAllianceContacts(s, d.openESI, d.store)
 }
 
 // addBlueprintAndJobTools registers the blueprint and industry job tools.

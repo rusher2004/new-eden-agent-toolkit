@@ -5,13 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,16 +28,20 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
 	"github.com/rusher2004/new-eden-agent-toolkit/commands"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/contact"
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
+	"github.com/rusher2004/new-eden-agent-toolkit/project"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
+	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 )
 
@@ -127,6 +135,18 @@ func throughCLI(t *testing.T, table cli.Table, ops []operation.Operation, args .
 	return strings.TrimSuffix(stdout.String(), "\n")
 }
 
+// waitServer waits for ss to end after its client closed. The in-memory pipe
+// is unbuffered, and a reply of some sizes fills the client's read buffer just
+// before its trailing newline: the client then has the whole reply and may
+// close before the server has written that newline. That closed pipe is not a
+// failure.
+func waitServer(t *testing.T, ss *mcpsdk.ServerSession) {
+	t.Helper()
+	if err := ss.Wait(); err != nil && !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("wait server: %v", err)
+	}
+}
+
 // throughMCP calls tool on a server holding ops and returns the JSON text of
 // its result, after checking that the structured content is the same value.
 func throughMCP(t *testing.T, ops []operation.Operation, tool string, args map[string]any) string {
@@ -147,9 +167,7 @@ func throughMCP(t *testing.T, ops []operation.Operation, tool string, args map[s
 		if err := cs.Close(); err != nil {
 			t.Errorf("close client: %v", err)
 		}
-		if err := ss.Wait(); err != nil {
-			t.Errorf("wait server: %v", err)
-		}
+		waitServer(t, ss)
 	})
 	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
@@ -255,6 +273,84 @@ func (fakeMemberESI) CorporationKillmailsRecent(_ context.Context, corporationID
 	return []esiapi.CharactersCharacterIdKillmailsRecentGetInner{{KillmailId: corporationID, KillmailHash: "from-corporation"}}, 6, nil
 }
 
+func (fakeMemberESI) CharacterContacts(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error) {
+	blocked := true
+	return []esiapi.CharactersCharacterIdContactsGetInner{{ContactId: 101, ContactType: "character", Standing: 5, IsBlocked: &blocked, LabelIds: []int64{1}}}, 2, nil
+}
+
+func (fakeMemberESI) CorporationContacts(_ context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdContactsGetInner{{ContactId: corporationID, ContactType: "corporation", Standing: -5}}, 3, nil
+}
+
+func (fakeMemberESI) AllianceContacts(_ context.Context, allianceID int64, page int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error) {
+	return []esiapi.AlliancesAllianceIdContactsGetInner{{ContactId: allianceID, ContactType: "alliance", Standing: 10}}, 4, nil
+}
+
+func (fakeMemberESI) CharacterContactLabels(context.Context) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	return []esiapi.AlliancesAllianceIdContactsLabelsGetInner{{LabelId: 1, LabelName: "from-character"}}, nil
+}
+
+func (fakeMemberESI) CorporationContactLabels(_ context.Context, corporationID int64) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	return []esiapi.AlliancesAllianceIdContactsLabelsGetInner{{LabelId: corporationID, LabelName: "from-corporation"}}, nil
+}
+
+func (fakeMemberESI) AllianceContactLabels(_ context.Context, allianceID int64) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	return []esiapi.AlliancesAllianceIdContactsLabelsGetInner{{LabelId: allianceID, LabelName: "from-alliance"}}, nil
+}
+
+func (fakeMemberESI) CorporationProjectListing(_ context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error) {
+	next := "next-" + after + before
+	return []esiapi.CorporationsProjectsDetailProject{{Id: "p-" + strconv.FormatInt(corporationID, 10), Name: "Project <&> " + state, State: state, Progress: esiapi.CorporationsProjectsDetailProgress{Current: limit, Desired: 10}}},
+		&esiapi.Cursor{After: &next}, nil
+}
+
+func (fakeMemberESI) CorporationProjectDetail(_ context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
+	typeID, groupID, factionID, systemID, regionID := int64(587), int64(25), int64(500001), int64(30000001), int64(10000002)
+	return &esiapi.CorporationsProjectsDetail{
+		Configuration: esiapi.CorporationsProjectsDetailConfiguration{
+			DamageShip: &esiapi.DamageShip{DamageShip: &esiapi.CorporationsProjectsDetailConfigurationdamageship{
+				Identities: []esiapi.CorporationsProjectsDetailConfigurationdamageshipIdentitiesInner{{FactionId: &esiapi.FactionId{FactionId: &factionID}}},
+				Ships: []esiapi.CorporationsProjectsDetailConfigurationdamageshipShipsInner{
+					{TypeId: &esiapi.TypeId{TypeId: &typeID}}, {GroupId: &esiapi.GroupId{GroupId: &groupID}}},
+				Locations: []esiapi.CorporationsProjectsDetailConfigurationcapturefwcomplexLocationsInner{
+					{SolarSystemId: &esiapi.SolarSystemId{SolarSystemId: &systemID}}, {RegionId: &esiapi.RegionId{RegionId: &regionID}}},
+			}},
+		},
+		Creator: esiapi.CorporationsProjectsDetailCreator{Id: corporationID, Name: "Creator <&>"},
+		Id:      projectID, Name: "Detail " + projectID, State: "Active",
+	}, nil
+}
+
+func (fakeMemberESI) CorporationProjectContributors(_ context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error) {
+	return []esiapi.CorporationsProjectsContributorsContributor{{Id: corporationID, Name: "Contributor " + projectID, Contributed: limit}}, nil, nil
+}
+
+func (fakeMemberESI) CorporationProjectContribution(_ context.Context, corporationID int64, projectID string, target int64) (*esiapi.CorporationsProjectsContribution, error) {
+	return &esiapi.CorporationsProjectsContribution{Contributed: target}, nil
+}
+
+func (fakeMemberESI) CharacterFittings(context.Context) ([]esiapi.CharactersCharacterIdFittingsGetInner, error) {
+	return []esiapi.CharactersCharacterIdFittingsGetInner{{
+		FittingId: 1, ShipTypeId: 587, Name: "Fit <&>",
+		Items: []esiapi.CharactersCharacterIdFittingsGetInnerItemsInner{{Flag: "HiSlot0", Quantity: 1, TypeId: 588}},
+	}}, nil
+}
+
+func (fakeMemberESI) CharacterSkills(context.Context) (*esiapi.CharactersSkills, error) {
+	unallocated := int64(1000)
+	return &esiapi.CharactersSkills{TotalSp: 5000000, UnallocatedSp: &unallocated,
+		Skills: []esiapi.CharactersSkillsSkill{{SkillId: 3300, ActiveSkillLevel: 4, TrainedSkillLevel: 5, SkillpointsInSkill: 256000}}}, nil
+}
+
+func (fakeMemberESI) CharacterAttributes(context.Context) (*esiapi.CharactersCharacterIdAttributesGet, error) {
+	return &esiapi.CharactersCharacterIdAttributesGet{Charisma: 20, Intelligence: 21, Memory: 22, Perception: 23, Willpower: 24}, nil
+}
+
+func (fakeMemberESI) CharacterSkillQueue(context.Context) ([]esiapi.CharactersSkillqueueSkill, error) {
+	finish := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+	return []esiapi.CharactersSkillqueueSkill{{SkillId: 3300, FinishedLevel: 5, QueuePosition: 0, FinishDate: &finish}}, nil
+}
+
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
 	name := "Director"
 	return []esiapi.CharactersCharacterIdTitlesGetInner{{Name: &name}}, nil
@@ -323,6 +419,14 @@ func (n numberedNames) PlanetNames(_ context.Context, ids []int64) map[int64]str
 	return n.names("planet", ids)
 }
 
+func (n numberedNames) RegionNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("region", ids)
+}
+
+func (n numberedNames) GroupNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("group", ids)
+}
+
 func (n numberedNames) ConstellationNames(_ context.Context, ids []int64) map[int64]string {
 	return n.names("constellation", ids)
 }
@@ -372,6 +476,10 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		contract.New(func(context.Context, int32) (*fakeContractESI, error) { return &fakeContractESI{}, nil },
 			func() *esi.Client { return nil }, onePilot{}, numberedNames{}).Operations(),
+		contact.New(member, onePilot{}).Operations(),
+		fitting.New(member, onePilot{}, numberedNames{}).Operations(),
+		project.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		skill.New(member, onePilot{}).Operations(),
 	)
 
 	for _, tc := range []struct {
@@ -415,6 +523,28 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"killmailHash":"from-corporation"`},
 		{"killmail get --killmail 5 --killmail-hash abc", "get_killmail",
 			map[string]any{"killmailId": 5, "killmailHash": "abc"}, `"moonName":"moon 40000001"`},
+		{"fitting list --character 7", "list_character_fittings", map[string]any{"characterId": 7}, `"typeName":"type 588"`},
+		{"project list --corporation 2 --character 7 --state Closed --after a --limit 5", "list_corporation_projects",
+			map[string]any{"corporationId": 2, "characterId": 7, "state": "Closed", "after": "a", "limit": 5}, `"nextAfter":"next-a"`},
+		{"project get --corporation 2 --character 7 --project abc", "get_corporation_project_detail",
+			map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc"}, `"groupName":"group 25"`},
+		{"project contributors --corporation 2 --character 7 --project abc --before b --limit 3", "list_corporation_project_contributors",
+			map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc", "before": "b", "limit": 3}, `"name":"Contributor abc"`},
+		{"project contribution --corporation 2 --character 7 --project abc --target-character 9", "get_corporation_project_contribution",
+			map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc", "targetCharacterId": 9}, `"contributed":9`},
+		{"skill list --character 7", "list_character_skills", map[string]any{"characterId": 7}, `"totalSp":5000000`},
+		{"skill attributes --character 7", "get_character_attributes", map[string]any{"characterId": 7}, `"willpower":24`},
+		{"skill queue --character 7", "list_character_skill_queue", map[string]any{"characterId": 7}, `"finishedLevel":5`},
+		{"contact list --character 7", "list_character_contacts", map[string]any{"characterId": 7}, `"contactId":101,`},
+		{"contact list --corporation 2 --character 7 --page 3", "list_corporation_contacts",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"contactType":"corporation"`},
+		{"contact list --alliance 99000001 --character 7", "list_alliance_contacts",
+			map[string]any{"allianceId": 99000001, "characterId": 7}, `"contactType":"alliance"`},
+		{"contact labels --character 7", "list_character_contact_labels", map[string]any{"characterId": 7}, `"from-character"`},
+		{"contact labels --corporation 2 --character 7", "list_corporation_contact_labels",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"from-corporation"`},
+		{"contact labels --alliance 99000001 --character 7", "list_alliance_contact_labels",
+			map[string]any{"allianceId": 99000001, "characterId": 7}, `"from-alliance"`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
@@ -1307,9 +1437,7 @@ func TestMCP_UpdateNothingToChangeText(t *testing.T) {
 		if err := cs.Close(); err != nil {
 			t.Errorf("close client: %v", err)
 		}
-		if err := ss.Wait(); err != nil {
-			t.Errorf("wait server: %v", err)
-		}
+		waitServer(t, ss)
 	})
 	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: "update_character_details", Arguments: map[string]any{"characterIds": []int{7}}})
 	if err != nil {
@@ -1325,5 +1453,547 @@ func TestMCP_UpdateNothingToChangeText(t *testing.T) {
 	const want = "update character details: give account, notes or renameAccount"
 	if text.Text != want {
 		t.Errorf("MCP error text = %q, want %q", text.Text, want)
+	}
+}
+
+// recordingContactESI answers the contact calls and records every write.
+type recordingContactESI struct {
+	calls      []string
+	ids        []int64
+	standing   float64
+	labelIDs   []int64
+	watched    bool
+	readOwners []string
+}
+
+func (r *recordingContactESI) CharacterContacts(context.Context, int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error) {
+	r.readOwners = append(r.readOwners, "character")
+	watched := true
+	return []esiapi.CharactersCharacterIdContactsGetInner{{ContactId: 5, ContactType: "character", IsWatched: &watched, LabelIds: []int64{9}}}, 1, nil
+}
+
+func (r *recordingContactESI) CorporationContacts(context.Context, int64, int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error) {
+	r.readOwners = append(r.readOwners, "corporation")
+	return nil, 1, nil
+}
+
+func (r *recordingContactESI) AllianceContacts(context.Context, int64, int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error) {
+	r.readOwners = append(r.readOwners, "alliance")
+	return nil, 1, nil
+}
+
+func (r *recordingContactESI) CharacterContactLabels(context.Context) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	r.readOwners = append(r.readOwners, "character")
+	return nil, nil
+}
+
+func (r *recordingContactESI) CorporationContactLabels(context.Context, int64) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	r.readOwners = append(r.readOwners, "corporation")
+	return nil, nil
+}
+
+func (r *recordingContactESI) AllianceContactLabels(context.Context, int64) ([]esiapi.AlliancesAllianceIdContactsLabelsGetInner, error) {
+	r.readOwners = append(r.readOwners, "alliance")
+	return nil, nil
+}
+
+func (r *recordingContactESI) AddCharacterContacts(_ context.Context, ids []int64, standing float64, labelIDs []int64, watched bool) ([]int64, error) {
+	r.calls = append(r.calls, "add")
+	r.ids, r.standing, r.labelIDs, r.watched = ids, standing, labelIDs, watched
+	return ids, nil
+}
+
+func (r *recordingContactESI) UpdateCharacterContacts(_ context.Context, ids []int64, standing float64, labelIDs []int64, watched bool) error {
+	r.calls = append(r.calls, "update")
+	r.ids, r.standing, r.labelIDs, r.watched = ids, standing, labelIDs, watched
+	return nil
+}
+
+func (r *recordingContactESI) RemoveCharacterContacts(_ context.Context, ids []int64) error {
+	r.calls = append(r.calls, "remove")
+	r.ids = ids
+	return nil
+}
+
+// contactOps builds the contact operations over r; opened records the
+// characters whose client was built.
+func contactOps(r *recordingContactESI, opened *[]int32) []operation.Operation {
+	return contact.New(func(_ context.Context, id int32) (*recordingContactESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}, onePilot{}).Operations()
+}
+
+// exitOf runs the command table over ops the way the real root does and
+// returns what it wrote and the exit code its error carries.
+func exitOf(t *testing.T, ops []operation.Operation, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	cmds, err := cli.Build(cli.DefaultTable(), ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
+		return ops, func() error { return nil }, nil
+	})
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	var out, errOut bytes.Buffer
+	root := &urfave.Command{Name: "neat", Commands: cmds, Writer: &out, ErrWriter: &errOut,
+		ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
+	if err := root.Run(context.Background(), append([]string{"neat"}, args...)); err != nil {
+		var ec urfave.ExitCoder
+		if !errors.As(err, &ec) {
+			t.Fatalf("run %v = %v, which carries no exit code", args, err)
+		}
+		code = ec.ExitCode()
+	}
+	return out.String(), errOut.String(), code
+}
+
+// With two specific owners given, contact list and labels refuse to choose;
+// with none they list the owner flags. Either is a usage error before any
+// client is opened, and --character on its own is only the acting character
+// when another owner is given.
+func TestCLI_ContactOwnerFlags(t *testing.T) {
+	for _, leaf := range []string{"list", "labels"} {
+		t.Run(leaf+" corporation and alliance", func(t *testing.T) {
+			var opened []int32
+			r := &recordingContactESI{}
+			_, stderr, code := exitOf(t, contactOps(r, &opened), "contact", leaf, "--corporation", "2", "--alliance", "3", "--character", "7")
+			if code != 2 {
+				t.Errorf("exit %d, want 2 (stderr %q)", code, stderr)
+			}
+			if lines := jsonLines(t, stderr); len(lines) != 1 || !strings.Contains(lines[0]["error"], "--corporation") || !strings.Contains(lines[0]["error"], "--alliance") {
+				t.Errorf("stderr = %q, want one error naming both owner flags", stderr)
+			}
+			if len(opened) != 0 || len(r.readOwners) != 0 {
+				t.Errorf("opened %v and read %v, want nothing", opened, r.readOwners)
+			}
+		})
+		t.Run(leaf+" no owner", func(t *testing.T) {
+			var opened []int32
+			r := &recordingContactESI{}
+			stdout, stderr, code := exitOf(t, contactOps(r, &opened), "contact", leaf)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			for _, want := range []string{"--character", "--corporation", "--alliance"} {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %s", stderr, want)
+				}
+			}
+			if len(opened) != 0 {
+				t.Errorf("opened %v, want nothing", opened)
+			}
+		})
+	}
+}
+
+// --alliance runs the alliance version, never the corporation's or the
+// character's, and the acting --character is the one whose client is opened.
+func TestCLI_ContactAllianceRunsTheAllianceVariant(t *testing.T) {
+	for _, leaf := range []string{"list", "labels"} {
+		for _, tc := range []struct {
+			name  string
+			args  []string
+			owner string
+		}{
+			{"character", []string{"--character", "7"}, "character"},
+			{"corporation", []string{"--corporation", "2", "--character", "7"}, "corporation"},
+			{"alliance", []string{"--alliance", "5", "--character", "7"}, "alliance"},
+		} {
+			t.Run(leaf+" "+tc.name, func(t *testing.T) {
+				var opened []int32
+				r := &recordingContactESI{}
+				throughCLI(t, cli.DefaultTable(), contactOps(r, &opened), append([]string{"contact", leaf}, tc.args...)...)
+				if !slices.Equal(r.readOwners, []string{tc.owner}) {
+					t.Errorf("read %v, want only the %s version", r.readOwners, tc.owner)
+				}
+				if !slices.Equal(opened, []int32{7}) {
+					t.Errorf("opened clients for %v, want [7]", opened)
+				}
+			})
+		}
+	}
+}
+
+// A standing outside -10 to 10 is not checked by neat: the CLI sends it to ESI
+// exactly as the MCP tool does.
+func TestCLI_ContactOutOfRangeStandingReachesESILikeMCP(t *testing.T) {
+	var viaCLI, viaMCP recordingContactESI
+	var opened []int32
+	throughCLI(t, cli.DefaultTable(), contactOps(&viaCLI, &opened), "contact", "add", "--character", "7", "--contact-ids", "5", "--standing", "11")
+	throughMCP(t, contactOps(&viaMCP, &opened), "add_character_contacts", map[string]any{"characterId": 7, "contactIds": []int64{5}, "standing": 11})
+	if viaCLI.standing != 11 || viaMCP.standing != 11 || !slices.Equal(viaCLI.calls, []string{"add"}) || !slices.Equal(viaMCP.calls, []string{"add"}) {
+		t.Errorf("ESI got standing CLI %v (calls %v), MCP %v (calls %v), want 11 and one add each", viaCLI.standing, viaCLI.calls, viaMCP.standing, viaMCP.calls)
+	}
+}
+
+// The writes through the CLI send ESI what the same call through MCP sends,
+// and answer the same JSON.
+func TestCLIAndMCPWriteTheSame(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		cli   []string
+		tool  string
+		args  map[string]any
+		call  string
+		check func(t *testing.T, r *recordingContactESI)
+	}{
+		{"add", []string{"contact", "add", "--character", "7", "--contact-ids", "5", "--contact-ids", "6", "--standing", "-5", "--label-ids", "9", "--watched"},
+			"add_character_contacts",
+			map[string]any{"characterId": 7, "contactIds": []int64{5, 6}, "standing": -5, "labelIds": []int64{9}, "watched": true}, "add", nil},
+		{"update", []string{"contact", "update", "--character", "7", "--contact-ids", "5", "--standing", "10"},
+			"update_character_contacts",
+			map[string]any{"characterId": 7, "contactIds": []int64{5}, "standing": 10}, "update",
+			func(t *testing.T, r *recordingContactESI) {
+				if !r.watched || !slices.Equal(r.labelIDs, []int64{9}) {
+					t.Errorf("sent watched %v, labels %v, want the contact's own true and [9]", r.watched, r.labelIDs)
+				}
+			}},
+		{"update unwatch", []string{"contact", "update", "--character", "7", "--contact-ids", "5", "--standing", "10", "--watched=false"},
+			"update_character_contacts",
+			map[string]any{"characterId": 7, "contactIds": []int64{5}, "standing": 10, "watched": false}, "update",
+			func(t *testing.T, r *recordingContactESI) {
+				if r.watched {
+					t.Error("sent watched true, want the false asked for")
+				}
+			}},
+		{"remove", []string{"contact", "remove", "--character", "7", "--contact-ids", "5"},
+			"remove_character_contacts",
+			map[string]any{"characterId": 7, "contactIds": []int64{5}}, "remove", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingContactESI
+			var opened []int32
+			fromCLI := throughCLI(t, cli.DefaultTable(), contactOps(&viaCLI, &opened), tc.cli...)
+			fromMCP := throughMCP(t, contactOps(&viaMCP, &opened), tc.tool, tc.args)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !slices.Equal(viaCLI.calls, []string{tc.call}) || !slices.Equal(viaMCP.calls, []string{tc.call}) {
+				t.Errorf("writes: CLI %v, MCP %v, want one %s each", viaCLI.calls, viaMCP.calls, tc.call)
+			}
+			if !slices.Equal(viaCLI.ids, viaMCP.ids) || viaCLI.standing != viaMCP.standing || !slices.Equal(viaCLI.labelIDs, viaMCP.labelIDs) || viaCLI.watched != viaMCP.watched {
+				t.Errorf("CLI sent %+v, MCP sent %+v, want the same", viaCLI, viaMCP)
+			}
+			if tc.check != nil {
+				tc.check(t, &viaCLI)
+			}
+		})
+	}
+}
+
+// Help of a write command shows what it changes on EVE's server and opens
+// nothing: HOME is a file, so touching ~/.neat would fail.
+func TestCLI_ContactWriteHelpOpensNothing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.WriteFile(home, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("write HOME file: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	for command, want := range map[string]string{
+		"add":    "creates new contacts on EVE's server",
+		"update": "changes state on EVE's server",
+		"remove": "deletes contacts on EVE's server",
+	} {
+		t.Run(command, func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, "contact", command, "--help")
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if !strings.Contains(stdout, want) {
+				t.Errorf("help lacks %q:\n%s", want, stdout)
+			}
+			if strings.Contains(stdout, "confirm") {
+				t.Errorf("help of a write command mentions a confirmation:\n%s", stdout)
+			}
+		})
+	}
+}
+
+// The three writes keep the MCP texts and the Write kind they had as tools.
+func TestMCP_ContactWriteDescriptions(t *testing.T) {
+	var opened []int32
+	want := map[string]string{
+		"add_character_contacts":    "Add contacts to a character's contact list with a given standing — this creates new contacts on EVE's server.",
+		"update_character_contacts": "Update the standing/label/watched status of existing contacts — this changes state on EVE's server.",
+		"remove_character_contacts": "Remove contacts from a character's contact list — this deletes contacts on EVE's server.",
+	}
+	for _, op := range contactOps(&recordingContactESI{}, &opened) {
+		text, ok := want[op.Name]
+		if !ok {
+			continue
+		}
+		if op.Description != text || op.Kind != operation.Write {
+			t.Errorf("%s: description %q kind %v, want %q and Write", op.Name, op.Description, op.Kind, text)
+		}
+		delete(want, op.Name)
+	}
+	for name := range want {
+		t.Errorf("no operation %s", name)
+	}
+}
+
+// recordingFittingESI answers the fitting calls and records every write.
+type recordingFittingESI struct {
+	calls       []string
+	description string
+	name        string
+	shipTypeID  int64
+	items       []esiapi.PostCharactersCharacterIdFittingsRequestItemsInner
+	fittingID   int64
+}
+
+func (r *recordingFittingESI) CharacterFittings(context.Context) ([]esiapi.CharactersCharacterIdFittingsGetInner, error) {
+	r.calls = append(r.calls, "list")
+	return nil, nil
+}
+
+func (r *recordingFittingESI) CreateCharacterFitting(_ context.Context, description string, items []esiapi.PostCharactersCharacterIdFittingsRequestItemsInner, name string, shipTypeID int64) (int64, error) {
+	r.calls = append(r.calls, "create")
+	r.description, r.items, r.name, r.shipTypeID = description, items, name, shipTypeID
+	return 4242, nil
+}
+
+func (r *recordingFittingESI) DeleteCharacterFitting(_ context.Context, fittingID int64) error {
+	r.calls = append(r.calls, "delete")
+	r.fittingID = fittingID
+	return nil
+}
+
+// fittingOps builds the fitting operations over r; opened records the
+// characters whose client was built.
+func fittingOps(r *recordingFittingESI, opened *[]int32) []operation.Operation {
+	return fitting.New(func(_ context.Context, id int32) (*recordingFittingESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}, onePilot{}, numberedNames{}).Operations()
+}
+
+// A fitting's items go through --json, which takes the whole input, and send
+// ESI what the same call through MCP sends; the JSON answered is the same.
+func TestCLIAndMCPCreateFittingTheSame(t *testing.T) {
+	const input = `{"characterId":7,"description":"PvP fit","name":"My Fit","shipTypeId":600,` +
+		`"items":[{"flag":"HiSlot0","quantity":1,"typeId":2456},{"flag":"Cargo","quantity":5,"typeId":34}]}`
+	var args map[string]any
+	if err := json.Unmarshal([]byte(input), &args); err != nil {
+		t.Fatalf("decode input: %v", err)
+	}
+	var viaCLI, viaMCP recordingFittingESI
+	var opened []int32
+	fromCLI := throughCLI(t, cli.DefaultTable(), fittingOps(&viaCLI, &opened), "fitting", "create", "--json", input)
+	fromMCP := throughMCP(t, fittingOps(&viaMCP, &opened), "create_character_fitting", args)
+	if fromCLI != fromMCP {
+		t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+	}
+	if !slices.Equal(viaCLI.calls, []string{"create"}) || !slices.Equal(viaMCP.calls, []string{"create"}) {
+		t.Fatalf("writes: CLI %v, MCP %v, want one create each", viaCLI.calls, viaMCP.calls)
+	}
+	if viaCLI.description != "PvP fit" || viaCLI.name != "My Fit" || viaCLI.shipTypeID != 600 || len(viaCLI.items) != 2 || viaCLI.items[1].Flag != "Cargo" || viaCLI.items[1].Quantity != 5 || viaCLI.items[1].TypeId != 34 {
+		t.Errorf("CLI sent %+v, want the whole fitting with both items", viaCLI)
+	}
+	if !reflect.DeepEqual(viaCLI, viaMCP) {
+		t.Errorf("CLI sent %+v, MCP sent %+v, want the same", viaCLI, viaMCP)
+	}
+}
+
+// Flags cannot give the items, so a create from flags alone is a usage error
+// before any client is opened, and the help says items need --json.
+func TestCLI_FittingCreateNeedsItemsThroughJSON(t *testing.T) {
+	var opened []int32
+	r := &recordingFittingESI{}
+	stdout, stderr, code := exitOf(t, fittingOps(r, &opened), "fitting", "create", "--character", "7", "--name", "x", "--description", "y", "--ship-type", "600")
+	if code != 2 || stdout != "" {
+		t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "items") {
+		t.Errorf("stderr %q does not name items", stderr)
+	}
+	if len(opened) != 0 || len(r.calls) != 0 {
+		t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+	}
+	help, _, _ := exitOf(t, fittingOps(r, &opened), "fitting", "create", "--help")
+	if !strings.Contains(help, "items") || !strings.Contains(help, "--json") {
+		t.Errorf("help does not say items come through --json:\n%s", help)
+	}
+}
+
+// fitting delete needs --fitting: a usage error naming it, and nothing is
+// opened or deleted.
+func TestCLI_FittingDeleteNeedsFitting(t *testing.T) {
+	var opened []int32
+	r := &recordingFittingESI{}
+	stdout, stderr, code := exitOf(t, fittingOps(r, &opened), "fitting", "delete", "--character", "7")
+	if code != 2 || stdout != "" {
+		t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "--fitting") {
+		t.Errorf("stderr %q does not name --fitting", stderr)
+	}
+	if len(opened) != 0 || len(r.calls) != 0 {
+		t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+	}
+}
+
+func TestCLIAndMCPDeleteFittingTheSame(t *testing.T) {
+	var viaCLI, viaMCP recordingFittingESI
+	var opened []int32
+	fromCLI := throughCLI(t, cli.DefaultTable(), fittingOps(&viaCLI, &opened), "fitting", "delete", "--character", "7", "--fitting", "12345")
+	fromMCP := throughMCP(t, fittingOps(&viaMCP, &opened), "delete_character_fitting", map[string]any{"characterId": 7, "fittingId": 12345})
+	if fromCLI != fromMCP {
+		t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+	}
+	if !slices.Equal(viaCLI.calls, []string{"delete"}) || !slices.Equal(viaMCP.calls, []string{"delete"}) || viaCLI.fittingID != 12345 || viaMCP.fittingID != 12345 {
+		t.Errorf("deletes: CLI %v (%d), MCP %v (%d), want one delete of 12345 each", viaCLI.calls, viaCLI.fittingID, viaMCP.calls, viaMCP.fittingID)
+	}
+}
+
+// Help of the fitting writes shows what they change on EVE's server and opens
+// nothing: HOME is a file, so touching ~/.neat would fail.
+func TestCLI_FittingWriteHelpOpensNothing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.WriteFile(home, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("write HOME file: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	for command, want := range map[string]string{
+		"create": "creates a new fitting on EVE's server",
+		"delete": "deletes the fitting on EVE's server",
+	} {
+		t.Run(command, func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, "fitting", command, "--help")
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if !strings.Contains(stdout, want) {
+				t.Errorf("help lacks %q:\n%s", want, stdout)
+			}
+			if strings.Contains(stdout, "confirm") {
+				t.Errorf("help of a write command mentions a confirmation:\n%s", stdout)
+			}
+		})
+	}
+}
+
+// The fitting writes keep the MCP texts and the Write kind they had as tools.
+func TestMCP_FittingWriteDescriptions(t *testing.T) {
+	var opened []int32
+	want := map[string]string{
+		"create_character_fitting": "Save a new ship fitting for a logged-in character — this creates a new fitting on EVE's server.",
+		"delete_character_fitting": "Delete one of a logged-in character's saved ship fittings — this deletes the fitting on EVE's server.",
+	}
+	for _, op := range fittingOps(&recordingFittingESI{}, &opened) {
+		text, ok := want[op.Name]
+		if !ok {
+			continue
+		}
+		if op.Description != text || op.Kind != operation.Write {
+			t.Errorf("%s: description %q kind %v, want %q and Write", op.Name, op.Description, op.Kind, text)
+		}
+		delete(want, op.Name)
+	}
+	for name := range want {
+		t.Errorf("no operation %s", name)
+	}
+}
+
+// recordingProjectESI answers the project calls and records what ESI was
+// asked for.
+type recordingProjectESI struct{ asked []string }
+
+func (r *recordingProjectESI) ask(call string, parts ...any) {
+	r.asked = append(r.asked, fmt.Sprint(append([]any{call}, parts...)...))
+}
+
+func (r *recordingProjectESI) CorporationProjectListing(_ context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error) {
+	r.ask("listing", corporationID, "|", after, "|", before, "|", limit, "|", state)
+	return nil, nil, nil
+}
+
+func (r *recordingProjectESI) CorporationProjectDetail(_ context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
+	r.ask("detail", corporationID, "|", projectID)
+	return &esiapi.CorporationsProjectsDetail{}, nil
+}
+
+func (r *recordingProjectESI) CorporationProjectContributors(_ context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error) {
+	r.ask("contributors", corporationID, "|", projectID, "|", after, "|", before, "|", limit)
+	return nil, nil, nil
+}
+
+func (r *recordingProjectESI) CorporationProjectContribution(_ context.Context, corporationID int64, projectID string, target int64) (*esiapi.CorporationsProjectsContribution, error) {
+	r.ask("contribution", corporationID, "|", projectID, "|", target)
+	return &esiapi.CorporationsProjectsContribution{}, nil
+}
+
+func projectOps(r *recordingProjectESI, opened *[]int32) []operation.Operation {
+	return project.New(func(_ context.Context, id int32) (*recordingProjectESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}, onePilot{}, numberedNames{}, numberedNames{}).Operations()
+}
+
+// The project commands send ESI exactly what the same call through MCP sends:
+// the corporation, the project, the cursor and limit as given, and nothing
+// for what was left out. The acting --character is the client that is opened.
+func TestCLIAndMCPSendTheSameProjectRequests(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cli  []string
+		tool string
+		args map[string]any
+	}{
+		{"list with everything", []string{"project", "list", "--corporation", "2", "--character", "7", "--state", "Closed", "--after", "a", "--limit", "5"},
+			"list_corporation_projects", map[string]any{"corporationId": 2, "characterId": 7, "state": "Closed", "after": "a", "limit": 5}},
+		{"list with nothing optional", []string{"project", "list", "--corporation", "2", "--character", "7"},
+			"list_corporation_projects", map[string]any{"corporationId": 2, "characterId": 7}},
+		{"get", []string{"project", "get", "--corporation", "2", "--character", "7", "--project", "abc"},
+			"get_corporation_project_detail", map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc"}},
+		{"contributors", []string{"project", "contributors", "--corporation", "2", "--character", "7", "--project", "abc", "--before", "b"},
+			"list_corporation_project_contributors", map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc", "before": "b"}},
+		{"contribution", []string{"project", "contribution", "--corporation", "2", "--character", "7", "--project", "abc", "--target-character", "9"},
+			"get_corporation_project_contribution", map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc", "targetCharacterId": 9}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingProjectESI
+			var openedCLI, openedMCP []int32
+			fromCLI := throughCLI(t, cli.DefaultTable(), projectOps(&viaCLI, &openedCLI), tc.cli...)
+			fromMCP := throughMCP(t, projectOps(&viaMCP, &openedMCP), tc.tool, tc.args)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+			}
+			if len(viaCLI.asked) != 1 || !slices.Equal(viaCLI.asked, viaMCP.asked) {
+				t.Errorf("ESI asked for %v through the CLI and %v through MCP, want one identical request", viaCLI.asked, viaMCP.asked)
+			}
+			if !slices.Equal(openedCLI, []int32{7}) || !slices.Equal(openedMCP, []int32{7}) {
+				t.Errorf("opened clients for %v (CLI) and %v (MCP), want [7] each", openedCLI, openedMCP)
+			}
+		})
+	}
+}
+
+// Without the corporation or the project a project command is a usage error
+// naming the flag, before any client is opened.
+func TestCLI_ProjectRequiredFlags(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		flag string
+	}{
+		{[]string{"project", "list", "--character", "7"}, "--corporation"},
+		{[]string{"project", "get", "--corporation", "2", "--character", "7"}, "--project"},
+		{[]string{"project", "contribution", "--corporation", "2", "--character", "7", "--project", "abc"}, "--target-character"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var opened []int32
+			r := &recordingProjectESI{}
+			stdout, stderr, code := exitOf(t, projectOps(r, &opened), tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.flag) {
+				t.Errorf("exit %d stdout %q stderr %q, want 2, nothing and a message naming %s", code, stdout, stderr, tc.flag)
+			}
+			if len(opened) != 0 || len(r.asked) != 0 {
+				t.Errorf("opened %v and asked %v, want nothing", opened, r.asked)
+			}
+		})
 	}
 }

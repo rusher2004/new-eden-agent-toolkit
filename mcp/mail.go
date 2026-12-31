@@ -322,7 +322,7 @@ func getCharacterMailHandler[C mailESI](open func(ctx context.Context, character
 // --- send_character_mail (private, write) ---
 
 // MailRecipientInput is send_character_mail's input counterpart to MailRecipient -- same split
-// as FittingItem/FittingItemInput in mcp/fittings.go.
+// as fitting.Item/fitting.ItemInput.
 type MailRecipientInput struct {
 	RecipientID   int64  `json:"recipientId" jsonschema:"the recipient's character, corporation, alliance, or mailing list ID"`
 	RecipientType string `json:"recipientType" jsonschema:"one of: character, corporation, alliance, mailing_list"`

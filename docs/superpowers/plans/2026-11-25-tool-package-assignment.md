@@ -167,9 +167,9 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_skills` | `neat skill list` |  | --character | read | tree |  |
-| `get_character_attributes` | `neat skill attributes` |  | --character | read | tree |  |
-| `list_character_skill_queue` | `neat skill queue` |  | --character | read | tree |  |
+| `list_character_skills` | `neat skill list` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_attributes` | `neat skill attributes` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_skill_queue` | `neat skill queue` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `clone` (3)
 
@@ -462,31 +462,31 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_contacts` | `neat contact list` | `--character` | --page | read | proposed |  |
-| `list_corporation_contacts` | `neat contact list` | `--corporation` | --character (acting), --page | read | proposed |  |
-| `list_alliance_contacts` | `neat contact list` | `--alliance` | --character (acting), --page | read | proposed |  |
-| `list_character_contact_labels` | `neat contact labels` | `--character` |  | read | proposed |  |
-| `list_corporation_contact_labels` | `neat contact labels` | `--corporation` | --character (acting) | read | proposed |  |
-| `list_alliance_contact_labels` | `neat contact labels` | `--alliance` | --character (acting) | read | proposed |  |
-| `add_character_contacts` | `neat contact add` |  | --character, --contact-ids, --standing, --label-ids, --watched | write | proposed |  |
-| `update_character_contacts` | `neat contact update` |  | --character, --contact-ids, --standing, --label-ids, --watched | write | proposed |  |
-| `remove_character_contacts` | `neat contact remove` |  | --character, --contact-ids | write | proposed |  |
+| `list_character_contacts` | `neat contact list` | `--character` | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_contacts` | `neat contact list` | `--corporation` | --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_alliance_contacts` | `neat contact list` | `--alliance` | --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_contact_labels` | `neat contact labels` | `--character` |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_contact_labels` | `neat contact labels` | `--corporation` | --character (acting) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_alliance_contact_labels` | `neat contact labels` | `--alliance` | --character (acting) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `add_character_contacts` | `neat contact add` |  | --character, --contact-ids, --standing, --label-ids, --watched | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `update_character_contacts` | `neat contact update` |  | --character, --contact-ids, --standing, --label-ids, --watched | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `remove_character_contacts` | `neat contact remove` |  | --character, --contact-ids | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `fitting` (3)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_fittings` | `neat fitting list` |  | --character | read | proposed |  |
-| `create_character_fitting` | `neat fitting create` |  | --character, --name, --description, --ship-type; --json for items | write | proposed |  |
-| `delete_character_fitting` | `neat fitting delete` |  | --character, --fitting | write | proposed |  |
+| `list_character_fittings` | `neat fitting list` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `create_character_fitting` | `neat fitting create` |  | --character, --name, --description, --ship-type; --json for items | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_character_fitting` | `neat fitting delete` |  | --character, --fitting | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `killmail` (3)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_killmail` | `neat killmail get` |  | --killmail, --killmail-hash (public) | read | proposed |  |
-| `list_character_killmails_recent` | `neat killmail list` | `--character` | --page | read | proposed |  |
-| `list_corporation_killmails_recent` | `neat killmail list` | `--corporation` | --character (acting), --page | read | proposed |  |
+| `get_killmail` | `neat killmail get` |  | --killmail, --killmail-hash (public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_killmails_recent` | `neat killmail list` | `--character` | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_killmails_recent` | `neat killmail list` | `--corporation` | --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `war` (3)
 
@@ -542,10 +542,10 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_corporation_projects` | `neat project list` |  | --corporation, --character (acting), --state, --after, --before, --limit | read | proposed |  |
-| `get_corporation_project_detail` | `neat project get` |  | --corporation, --character (acting), --project | read | proposed |  |
-| `list_corporation_project_contributors` | `neat project contributors` |  | --corporation, --character (acting), --project, --after, --before, --limit | read | proposed |  |
-| `get_corporation_project_contribution` | `neat project contribution` |  | --corporation, --character (acting), --project, --target-character | read | proposed |  |
+| `list_corporation_projects` | `neat project list` |  | --corporation, --character (acting), --state, --after, --before, --limit | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_project_detail` | `neat project get` |  | --corporation, --character (acting), --project | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_project_contributors` | `neat project contributors` |  | --corporation, --character (acting), --project, --after, --before, --limit | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_project_contribution` | `neat project contribution` |  | --corporation, --character (acting), --project, --target-character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `skinr` (8)
 

@@ -54,7 +54,6 @@ func NewMCPServer(version, clientID string, store *config.Store, sdeStore *sde.S
 // them.
 func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.Register(s, Operations(d))
-	addFittingsTools(s, d)
 	addFleetTools(s, d)
 	addMailTools(s, d)
 	addUserInterfaceTools(s, d)
@@ -71,11 +70,9 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addRouteTools(s, d)
 	addStatusTools(s, d)
 	addFactionWarfareTools(s, d)
-	addCorporationProjectTools(s, d)
 	addStructureTools(s, d)
 	addAssetTools(s, d)
 	addCharacterStatusTools(s, d)
-	addContactTools(s, d)
 	addBlueprintAndJobTools(s, d)
 	addMarketDataTools(s, d)
 	addNavigationTools(s, d)
@@ -84,10 +81,8 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addTradeHubTools(s, d)
 	addIndustryPlanningTools(s, d)
 	addCorporationTools(s, d)
-	addSkillTools(s, d)
 	addUniverseTools(s, d)
 	addCharacterInfoTools(s, d)
-	addContactWriteTools(s, d)
 	addMiningAndFacilityTools(s, d)
 	addMarketContractAssetTools(s, d)
 }

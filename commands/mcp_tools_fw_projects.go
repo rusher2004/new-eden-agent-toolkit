@@ -18,14 +18,6 @@ func addFactionWarfareTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListFwWars(s, d.userAgent, d.openPublicESI, d.sde)
 }
 
-// addCorporationProjectTools registers the corporation project tools.
-func addCorporationProjectTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddGetCorporationProjectContribution(s, d.openESI, d.store)
-	mcp.AddListCorporationProjectContributors(s, d.openESI, d.store)
-	mcp.AddGetCorporationProjectDetail(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddListCorporationProjects(s, d.openESI, d.store)
-}
-
 // addStructureTools registers the mercenary den, skyhook and sovereignty hub tools.
 func addStructureTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListCharacterMercenaryDens(s, d.userAgent, d.openESI, d.store, d.sde)

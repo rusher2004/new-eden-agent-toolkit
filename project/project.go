@@ -1,32 +1,108 @@
-// Package mcp's corporation_projects.go covers all 4 endpoints of the "Corporation Projects" ESI
-// tag: get_corporation_project_contribution, list_corporation_project_contributors,
-// get_corporation_project_detail, and list_corporation_projects. All four are private/corp-scoped
-// (need a stored character's auth token) and live in their own file per this project's
-// one-file-per-tag convention -- distinct from mcp/corporation.go.
+// Package project answers questions about a corporation's projects: listing
+// them, one project's details, its contributors and one character's
+// contribution. Its operations are exposed by the MCP server and the CLI
+// through operation.Operation.
 //
-// Naming note: get_corporation_project_contribution's input has both CharacterID (int32 -- whose
-// stored auth token to use, same as every other private tool in this project) and
-// TargetCharacterID (int64 -- whose contribution to look up, an ESI query parameter that need not
-// match CharacterID). The two are deliberately named differently to avoid confusion; see
-// esi/corporation_projects.go's package doc for the full rationale.
+// The corporation and an acting logged-in character are given for every call;
+// get_corporation_project_contribution also takes TargetCharacterID, whose
+// contribution to look up, which need not be the acting character.
 //
-// Pagination note: list_corporation_project_contributors and list_corporation_projects use ESI's
-// cursor-based pagination (after/before/limit, mutually-exclusive after/before) instead of the
-// page-number style used by every other paginated tool in this project (see contract/contract.go).
-// Input fields After/Before/Limit are optional (zero value omits the query param); output fields
-// NextAfter/NextBefore surface the response Cursor's After/Before pointers so a caller can walk
-// forward or backward.
-package mcp
+// list_corporation_project_contributors and list_corporation_projects use
+// ESI's cursor-based pagination (after/before/limit, mutually exclusive
+// after/before) instead of page numbers. After, Before and Limit are optional
+// (the zero value omits the query parameter); NextAfter and NextBefore carry
+// the response cursor so a caller can walk forward or backward.
+package project
 
 import (
 	"context"
 	"fmt"
 	"time"
 
-	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
+
+	"github.com/rusher2004/new-eden-agent-toolkit/character"
+	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 )
+
+// characterESI is the ESI calls Service makes as a logged-in character.
+type characterESI interface {
+	CorporationProjectContribution(ctx context.Context, corporationID int64, projectID string, targetCharacterID int64) (*esiapi.CorporationsProjectsContribution, error)
+	CorporationProjectContributors(ctx context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error)
+	CorporationProjectDetail(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error)
+	CorporationProjectListing(ctx context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error)
+}
+
+// loader is the config call the logged-in check makes. *config.Store
+// satisfies it.
+type loader interface {
+	Load() (config.Config, error)
+}
+
+// typeNames resolves type IDs to names for the additive *Name fields.
+type typeNames interface {
+	TypeNames(ctx context.Context, ids []int64) map[int64]string
+}
+
+// placeNames resolves system, region, constellation, station, group and
+// faction IDs to names for the additive *Name fields.
+type placeNames interface {
+	SystemNames(ctx context.Context, ids []int64) map[int64]string
+	RegionNames(ctx context.Context, ids []int64) map[int64]string
+	ConstellationNames(ctx context.Context, ids []int64) map[int64]string
+	StationNames(ctx context.Context, ids []int64) map[int64]string
+	GroupNames(ctx context.Context, ids []int64) map[int64]string
+	FactionNames(ctx context.Context, ids []int64) map[int64]string
+}
+
+// Service holds the project operations.
+type Service struct {
+	openCharacter func(ctx context.Context, characterID int32) (characterESI, error)
+	characters    loader
+	types         typeNames
+	places        placeNames
+}
+
+// New returns a Service. openCharacter builds a character's ESI client, store
+// is the logged-in character registry, and types and places resolve names. It
+// is generic so callers outside the package can pass concrete values without
+// naming the unexported interfaces.
+func New[C characterESI, L loader, T typeNames, N placeNames](
+	openCharacter func(ctx context.Context, characterID int32) (C, error), store L, types T, places N,
+) *Service {
+	return &Service{
+		openCharacter: func(ctx context.Context, characterID int32) (characterESI, error) {
+			c, err := openCharacter(ctx, characterID)
+			if err != nil {
+				// Untyped nil: a typed nil C inside characterESI would compare non-nil.
+				return nil, err
+			}
+			return c, nil
+		},
+		characters: store,
+		types:      types,
+		places:     places,
+	}
+}
+
+// Operations wraps each method as an operation.Operation.
+func (s *Service) Operations() []operation.Operation {
+	return []operation.Operation{
+		operation.New("list_corporation_projects",
+			"List a corporation's projects, using a logged-in character's roles to authorize.",
+			operation.Read, s.List),
+		operation.New("get_corporation_project_detail",
+			"Get the full details (configuration, progress, reward) of a corporation project, using a logged-in character's roles to authorize.",
+			operation.Read, s.Detail),
+		operation.New("list_corporation_project_contributors",
+			"List the contributors to a corporation project, using a logged-in character's roles to authorize.",
+			operation.Read, s.Contributors),
+		operation.New("get_corporation_project_contribution",
+			"Get a character's contribution to a corporation project, using a logged-in character's roles to authorize.",
+			operation.Read, s.Contribution),
+	}
+}
 
 // --- shared Configuration matcher types ---
 //
@@ -66,7 +142,7 @@ type IdentityMatcher struct {
 // appearing in two different parent contexts: GroupId on "ships" fields (DamageShip, DestroyShip,
 // LostShip, RemoteBoostShield, RemoteRepairArmor, ShipInsurance) vs. GroupId1 on "items"/
 // "materials" fields (DeliverItem, ManufactureItem, MineMaterial) -- verified from source, not
-// assumed. This MCP layer flattens both to the same ShipTypeMatcher shape since the distinction
+// assumed. This package flattens both to the same ShipTypeMatcher shape since the distinction
 // carries no semantic meaning.
 type ShipTypeMatcher struct {
 	GroupID   *int64 `json:"groupId,omitempty"`
@@ -497,46 +573,16 @@ type ProjectDetails struct {
 	Finished    *time.Time `json:"finished,omitempty"`
 }
 
-// --- get_corporation_project_contribution (private) ---
+// --- get_corporation_project_contribution ---
 
-// projectContributionESI is the ESI call get_corporation_project_contribution makes.
-type projectContributionESI interface {
-	CorporationProjectContribution(ctx context.Context, corporationID int64, projectID string, targetCharacterID int64) (*esiapi.CorporationsProjectsContribution, error)
-}
-
-// projectContributorsESI is the ESI call list_corporation_project_contributors makes.
-type projectContributorsESI interface {
-	CorporationProjectContributors(ctx context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error)
-}
-
-// projectDetailESI is the ESI call get_corporation_project_detail makes.
-type projectDetailESI interface {
-	CorporationProjectDetail(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error)
-}
-
-// projectDetailSDE is the SDE name lookups get_corporation_project_detail makes.
-type projectDetailSDE interface {
-	typeNameCache
-	systemNameCache
-	regionNameCache
-	constellationNameCache
-	stationNameCache
-	groupNameCache
-	factionNameCache
-}
-
-// projectListingESI is the ESI call list_corporation_projects makes.
-type projectListingESI interface {
-	CorporationProjectListing(ctx context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error)
-}
-
-type GetCorporationProjectContributionInput struct {
+type ContributionInput struct {
 	CharacterID       int32  `json:"characterId" jsonschema:"the character ID to check (whose stored auth token authenticates this call)"`
 	CorporationID     int64  `json:"corporationId" jsonschema:"the corporation ID the project belongs to"`
-	ProjectID         string `json:"projectId" jsonschema:"the project ID, from list_corporation_projects"`
+	ProjectID         string `json:"projectId" jsonschema:"the project ID, from {{op list_corporation_projects}}"`
 	TargetCharacterID int64  `json:"targetCharacterId" jsonschema:"the character ID whose contribution to look up -- may differ from characterId"`
 }
-type GetCorporationProjectContributionOutput struct {
+
+type ContributionOutput struct {
 	CharacterID       int32      `json:"characterId"`
 	CorporationID     int64      `json:"corporationId"`
 	ProjectID         string     `json:"projectId"`
@@ -545,117 +591,87 @@ type GetCorporationProjectContributionOutput struct {
 	LastModified      *time.Time `json:"lastModified,omitempty"`
 }
 
-// AddGetCorporationProjectContribution registers get_corporation_project_contribution. open builds the ESI client; any client with the
-// projectContributionESI methods will do.
-func AddGetCorporationProjectContribution[C projectContributionESI](s *mcpsdk.Server, open func(ctx context.Context, characterID int32) (C, error), store configLoader) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "get_corporation_project_contribution",
-		Description: "Get a character's contribution to a corporation project, using a logged-in character's roles to authorize.",
-	}, getCorporationProjectContributionHandler(open, store))
-}
-
-func getCorporationProjectContributionHandler[C projectContributionESI](open func(ctx context.Context, characterID int32) (C, error), store configLoader) mcpsdk.ToolHandlerFor[GetCorporationProjectContributionInput, GetCorporationProjectContributionOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in GetCorporationProjectContributionInput) (*mcpsdk.CallToolResult, GetCorporationProjectContributionOutput, error) {
-		found, err := characterExists(store, in.CharacterID)
-		if err != nil {
-			return nil, GetCorporationProjectContributionOutput{}, err
-		}
-		if !found {
-			return nil, GetCorporationProjectContributionOutput{}, fmt.Errorf("get corporation project contribution for character %d: %w", in.CharacterID, ErrCharacterNotFound)
-		}
-		client, err := open(ctx, in.CharacterID)
-		if err != nil {
-			return nil, GetCorporationProjectContributionOutput{}, fmt.Errorf("get corporation project contribution: %w", err)
-		}
-		contribution, err := client.CorporationProjectContribution(ctx, in.CorporationID, in.ProjectID, in.TargetCharacterID)
-		if err != nil {
-			return nil, GetCorporationProjectContributionOutput{}, fmt.Errorf("get corporation project contribution: %w", err)
-		}
-		return nil, GetCorporationProjectContributionOutput{
-			CharacterID:       in.CharacterID,
-			CorporationID:     in.CorporationID,
-			ProjectID:         in.ProjectID,
-			TargetCharacterID: in.TargetCharacterID,
-			Contributed:       contribution.Contributed,
-			LastModified:      contribution.LastModified,
-		}, nil
+// Contribution gets one character's contribution to a project.
+func (s *Service) Contribution(ctx context.Context, in ContributionInput) (ContributionOutput, error) {
+	const what = "get corporation project contribution"
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
+	if err != nil {
+		return ContributionOutput{}, err
 	}
+	contribution, err := client.CorporationProjectContribution(ctx, in.CorporationID, in.ProjectID, in.TargetCharacterID)
+	if err != nil {
+		return ContributionOutput{}, fmt.Errorf("%s: %w", what, err)
+	}
+	return ContributionOutput{
+		CharacterID:       in.CharacterID,
+		CorporationID:     in.CorporationID,
+		ProjectID:         in.ProjectID,
+		TargetCharacterID: in.TargetCharacterID,
+		Contributed:       contribution.Contributed,
+		LastModified:      contribution.LastModified,
+	}, nil
 }
 
-// --- list_corporation_project_contributors (private, cursor-paginated) ---
+// --- list_corporation_project_contributors (cursor-paginated) ---
 
-type ProjectContributor struct {
+type Contributor struct {
 	ContributorID int64  `json:"contributorId"`
 	Name          string `json:"name"`
 	Contributed   int64  `json:"contributed"`
 }
 
-type ListCorporationProjectContributorsInput struct {
+type ContributorsInput struct {
 	CharacterID   int32  `json:"characterId" jsonschema:"the character ID to check"`
 	CorporationID int64  `json:"corporationId" jsonschema:"the corporation ID the project belongs to"`
-	ProjectID     string `json:"projectId" jsonschema:"the project ID, from list_corporation_projects"`
+	ProjectID     string `json:"projectId" jsonschema:"the project ID, from {{op list_corporation_projects}}"`
 	After         string `json:"after,omitempty" jsonschema:"cursor to walk forward from; omit to start from the beginning. Mutually exclusive with before"`
 	Before        string `json:"before,omitempty" jsonschema:"cursor to walk backward from; omit to start from the end. Mutually exclusive with after"`
 	Limit         int64  `json:"limit,omitempty" jsonschema:"max records to return; omit for ESI's default"`
 }
-type ListCorporationProjectContributorsOutput struct {
-	CharacterID   int32                `json:"characterId"`
-	CorporationID int64                `json:"corporationId"`
-	ProjectID     string               `json:"projectId"`
-	Contributors  []ProjectContributor `json:"contributors"`
-	NextAfter     *string              `json:"nextAfter,omitempty"`
-	NextBefore    *string              `json:"nextBefore,omitempty"`
+
+type ContributorsOutput struct {
+	CharacterID   int32         `json:"characterId"`
+	CorporationID int64         `json:"corporationId"`
+	ProjectID     string        `json:"projectId"`
+	Contributors  []Contributor `json:"contributors"`
+	NextAfter     *string       `json:"nextAfter,omitempty"`
+	NextBefore    *string       `json:"nextBefore,omitempty"`
 }
 
-// AddListCorporationProjectContributors registers list_corporation_project_contributors. open builds the ESI client; any client with the
-// projectContributorsESI methods will do.
-func AddListCorporationProjectContributors[C projectContributorsESI](s *mcpsdk.Server, open func(ctx context.Context, characterID int32) (C, error), store configLoader) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "list_corporation_project_contributors",
-		Description: "List the contributors to a corporation project, using a logged-in character's roles to authorize.",
-	}, listCorporationProjectContributorsHandler(open, store))
-}
-
-func listCorporationProjectContributorsHandler[C projectContributorsESI](open func(ctx context.Context, characterID int32) (C, error), store configLoader) mcpsdk.ToolHandlerFor[ListCorporationProjectContributorsInput, ListCorporationProjectContributorsOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in ListCorporationProjectContributorsInput) (*mcpsdk.CallToolResult, ListCorporationProjectContributorsOutput, error) {
-		found, err := characterExists(store, in.CharacterID)
-		if err != nil {
-			return nil, ListCorporationProjectContributorsOutput{}, err
-		}
-		if !found {
-			return nil, ListCorporationProjectContributorsOutput{}, fmt.Errorf("list corporation project contributors for character %d: %w", in.CharacterID, ErrCharacterNotFound)
-		}
-		client, err := open(ctx, in.CharacterID)
-		if err != nil {
-			return nil, ListCorporationProjectContributorsOutput{}, fmt.Errorf("list corporation project contributors: %w", err)
-		}
-		contributors, cursor, err := client.CorporationProjectContributors(ctx, in.CorporationID, in.ProjectID, in.After, in.Before, in.Limit)
-		if err != nil {
-			return nil, ListCorporationProjectContributorsOutput{}, fmt.Errorf("list corporation project contributors: %w", err)
-		}
-		out := make([]ProjectContributor, len(contributors))
-		for i, c := range contributors {
-			out[i] = ProjectContributor{ContributorID: c.Id, Name: c.Name, Contributed: c.Contributed}
-		}
-		result := ListCorporationProjectContributorsOutput{
-			CharacterID: in.CharacterID, CorporationID: in.CorporationID, ProjectID: in.ProjectID, Contributors: out,
-		}
-		if cursor != nil {
-			result.NextAfter = cursor.After
-			result.NextBefore = cursor.Before
-		}
-		return nil, result, nil
+// Contributors lists the contributors to a project.
+func (s *Service) Contributors(ctx context.Context, in ContributorsInput) (ContributorsOutput, error) {
+	const what = "list corporation project contributors"
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
+	if err != nil {
+		return ContributorsOutput{}, err
 	}
+	contributors, cursor, err := client.CorporationProjectContributors(ctx, in.CorporationID, in.ProjectID, in.After, in.Before, in.Limit)
+	if err != nil {
+		return ContributorsOutput{}, fmt.Errorf("%s: %w", what, err)
+	}
+	out := make([]Contributor, len(contributors))
+	for i, c := range contributors {
+		out[i] = Contributor{ContributorID: c.Id, Name: c.Name, Contributed: c.Contributed}
+	}
+	result := ContributorsOutput{
+		CharacterID: in.CharacterID, CorporationID: in.CorporationID, ProjectID: in.ProjectID, Contributors: out,
+	}
+	if cursor != nil {
+		result.NextAfter = cursor.After
+		result.NextBefore = cursor.Before
+	}
+	return result, nil
 }
 
-// --- get_corporation_project_detail (private) ---
+// --- get_corporation_project_detail ---
 
-type GetCorporationProjectDetailInput struct {
+type DetailInput struct {
 	CharacterID   int32  `json:"characterId" jsonschema:"the character ID to check"`
 	CorporationID int64  `json:"corporationId" jsonschema:"the corporation ID the project belongs to"`
-	ProjectID     string `json:"projectId" jsonschema:"the project ID, from list_corporation_projects"`
+	ProjectID     string `json:"projectId" jsonschema:"the project ID, from {{op list_corporation_projects}}"`
 }
-type GetCorporationProjectDetailOutput struct {
+
+type DetailOutput struct {
 	CharacterID   int32                      `json:"characterId"`
 	CorporationID int64                      `json:"corporationId"`
 	ProjectID     string                     `json:"projectId"`
@@ -670,150 +686,135 @@ type GetCorporationProjectDetailOutput struct {
 	State         string                     `json:"state"`
 }
 
-// AddGetCorporationProjectDetail registers get_corporation_project_detail. open builds the ESI client; any client with the
-// projectDetailESI methods will do.
-func AddGetCorporationProjectDetail[C projectDetailESI](s *mcpsdk.Server, userAgent string, open func(ctx context.Context, characterID int32) (C, error), store configLoader, sdeStore projectDetailSDE) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "get_corporation_project_detail",
-		Description: "Get the full details (configuration, progress, reward) of a corporation project, using a logged-in character's roles to authorize.",
-	}, getCorporationProjectDetailHandler(userAgent, open, store, sdeStore))
-}
-
-func getCorporationProjectDetailHandler[C projectDetailESI](userAgent string, open func(ctx context.Context, characterID int32) (C, error), store configLoader, sdeStore projectDetailSDE) mcpsdk.ToolHandlerFor[GetCorporationProjectDetailInput, GetCorporationProjectDetailOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in GetCorporationProjectDetailInput) (*mcpsdk.CallToolResult, GetCorporationProjectDetailOutput, error) {
-		found, err := characterExists(store, in.CharacterID)
-		if err != nil {
-			return nil, GetCorporationProjectDetailOutput{}, err
-		}
-		if !found {
-			return nil, GetCorporationProjectDetailOutput{}, fmt.Errorf("get corporation project detail for character %d: %w", in.CharacterID, ErrCharacterNotFound)
-		}
-		client, err := open(ctx, in.CharacterID)
-		if err != nil {
-			return nil, GetCorporationProjectDetailOutput{}, fmt.Errorf("get corporation project detail: %w", err)
-		}
-		detail, err := client.CorporationProjectDetail(ctx, in.CorporationID, in.ProjectID)
-		if err != nil {
-			return nil, GetCorporationProjectDetailOutput{}, fmt.Errorf("get corporation project detail: %w", err)
-		}
-		configuration := toProjectConfiguration(detail.Configuration)
-
-		var ids []int64
-		for _, group := range [][]ShipTypeMatcher{configuration.Ships, configuration.Items, configuration.Materials} {
-			for _, m := range group {
-				if m.TypeID != nil {
-					ids = append(ids, *m.TypeID)
-				}
-			}
-		}
-		names := resolveTypeNames(ctx, sdeStore, userAgent, ids)
-		for _, group := range [][]ShipTypeMatcher{configuration.Ships, configuration.Items, configuration.Materials} {
-			for i := range group {
-				if group[i].TypeID != nil {
-					group[i].TypeName = names[*group[i].TypeID]
-				}
-			}
-		}
-
-		var systemIDs, regionIDs, constellationIDs, stationIDs []int64
-		for _, l := range configuration.Locations {
-			if l.SolarSystemID != nil {
-				systemIDs = append(systemIDs, *l.SolarSystemID)
-			}
-			if l.RegionID != nil {
-				regionIDs = append(regionIDs, *l.RegionID)
-			}
-			if l.ConstellationID != nil {
-				constellationIDs = append(constellationIDs, *l.ConstellationID)
-			}
-		}
-		for _, d := range configuration.DockingLocations {
-			if d.StationID != nil {
-				stationIDs = append(stationIDs, *d.StationID)
-			}
-		}
-		systemNames := resolveSystemNames(ctx, sdeStore, userAgent, systemIDs)
-		regionNames := resolveRegionNames(ctx, sdeStore, userAgent, regionIDs)
-		constellationNames := resolveConstellationNames(ctx, sdeStore, userAgent, constellationIDs)
-		stationNames := resolveStationNames(ctx, sdeStore, userAgent, stationIDs)
-		for i := range configuration.Locations {
-			if configuration.Locations[i].SolarSystemID != nil {
-				configuration.Locations[i].SolarSystemName = systemNames[*configuration.Locations[i].SolarSystemID]
-			}
-			if configuration.Locations[i].RegionID != nil {
-				configuration.Locations[i].RegionName = regionNames[*configuration.Locations[i].RegionID]
-			}
-			if configuration.Locations[i].ConstellationID != nil {
-				configuration.Locations[i].ConstellationName = constellationNames[*configuration.Locations[i].ConstellationID]
-			}
-		}
-		for i := range configuration.DockingLocations {
-			if configuration.DockingLocations[i].StationID != nil {
-				configuration.DockingLocations[i].StationName = stationNames[*configuration.DockingLocations[i].StationID]
-			}
-		}
-
-		var groupIDs, factionIDs []int64
-		for _, group := range [][]ShipTypeMatcher{configuration.Ships, configuration.Items, configuration.Materials} {
-			for _, m := range group {
-				if m.GroupID != nil {
-					groupIDs = append(groupIDs, *m.GroupID)
-				}
-			}
-		}
-		for _, ident := range configuration.Identities {
-			if ident.FactionID != nil {
-				factionIDs = append(factionIDs, *ident.FactionID)
-			}
-		}
-		for _, fm := range configuration.Factions {
-			if fm.FactionID != nil {
-				factionIDs = append(factionIDs, *fm.FactionID)
-			}
-		}
-		groupNames := resolveGroupNames(ctx, sdeStore, userAgent, groupIDs)
-		factionNames := resolveFactionNames(ctx, sdeStore, userAgent, factionIDs)
-		for _, group := range [][]ShipTypeMatcher{configuration.Ships, configuration.Items, configuration.Materials} {
-			for i := range group {
-				if group[i].GroupID != nil {
-					group[i].GroupName = groupNames[*group[i].GroupID]
-				}
-			}
-		}
-		for i := range configuration.Identities {
-			if configuration.Identities[i].FactionID != nil {
-				configuration.Identities[i].FactionName = factionNames[*configuration.Identities[i].FactionID]
-			}
-		}
-		for i := range configuration.Factions {
-			if configuration.Factions[i].FactionID != nil {
-				configuration.Factions[i].FactionName = factionNames[*configuration.Factions[i].FactionID]
-			}
-		}
-
-		return nil, GetCorporationProjectDetailOutput{
-			CharacterID:   in.CharacterID,
-			CorporationID: in.CorporationID,
-			ProjectID:     in.ProjectID,
-			Configuration: configuration,
-			Contribution:  toProjectContributionLimits(detail.Contribution),
-			Creator:       ProjectCreator{CreatorID: detail.Creator.Id, Name: detail.Creator.Name},
-			Details: ProjectDetails{
-				Career: detail.Details.Career, Created: detail.Details.Created, Description: detail.Details.Description,
-				Expires: detail.Details.Expires, Finished: detail.Details.Finished,
-			},
-			LastModified: detail.LastModified,
-			Name:         detail.Name,
-			Progress:     toProjectProgress(detail.Progress),
-			Reward:       toProjectReward(detail.Reward),
-			State:        detail.State,
-		}, nil
+// Detail gets the full details of a project, with names for the types,
+// groups, factions and places its configuration refers to.
+func (s *Service) Detail(ctx context.Context, in DetailInput) (DetailOutput, error) {
+	const what = "get corporation project detail"
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
+	if err != nil {
+		return DetailOutput{}, err
 	}
+	detail, err := client.CorporationProjectDetail(ctx, in.CorporationID, in.ProjectID)
+	if err != nil {
+		return DetailOutput{}, fmt.Errorf("%s: %w", what, err)
+	}
+	configuration := toProjectConfiguration(detail.Configuration)
+
+	var ids []int64
+	for _, group := range [][]ShipTypeMatcher{configuration.Ships, configuration.Items, configuration.Materials} {
+		for _, m := range group {
+			if m.TypeID != nil {
+				ids = append(ids, *m.TypeID)
+			}
+		}
+	}
+	names := s.types.TypeNames(ctx, ids)
+	for _, group := range [][]ShipTypeMatcher{configuration.Ships, configuration.Items, configuration.Materials} {
+		for i := range group {
+			if group[i].TypeID != nil {
+				group[i].TypeName = names[*group[i].TypeID]
+			}
+		}
+	}
+
+	var systemIDs, regionIDs, constellationIDs, stationIDs []int64
+	for _, l := range configuration.Locations {
+		if l.SolarSystemID != nil {
+			systemIDs = append(systemIDs, *l.SolarSystemID)
+		}
+		if l.RegionID != nil {
+			regionIDs = append(regionIDs, *l.RegionID)
+		}
+		if l.ConstellationID != nil {
+			constellationIDs = append(constellationIDs, *l.ConstellationID)
+		}
+	}
+	for _, d := range configuration.DockingLocations {
+		if d.StationID != nil {
+			stationIDs = append(stationIDs, *d.StationID)
+		}
+	}
+	systemNames := s.places.SystemNames(ctx, systemIDs)
+	regionNames := s.places.RegionNames(ctx, regionIDs)
+	constellationNames := s.places.ConstellationNames(ctx, constellationIDs)
+	stationNames := s.places.StationNames(ctx, stationIDs)
+	for i := range configuration.Locations {
+		if configuration.Locations[i].SolarSystemID != nil {
+			configuration.Locations[i].SolarSystemName = systemNames[*configuration.Locations[i].SolarSystemID]
+		}
+		if configuration.Locations[i].RegionID != nil {
+			configuration.Locations[i].RegionName = regionNames[*configuration.Locations[i].RegionID]
+		}
+		if configuration.Locations[i].ConstellationID != nil {
+			configuration.Locations[i].ConstellationName = constellationNames[*configuration.Locations[i].ConstellationID]
+		}
+	}
+	for i := range configuration.DockingLocations {
+		if configuration.DockingLocations[i].StationID != nil {
+			configuration.DockingLocations[i].StationName = stationNames[*configuration.DockingLocations[i].StationID]
+		}
+	}
+
+	var groupIDs, factionIDs []int64
+	for _, group := range [][]ShipTypeMatcher{configuration.Ships, configuration.Items, configuration.Materials} {
+		for _, m := range group {
+			if m.GroupID != nil {
+				groupIDs = append(groupIDs, *m.GroupID)
+			}
+		}
+	}
+	for _, ident := range configuration.Identities {
+		if ident.FactionID != nil {
+			factionIDs = append(factionIDs, *ident.FactionID)
+		}
+	}
+	for _, fm := range configuration.Factions {
+		if fm.FactionID != nil {
+			factionIDs = append(factionIDs, *fm.FactionID)
+		}
+	}
+	groupNames := s.places.GroupNames(ctx, groupIDs)
+	factionNames := s.places.FactionNames(ctx, factionIDs)
+	for _, group := range [][]ShipTypeMatcher{configuration.Ships, configuration.Items, configuration.Materials} {
+		for i := range group {
+			if group[i].GroupID != nil {
+				group[i].GroupName = groupNames[*group[i].GroupID]
+			}
+		}
+	}
+	for i := range configuration.Identities {
+		if configuration.Identities[i].FactionID != nil {
+			configuration.Identities[i].FactionName = factionNames[*configuration.Identities[i].FactionID]
+		}
+	}
+	for i := range configuration.Factions {
+		if configuration.Factions[i].FactionID != nil {
+			configuration.Factions[i].FactionName = factionNames[*configuration.Factions[i].FactionID]
+		}
+	}
+
+	return DetailOutput{
+		CharacterID:   in.CharacterID,
+		CorporationID: in.CorporationID,
+		ProjectID:     in.ProjectID,
+		Configuration: configuration,
+		Contribution:  toProjectContributionLimits(detail.Contribution),
+		Creator:       ProjectCreator{CreatorID: detail.Creator.Id, Name: detail.Creator.Name},
+		Details: ProjectDetails{
+			Career: detail.Details.Career, Created: detail.Details.Created, Description: detail.Details.Description,
+			Expires: detail.Details.Expires, Finished: detail.Details.Finished,
+		},
+		LastModified: detail.LastModified,
+		Name:         detail.Name,
+		Progress:     toProjectProgress(detail.Progress),
+		Reward:       toProjectReward(detail.Reward),
+		State:        detail.State,
+	}, nil
 }
 
-// --- list_corporation_projects (private, cursor-paginated) ---
+// --- list_corporation_projects (cursor-paginated) ---
 
-type ListCorporationProjectsInput struct {
+type ListInput struct {
 	CharacterID   int32  `json:"characterId" jsonschema:"the character ID to check"`
 	CorporationID int64  `json:"corporationId" jsonschema:"the corporation ID to look up"`
 	After         string `json:"after,omitempty" jsonschema:"cursor to walk forward from; omit to start from the beginning. Mutually exclusive with before"`
@@ -821,7 +822,8 @@ type ListCorporationProjectsInput struct {
 	Limit         int64  `json:"limit,omitempty" jsonschema:"max records to return; omit for ESI's default"`
 	State         string `json:"state,omitempty" jsonschema:"filter by project state; omit for ESI's default (Active)"`
 }
-type ListCorporationProjectsOutput struct {
+
+type ListOutput struct {
 	CharacterID   int32            `json:"characterId"`
 	CorporationID int64            `json:"corporationId"`
 	Projects      []ProjectSummary `json:"projects"`
@@ -829,41 +831,25 @@ type ListCorporationProjectsOutput struct {
 	NextBefore    *string          `json:"nextBefore,omitempty"`
 }
 
-// AddListCorporationProjects registers list_corporation_projects. open builds the ESI client; any client with the
-// projectListingESI methods will do.
-func AddListCorporationProjects[C projectListingESI](s *mcpsdk.Server, open func(ctx context.Context, characterID int32) (C, error), store configLoader) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "list_corporation_projects",
-		Description: "List a corporation's projects, using a logged-in character's roles to authorize.",
-	}, listCorporationProjectsHandler(open, store))
-}
-
-func listCorporationProjectsHandler[C projectListingESI](open func(ctx context.Context, characterID int32) (C, error), store configLoader) mcpsdk.ToolHandlerFor[ListCorporationProjectsInput, ListCorporationProjectsOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in ListCorporationProjectsInput) (*mcpsdk.CallToolResult, ListCorporationProjectsOutput, error) {
-		found, err := characterExists(store, in.CharacterID)
-		if err != nil {
-			return nil, ListCorporationProjectsOutput{}, err
-		}
-		if !found {
-			return nil, ListCorporationProjectsOutput{}, fmt.Errorf("list corporation projects for character %d: %w", in.CharacterID, ErrCharacterNotFound)
-		}
-		client, err := open(ctx, in.CharacterID)
-		if err != nil {
-			return nil, ListCorporationProjectsOutput{}, fmt.Errorf("list corporation projects: %w", err)
-		}
-		projects, cursor, err := client.CorporationProjectListing(ctx, in.CorporationID, in.After, in.Before, in.Limit, in.State)
-		if err != nil {
-			return nil, ListCorporationProjectsOutput{}, fmt.Errorf("list corporation projects: %w", err)
-		}
-		out := make([]ProjectSummary, len(projects))
-		for i, p := range projects {
-			out[i] = toProjectSummary(p)
-		}
-		result := ListCorporationProjectsOutput{CharacterID: in.CharacterID, CorporationID: in.CorporationID, Projects: out}
-		if cursor != nil {
-			result.NextAfter = cursor.After
-			result.NextBefore = cursor.Before
-		}
-		return nil, result, nil
+// List lists a corporation's projects.
+func (s *Service) List(ctx context.Context, in ListInput) (ListOutput, error) {
+	const what = "list corporation projects"
+	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
+	if err != nil {
+		return ListOutput{}, err
 	}
+	projects, cursor, err := client.CorporationProjectListing(ctx, in.CorporationID, in.After, in.Before, in.Limit, in.State)
+	if err != nil {
+		return ListOutput{}, fmt.Errorf("%s: %w", what, err)
+	}
+	out := make([]ProjectSummary, len(projects))
+	for i, p := range projects {
+		out[i] = toProjectSummary(p)
+	}
+	result := ListOutput{CharacterID: in.CharacterID, CorporationID: in.CorporationID, Projects: out}
+	if cursor != nil {
+		result.NextAfter = cursor.After
+		result.NextBefore = cursor.Before
+	}
+	return result, nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
+	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 )
 
 // GetLogisticsOverviewInput is get_logistics_overview's input.
@@ -98,7 +99,7 @@ type overviewReads struct {
 	clonesErr                        error
 	fatigue                          GetCharacterFatigueOutput
 	fatigueErr                       error
-	skills                           []CharacterSkill
+	skills                           []skill.CharacterSkill
 	skillsErr                        error
 }
 
@@ -144,7 +145,7 @@ func readOverview[C overviewClient](ctx context.Context, open func(ctx context.C
 	run(func() { r.online, r.onlineErr = getCharacterOnline(ctx, client) })
 	run(func() { r.clones, r.clonesErr = getCharacterClones(ctx, client, id) })
 	run(func() { r.fatigue, r.fatigueErr = getCharacterFatigue(ctx, client, id) })
-	run(func() { r.skills, _, _, r.skillsErr = listCharacterSkills(ctx, client) })
+	run(func() { r.skills, _, _, r.skillsErr = skill.ListCharacter(ctx, client) })
 	wg.Wait()
 	return r
 }

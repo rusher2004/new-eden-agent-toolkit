@@ -88,6 +88,20 @@ func DefaultTable() Table {
 			"list_corporation_titles":           {Path: []string{"corporation", "titles"}},
 			"list_npc_corporations":             {Path: []string{"corporation", "npc", "list"}},
 
+			"list_character_contacts":         {Path: []string{"contact", "list"}, Owner: "characterId"},
+			"list_corporation_contacts":       {Path: []string{"contact", "list"}, Owner: "corporationId"},
+			"list_alliance_contacts":          {Path: []string{"contact", "list"}, Owner: "allianceId"},
+			"list_character_contact_labels":   {Path: []string{"contact", "labels"}, Owner: "characterId"},
+			"list_corporation_contact_labels": {Path: []string{"contact", "labels"}, Owner: "corporationId"},
+			"list_alliance_contact_labels":    {Path: []string{"contact", "labels"}, Owner: "allianceId"},
+			"add_character_contacts":          {Path: []string{"contact", "add"}},
+			"update_character_contacts":       {Path: []string{"contact", "update"}},
+			"remove_character_contacts":       {Path: []string{"contact", "remove"}},
+
+			"list_character_fittings":  {Path: []string{"fitting", "list"}},
+			"create_character_fitting": {Path: []string{"fitting", "create"}},
+			"delete_character_fitting": {Path: []string{"fitting", "delete"}},
+
 			"list_incursions": {Path: []string{"incursion", "list"}},
 
 			"list_insurance_prices": {Path: []string{"insurance", "prices"}},
@@ -104,7 +118,16 @@ func DefaultTable() Table {
 			"list_character_planets":           {Path: []string{"planet", "list"}},
 			"list_corporation_customs_offices": {Path: []string{"planet", "customs-offices"}},
 
+			"get_corporation_project_contribution":  {Path: []string{"project", "contribution"}},
+			"get_corporation_project_detail":        {Path: []string{"project", "get"}},
+			"list_corporation_project_contributors": {Path: []string{"project", "contributors"}},
+			"list_corporation_projects":             {Path: []string{"project", "list"}},
+
 			"search_character": {Path: []string{"search", "find"}},
+
+			"get_character_attributes":   {Path: []string{"skill", "attributes"}},
+			"list_character_skill_queue": {Path: []string{"skill", "queue"}},
+			"list_character_skills":      {Path: []string{"skill", "list"}},
 
 			"list_sovereignty_campaigns": {Path: []string{"sovereignty", "campaigns"}},
 			"list_sovereignty_systems":   {Path: []string{"sovereignty", "systems"}},
@@ -114,16 +137,20 @@ func DefaultTable() Table {
 			"alliance":               "every alliance, one alliance's details, its corporations and its icons",
 			"character":              "log characters in and out; their details, roles, titles, medals, standings and notifications",
 			"character affiliations": "which corporation, alliance and faction characters are in",
+			"contact":                "a character's, corporation's or alliance's contacts and labels, and changing a character's contacts",
 			"contract":               "a character's or corporation's contracts, their items and bids, and public contracts",
 			"contract public":        "the public contracts in a region, their items and bids",
 			"corporation":            "a corporation's details, members, roles, titles, medals, standings, divisions, shareholders and facilities",
 			"corporation npc":        "NPC corporations",
+			"fitting":                "a character's saved ship fittings, saving a new one and deleting one",
 			"incursion":              "the incursions currently active",
 			"insurance":              "insurance prices for every insurable ship",
 			"killmail":               "recent killmails of a character or corporation, and one killmail's details",
 			"loyalty":                "loyalty point balances and loyalty stores",
 			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
+			"project":                "a corporation's projects, their details, contributors and one character's contribution",
 			"search":                 "find characters, corporations, systems, items and more by name",
+			"skill":                  "a character's trained skills, neural attributes and skill training queue",
 			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",
 		},
 	}
