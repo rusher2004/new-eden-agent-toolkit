@@ -230,7 +230,7 @@ func TestOperations_OpenFailureIsWrappedAndNothingIsCalled(t *testing.T) {
 	_, errRespond := s.Respond(ctx, calendar.RespondInput{CharacterID: 7, Response: "accepted"})
 	for want, err := range map[string]error{
 		"list calendar events": errList, "get calendar event": errGet,
-		"list calendar event attendees": errAttendees, "respond to calendar event": errRespond,
+		"list calendar event attendees": errAttendees, "respond calendar event": errRespond,
 	} {
 		if !errors.Is(err, errBoom) || !strings.HasPrefix(err.Error(), want+":") {
 			t.Errorf("err = %v, want %q wrapping the open error", err, want)
@@ -238,6 +238,20 @@ func TestOperations_OpenFailureIsWrappedAndNothingIsCalled(t *testing.T) {
 	}
 	if len(client.calls) != 0 {
 		t.Errorf("calls = %v, want none", client.calls)
+	}
+}
+
+// Respond's two failures before ESI keep their old, different wording.
+func TestRespond_NotFoundAndOpenFailureTextIsUnchanged(t *testing.T) {
+	ctx := context.Background()
+	_, err := service(&fakeESI{}, nil).Respond(ctx, calendar.RespondInput{CharacterID: 999, Response: "accepted"})
+	if want := "respond to calendar event for character 999: character not found"; err == nil || err.Error() != want {
+		t.Errorf("not found: err = %v, want %q", err, want)
+	}
+	failing := calendar.New(func(context.Context, int32) (*fakeESI, error) { return nil, errBoom }, registry{})
+	_, err = failing.Respond(ctx, calendar.RespondInput{CharacterID: 7, Response: "accepted"})
+	if want := "respond calendar event: boom"; err == nil || err.Error() != want {
+		t.Errorf("open failure: err = %v, want %q", err, want)
 	}
 }
 

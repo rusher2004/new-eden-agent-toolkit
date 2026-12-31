@@ -225,9 +225,19 @@ func (s *Service) Respond(ctx context.Context, in RespondInput) (RespondOutput, 
 	if !validResponses[in.Response] {
 		return RespondOutput{}, operation.BadInput(fmt.Errorf("respond to calendar event: invalid response %q, must be one of accepted, declined, tentative", in.Response))
 	}
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, "respond to calendar event")
+	// Not character.Open: the tool's open-failure text has always differed
+	// from its not-found text ("respond calendar event: ..." versus
+	// "respond to calendar event for character N: ..."), and both stay as they were.
+	found, err := character.Known(s.characters, in.CharacterID)
 	if err != nil {
 		return RespondOutput{}, err
+	}
+	if !found {
+		return RespondOutput{}, fmt.Errorf("respond to calendar event for character %d: %w", in.CharacterID, character.ErrNotFound)
+	}
+	client, err := s.openCharacter(ctx, in.CharacterID)
+	if err != nil {
+		return RespondOutput{}, fmt.Errorf("respond calendar event: %w", err)
 	}
 	if err := client.RespondToCalendarEvent(ctx, in.EventID, in.Response); err != nil {
 		return RespondOutput{}, fmt.Errorf("respond to calendar event: %w", err)

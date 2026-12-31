@@ -279,8 +279,8 @@ func TestSend_PassesEverythingAndApprovedCostOnlyWhenGiven(t *testing.T) {
 		want       *int64
 	}{
 		{"omitted", ``, nil},
-		{"given", `,"approvedCost":5000`, ptr(5000)},
-		{"explicit zero", `,"approvedCost":0`, ptr(0)},
+		{"given", `,"approvedCost":5000`, new(int64(5000))},
+		{"explicit zero", `,"approvedCost":0`, new(int64(0))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := &fakeESI{}
