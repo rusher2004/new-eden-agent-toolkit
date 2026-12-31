@@ -21,8 +21,6 @@ func addCharacterStatusTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetCharacterLocation(s, d.userAgent, d.openESI, d.store, d.sde)
 	mcp.AddGetCharacterOnline(s, d.openESI, d.store)
 	mcp.AddGetCharacterShip(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddGetCharacterClones(s, d.openESI, d.store)
-	mcp.AddListCharacterImplants(s, d.openESI, d.store)
 	mcp.AddGetCharacterFatigue(s, d.openESI, d.store)
 }
 

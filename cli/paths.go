@@ -125,6 +125,9 @@ func DefaultTable() Table {
 
 			"search_character": {Path: []string{"search", "find"}},
 
+			"get_character_clones":    {Path: []string{"clone", "list"}},
+			"list_character_implants": {Path: []string{"clone", "implants"}},
+
 			"get_character_attributes":   {Path: []string{"skill", "attributes"}},
 			"list_character_skill_queue": {Path: []string{"skill", "queue"}},
 			"list_character_skills":      {Path: []string{"skill", "list"}},
@@ -137,6 +140,7 @@ func DefaultTable() Table {
 			"alliance":               "every alliance, one alliance's details, its corporations and its icons",
 			"character":              "log characters in and out; their details, roles, titles, medals, standings and notifications",
 			"character affiliations": "which corporation, alliance and faction characters are in",
+			"clone":                  "a character's jump clones and the implants in its current clone",
 			"contact":                "a character's, corporation's or alliance's contacts and labels, and changing a character's contacts",
 			"contract":               "a character's or corporation's contracts, their items and bids, and public contracts",
 			"contract public":        "the public contracts in a region, their items and bids",

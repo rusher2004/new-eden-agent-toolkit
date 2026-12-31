@@ -11,6 +11,7 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
@@ -95,7 +96,7 @@ type overviewReads struct {
 	shipErr                          error
 	online                           *esi.CharacterOnlineStatus
 	onlineErr                        error
-	clones                           GetCharacterClonesOutput
+	clones                           clone.ListOutput
 	clonesErr                        error
 	fatigue                          GetCharacterFatigueOutput
 	fatigueErr                       error
@@ -143,7 +144,7 @@ func readOverview[C overviewClient](ctx context.Context, open func(ctx context.C
 	})
 	run(func() { r.shipItem, r.shipName, r.shipType, r.shipErr = getCharacterShip(ctx, client) })
 	run(func() { r.online, r.onlineErr = getCharacterOnline(ctx, client) })
-	run(func() { r.clones, r.clonesErr = getCharacterClones(ctx, client, id) })
+	run(func() { r.clones, r.clonesErr = clone.Read(ctx, client, id) })
 	run(func() { r.fatigue, r.fatigueErr = getCharacterFatigue(ctx, client, id) })
 	run(func() { r.skills, _, _, r.skillsErr = skill.ListCharacter(ctx, client) })
 	wg.Wait()
@@ -201,7 +202,7 @@ func getLogisticsOverviewHandler[C overviewClient, P plannerPublicClient](userAg
 
 		out := GetLogisticsOverviewOutput{Characters: []OverviewCharacter{}, Accounts: []AccountGroup{}, Warnings: character.AccountWarnings(ctx, cfg)}
 		online := map[int32]*esi.CharacterOnlineStatus{} // characters reported online
-		var allClones []GetCharacterClonesOutput
+		var allClones []clone.ListOutput
 		for _, c := range chars {
 			r := readOverview(ctx, openESI, c.ID)
 			oc := OverviewCharacter{CharacterID: c.ID, CharacterName: c.Name, Account: c.Account, Abilities: []string{}, Hulls: []HullClass{}}

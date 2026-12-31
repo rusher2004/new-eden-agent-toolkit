@@ -9,6 +9,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 )
@@ -248,10 +249,10 @@ func listStructuresHandler[C listStructuresESI](open func(ctx context.Context, c
 		// A jump clone of any logged-in character proves a clone bay.
 		proved := map[int64]string{}
 		for _, c := range cfg.Characters {
-			var clones GetCharacterClonesOutput
+			var clones clone.ListOutput
 			client, err := open(ctx, c.ID)
 			if err == nil {
-				clones, err = getCharacterClones(ctx, client, c.ID)
+				clones, err = clone.Read(ctx, client, c.ID)
 			}
 			if err != nil {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's jump clones, so their clone bays weren't checked: %v", c.Name, err))

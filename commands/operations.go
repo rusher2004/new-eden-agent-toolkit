@@ -6,6 +6,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/contact"
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
@@ -42,6 +43,7 @@ func Operations(d toolDeps) []operation.Operation {
 		alliance.New(d.openPublicESI, names).Operations(),
 		character.NewAccounts(login, d.store, sso.RemoveCharacter).Operations(),
 		character.NewInfo(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
+		clone.New(d.openESI, d.store).Operations(),
 		contact.New(d.openESI, d.store).Operations(),
 		contract.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 		corporation.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),

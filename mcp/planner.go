@@ -33,6 +33,12 @@ type characterSkillsESI interface {
 	CharacterSkills(ctx context.Context) (*esiapi.CharactersSkills, error)
 }
 
+// characterImplantsESI is the ESI call the planner reads a character's
+// implants with; clone.ReadImplants takes it.
+type characterImplantsESI interface {
+	CharacterImplants(ctx context.Context) ([]int64, error)
+}
+
 // plannerClient is the authenticated ESI calls the planner's reads make:
 // skills, contacts for standings, structure markets and details, implants,
 // industry jobs, blueprints and assets, each interface declared beside the

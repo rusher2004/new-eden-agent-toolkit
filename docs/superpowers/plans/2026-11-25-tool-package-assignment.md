@@ -175,8 +175,8 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_character_clones` | `neat clone list` |  | --character | read | tree |  |
-| `list_character_implants` | `neat clone implants` |  | --character | read | tree |  |
+| `get_character_clones` | `neat clone list` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_implants` | `neat clone implants` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 | `list_jump_clones` | `neat clone jump-clones` |  | --character-ids | read | tree | Package not obvious: a planning view (jumpFromHere reads structures.yaml and every character's clones, nav clone rules); kept in `clone` per the tree (question 15, decided). It moves with the planners (plan 3d), not with the first areas. |
 
 ### `location` (4)

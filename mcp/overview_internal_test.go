@@ -10,6 +10,7 @@ import (
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
@@ -92,8 +93,8 @@ func TestGetLogisticsOverview(t *testing.T) {
 		}
 	})
 	stubSleep(t, func(time.Duration) { t.Error("re-checked online status for logins older than the cache window") })
-	stubClones(p, func(id int32) (GetCharacterClonesOutput, error) {
-		return GetCharacterClonesOutput{CharacterID: id, JumpClones: []JumpClone{{LocationID: station}}}, nil
+	stubClones(p, func(id int32) (clone.ListOutput, error) {
+		return clone.ListOutput{CharacterID: id, JumpClones: []clone.JumpClone{{LocationID: station}}}, nil
 	})
 
 	_, out, err := getLogisticsOverviewHandler("test", fakeOpener(p), p.openPublicESI, store, p.sde)(context.Background(), nil, GetLogisticsOverviewInput{})

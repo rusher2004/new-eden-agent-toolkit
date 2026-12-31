@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
+
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 )
 
 // errNotFaked is what a fake ESI call no test set up returns, the way a
@@ -147,7 +149,7 @@ func addPublicESILayer(p *planner, layer func(f *fakeESI)) {
 
 // stubClones answers each character's clones with clones(characterID),
 // written the way get_character_clones reports them.
-func stubClones(p *planner, clones func(characterID int32) (GetCharacterClonesOutput, error)) {
+func stubClones(p *planner, clones func(characterID int32) (clone.ListOutput, error)) {
 	addESILayer(p, func(id int32, f *fakeESI) {
 		f.characterClones = func(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
 			c, err := clones(id)
@@ -397,4 +399,28 @@ func (f fakeCharacterSkillsESI) CharacterSkills(ctx context.Context) (*esiapi.Ch
 		return nil, errNotFaked
 	}
 	return f.characterSkills(ctx)
+}
+
+// fakeCharacterClonesESI fakes characterClonesESI; a nil characterClones fails as an unfaked call.
+type fakeCharacterClonesESI struct {
+	characterClones func(ctx context.Context) (*esiapi.CharactersCharacterIdClonesGet, error)
+}
+
+func (f fakeCharacterClonesESI) CharacterClones(ctx context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
+	if f.characterClones == nil {
+		return nil, errNotFaked
+	}
+	return f.characterClones(ctx)
+}
+
+// fakeCharacterImplantsESI fakes characterImplantsESI; a nil characterImplants fails as an unfaked call.
+type fakeCharacterImplantsESI struct {
+	characterImplants func(ctx context.Context) ([]int64, error)
+}
+
+func (f fakeCharacterImplantsESI) CharacterImplants(ctx context.Context) ([]int64, error) {
+	if f.characterImplants == nil {
+		return nil, errNotFaked
+	}
+	return f.characterImplants(ctx)
 }

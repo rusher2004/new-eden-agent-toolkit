@@ -13,6 +13,7 @@ import (
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	"github.com/zalando/go-keyring"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde/sdetest"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
@@ -159,12 +160,12 @@ func TestListJumpClones_CooldownCapacityAndNames(t *testing.T) {
 	last := time.Date(2026, 11, 19, 20, 0, 0, 0, time.UTC)
 	home := int64(60003760)
 	kind := "station"
-	stubClones(p, func(characterID int32) (GetCharacterClonesOutput, error) {
+	stubClones(p, func(characterID int32) (clone.ListOutput, error) {
 		if characterID != reconPilot {
-			return GetCharacterClonesOutput{}, errors.New("missing scope")
+			return clone.ListOutput{}, errors.New("missing scope")
 		}
-		return GetCharacterClonesOutput{CharacterID: characterID, LastCloneJumpDate: &last, HomeLocationID: &home, HomeLocationType: &kind,
-			JumpClones: []JumpClone{{LocationID: 1049345291823, LocationType: "structure", Implants: []int64{34}}, {LocationID: 1, LocationType: "structure"}}}, nil
+		return clone.ListOutput{CharacterID: characterID, LastCloneJumpDate: &last, HomeLocationID: &home, HomeLocationType: &kind,
+			JumpClones: []clone.JumpClone{{LocationID: 1049345291823, LocationType: "structure", Implants: []int64{34}}, {LocationID: 1, LocationType: "structure"}}}, nil
 	})
 	_, out, err := listJumpClonesHandler("test", fakeOpener(p), p.openPublicESI, store, p.sde)(context.Background(), nil, ListJumpClonesInput{})
 	if err != nil {
@@ -194,8 +195,8 @@ func TestListJumpClones_NoImplantsIsNotUnknownImplants(t *testing.T) {
 	store, p := readinessEnv(t)
 	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: nil, carrierPilot: nil})
 	stubLocations(p, map[int32]int64{})
-	stubClones(p, func(characterID int32) (GetCharacterClonesOutput, error) {
-		return GetCharacterClonesOutput{CharacterID: characterID}, nil
+	stubClones(p, func(characterID int32) (clone.ListOutput, error) {
+		return clone.ListOutput{CharacterID: characterID}, nil
 	})
 	stubImplants(p, func(characterID int32) ([]int64, error) {
 		if characterID == carrierPilot {
@@ -271,10 +272,10 @@ func TestListJumpClones_ReadyNowNeedsACloneBayHere(t *testing.T) {
 			stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: nil, carrierPilot: nil})
 			stubLocations(p, tt.docked)
 			stubImplants(p, func(int32) ([]int64, error) { return nil, nil })
-			stubClones(p, func(id int32) (GetCharacterClonesOutput, error) {
-				out := GetCharacterClonesOutput{CharacterID: id}
+			stubClones(p, func(id int32) (clone.ListOutput, error) {
+				out := clone.ListOutput{CharacterID: id}
 				if id == carrierPilot {
-					out.JumpClones = []JumpClone{{LocationID: provenBay, LocationType: "station"}}
+					out.JumpClones = []clone.JumpClone{{LocationID: provenBay, LocationType: "station"}}
 				}
 				return out, nil
 			})
@@ -298,10 +299,10 @@ func TestListJumpClones_UnaskedCharacterProvesCloneBay(t *testing.T) {
 	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: nil, carrierPilot: nil})
 	stubLocations(p, map[int32]int64{reconPilot: provenBay})
 	stubImplants(p, func(int32) ([]int64, error) { return nil, nil })
-	stubClones(p, func(id int32) (GetCharacterClonesOutput, error) {
-		out := GetCharacterClonesOutput{CharacterID: id}
+	stubClones(p, func(id int32) (clone.ListOutput, error) {
+		out := clone.ListOutput{CharacterID: id}
 		if id == carrierPilot {
-			out.JumpClones = []JumpClone{{LocationID: provenBay, LocationType: "station"}}
+			out.JumpClones = []clone.JumpClone{{LocationID: provenBay, LocationType: "station"}}
 		}
 		return out, nil
 	})

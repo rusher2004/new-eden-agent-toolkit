@@ -25,6 +25,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/commands"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/contact"
@@ -340,6 +341,18 @@ func (fakeMemberESI) CharacterSkillQueue(context.Context) ([]esiapi.CharactersSk
 	return []esiapi.CharactersSkillqueueSkill{{SkillId: 3300, FinishedLevel: 5, QueuePosition: 0, FinishDate: &finish}}, nil
 }
 
+func (fakeMemberESI) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
+	home := int64(60003760)
+	return &esiapi.CharactersCharacterIdClonesGet{
+		HomeLocation: &esiapi.CharactersCharacterIdClonesGetHomeLocation{LocationId: &home},
+		JumpClones:   []esiapi.CharactersCharacterIdClonesGetJumpClonesInner{{JumpCloneId: 1, LocationId: 60008494, LocationType: "station", Implants: []int64{19540}}},
+	}, nil
+}
+
+func (fakeMemberESI) CharacterImplants(context.Context) ([]int64, error) {
+	return []int64{19540, 19551}, nil
+}
+
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
 	name := "Director"
 	return []esiapi.CharactersCharacterIdTitlesGetInner{{Name: &name}}, nil
@@ -469,6 +482,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		fitting.New(member, onePilot{}, numberedNames{}).Operations(),
 		project.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		skill.New(member, onePilot{}).Operations(),
+		clone.New(member, onePilot{}).Operations(),
 	)
 
 	for _, tc := range []struct {
@@ -524,6 +538,8 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"skill list --character 7", "list_character_skills", map[string]any{"characterId": 7}, `"totalSp":5000000`},
 		{"skill attributes --character 7", "get_character_attributes", map[string]any{"characterId": 7}, `"willpower":24`},
 		{"skill queue --character 7", "list_character_skill_queue", map[string]any{"characterId": 7}, `"finishedLevel":5`},
+		{"clone list --character 7", "get_character_clones", map[string]any{"characterId": 7}, `"homeLocationId":60003760`},
+		{"clone implants --character 7", "list_character_implants", map[string]any{"characterId": 7}, `"implantTypeIds":[19540,19551]`},
 		{"contact list --character 7", "list_character_contacts", map[string]any{"characterId": 7}, `"contactId":101,`},
 		{"contact list --corporation 2 --character 7 --page 3", "list_corporation_contacts",
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"contactType":"corporation"`},
