@@ -2,7 +2,10 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -177,5 +180,115 @@ func TestSaveAndDeleteHubProfile(t *testing.T) {
 	cfg, _ := store.Load()
 	if _, ok := cfg.HubProfile("Amarr"); ok {
 		t.Error("Amarr came back after deleting it")
+	}
+}
+
+// quoteJSON runs quote_market_purchase over p's sources and returns its
+// output as JSON.
+func quoteJSON(t *testing.T, store *config.Store, p *planner, in QuoteMarketPurchaseInput) (string, error) {
+	t.Helper()
+	_, out, err := quoteMarketPurchaseHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, in)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw), nil
+}
+
+// With no hub named, a quote walks the first hub's book cheapest first,
+// ignoring buy orders and orders elsewhere in the region.
+func TestQuoteMarketPurchase_NPCHubWalksDepth(t *testing.T) {
+	store, p := industryTestEnv(t)
+	stubHubMarkets(t, p, map[int64][]market.BookOrder{forgeRegion: {
+		{TypeID: 34, Price: 5, Volume: 1000, LocationID: jitaHub},
+		{TypeID: 34, Price: 4, Volume: 100, LocationID: jitaHub},
+		{TypeID: 34, Price: 1, Volume: 1000, LocationID: 1},
+		{TypeID: 34, Price: 3.9, Volume: 500, LocationID: jitaHub, IsBuy: true},
+		{TypeID: 35, Price: 10, Volume: 50, LocationID: jitaHub},
+	}}, nil, nil)
+	got, err := quoteJSON(t, store, p, QuoteMarketPurchaseInput{Items: []ItemInput{{Name: "Tritanium", Quantity: 200}, {TypeID: 35, Quantity: 10}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"hub":"Jita IV - Moon 4 - Caldari Navy Assembly Plant","lines":[` +
+		`{"typeId":34,"name":"Tritanium","quantity":200,"averagePrice":4.5,"lowestPrice":4,"total":900,"depthAtHub":1100,"m3":2},` +
+		`{"typeId":35,"name":"Pyerite","quantity":10,"averagePrice":10,"lowestPrice":10,"total":100,"depthAtHub":50,"m3":0.1}],` +
+		`"total":1000,"m3":2.1,"multibuy":"Tritanium\t200\nPyerite\t10"}`
+	if got != want {
+		t.Errorf("quote\n got %s\nwant %s", got, want)
+	}
+}
+
+// A hub without enough for sale prices what it has and reports the rest as a
+// shortfall; an item with no orders at all is a shortfall with no price.
+func TestQuoteMarketPurchase_Shortfall(t *testing.T) {
+	store, p := industryTestEnv(t)
+	stubHubMarkets(t, p, map[int64][]market.BookOrder{forgeRegion: {{TypeID: 34, Price: 4, Volume: 100, LocationID: jitaHub}}}, nil, nil)
+	got, err := quoteJSON(t, store, p, QuoteMarketPurchaseInput{Hub: "Jita", Items: []ItemInput{{TypeID: 34, Quantity: 250}, {TypeID: 35, Quantity: 100}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"hub":"Jita IV - Moon 4 - Caldari Navy Assembly Plant","lines":[` +
+		`{"typeId":34,"name":"Tritanium","quantity":250,"averagePrice":4,"lowestPrice":4,"total":400,"shortfall":150,"depthAtHub":100,"m3":2.5},` +
+		`{"typeId":35,"name":"Pyerite","quantity":100,"averagePrice":0,"lowestPrice":0,"total":0,"shortfall":100,"depthAtHub":0,"m3":1}],` +
+		`"total":400,"m3":3.5,"multibuy":"Tritanium\t250\nPyerite\t100"}`
+	if got != want {
+		t.Errorf("quote\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestQuoteMarketPurchase_UnknownItemOrHub(t *testing.T) {
+	store, p := industryTestEnv(t)
+	stubHubMarkets(t, p, nil, nil, nil)
+	for _, tc := range []struct {
+		in   QuoteMarketPurchaseInput
+		want string
+	}{
+		{QuoteMarketPurchaseInput{Items: []ItemInput{{TypeID: 34, Quantity: 1}, {Name: "Tritanum", Quantity: 1}}}, `unknown item "Tritanum"`},
+		{QuoteMarketPurchaseInput{Hub: "Nowhere", Items: []ItemInput{{Name: "Tritanum", Quantity: 1}}}, `no hub profile named "Nowhere"`},
+	} {
+		if _, err := quoteJSON(t, store, p, tc.in); err == nil || err.Error() != tc.want {
+			t.Errorf("%+v: err = %v, want %q", tc.in, err, tc.want)
+		}
+	}
+}
+
+// A structure hub is read through the named character, and only through it: a
+// refusal is the answer, never a reason to try another character.
+func TestQuoteMarketPurchase_StructureHub(t *testing.T) {
+	const otherPilot = testPilot + 1
+	store, p := industryTestEnv(t)
+	stubHubMarkets(t, p, nil, []market.BookOrder{
+		{TypeID: 34, Price: 5, Volume: 10, LocationID: amamakeHub},
+		{TypeID: 34, Price: 1, Volume: 10, LocationID: amamakeHub, IsBuy: true},
+		{TypeID: 35, Price: 7, Volume: 10, LocationID: amamakeHub},
+	}, map[int32]bool{testPilot: true})
+	var opened []int32
+	addESILayer(p, func(id int32, _ *fakeESI) { opened = append(opened, id) })
+	items := []ItemInput{{TypeID: 34, Quantity: 5}}
+
+	_, err := quoteJSON(t, store, p, QuoteMarketPurchaseInput{Hub: "Amamake", Items: items})
+	want := "Amamake - 5 times nearly AT winners is a player structure, so its market can only be read through a character with docking access: pass characterId, or run validate_trade_hub with one so neat remembers it"
+	if err == nil || err.Error() != want || len(opened) != 0 {
+		t.Errorf("no character: err = %v, opened %v, want %q and none opened", err, opened, want)
+	}
+
+	_, err = quoteJSON(t, store, p, QuoteMarketPurchaseInput{Hub: "Amamake", CharacterID: otherPilot, Items: items})
+	want = fmt.Sprintf("read structure 1022167642188's market through character %d (it needs docking access and the market scope group): page 1: 403 Forbidden", otherPilot)
+	if err == nil || err.Error() != want || !slices.Equal(opened, []int32{otherPilot}) {
+		t.Errorf("no docking access: err = %v, opened %v, want %q and only %d", err, opened, want, otherPilot)
+	}
+
+	opened = nil
+	got, err := quoteJSON(t, store, p, QuoteMarketPurchaseInput{Hub: "Amamake", CharacterID: testPilot, Items: items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOut := `{"hub":"Amamake - 5 times nearly AT winners","lines":[{"typeId":34,"name":"Tritanium","quantity":5,"averagePrice":5,"lowestPrice":5,"total":25,"depthAtHub":10,"m3":0.05}],"total":25,"m3":0.05,"multibuy":"Tritanium\t5"}`
+	if got != wantOut || !slices.Equal(opened, []int32{testPilot}) {
+		t.Errorf("docking character: opened %v\n got %s\nwant %s", opened, got, wantOut)
 	}
 }
