@@ -35,6 +35,11 @@ type Table struct {
 func DefaultTable() Table {
 	return Table{
 		Commands: map[string]Command{
+			"get_alliance":               {Path: []string{"alliance", "get"}},
+			"get_alliance_icons":         {Path: []string{"alliance", "icons"}},
+			"list_alliance_corporations": {Path: []string{"alliance", "corporations"}},
+			"list_alliances":             {Path: []string{"alliance", "list"}},
+
 			"add_character":                        {Path: []string{"character", "add"}},
 			"get_character":                        {Path: []string{"character", "get"}},
 			"get_character_affiliations":           {Path: []string{"character", "affiliations", "lookup"}},
@@ -84,6 +89,7 @@ func DefaultTable() Table {
 			"list_loyalty_store_offers":     {Path: []string{"loyalty", "store-offers"}},
 		},
 		Groups: map[string]string{
+			"alliance":               "every alliance, one alliance's details, its corporations and its icons",
 			"character":              "log characters in and out; their details, roles, titles, medals, standings and notifications",
 			"character affiliations": "which corporation, alliance and faction characters are in",
 			"contract":               "a character's or corporation's contracts, their items and bids, and public contracts",

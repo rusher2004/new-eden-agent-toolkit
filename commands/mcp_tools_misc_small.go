@@ -19,14 +19,6 @@ func addActivityTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListRaidableSkyhooks(s, d.userAgent, d.openPublicESI, d.store, d.sde)
 }
 
-// addAllianceTools registers the alliance tools.
-func addAllianceTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListAlliances(s, d.openPublicESI)
-	mcp.AddGetAlliance(s, d.userAgent, d.openPublicESI, d.sde)
-	mcp.AddListAllianceCorporations(s, d.openPublicESI)
-	mcp.AddGetAllianceIcons(s, d.openPublicESI)
-}
-
 // addCalendarTools registers the calendar tools.
 func addCalendarTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListCalendarEvents(s, d.openESI, d.store)

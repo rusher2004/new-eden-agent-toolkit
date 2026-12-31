@@ -66,7 +66,6 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addParagonHubTools(s, d)
 	addAccessListTools(s, d)
 	addActivityTools(s, d)
-	addAllianceTools(s, d)
 	addCalendarTools(s, d)
 	addDogmaTools(s, d)
 	addInsuranceTools(s, d)

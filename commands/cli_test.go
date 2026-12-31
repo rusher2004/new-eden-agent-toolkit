@@ -18,6 +18,7 @@ import (
 	urfave "github.com/urfave/cli/v3"
 	"github.com/zalando/go-keyring"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
 	"github.com/rusher2004/new-eden-agent-toolkit/commands"
@@ -172,6 +173,24 @@ func (fakePublicESI) CharacterDetail(_ context.Context, id int64) (*esiapi.Chara
 	return &esiapi.CharactersDetail{Name: "Pilot <&> " + strconv.FormatInt(id, 10), CorporationId: 98000001, RaceId: 1, BloodlineId: 5}, nil
 }
 
+func (fakePublicESI) Alliances(context.Context) ([]int64, error) {
+	return []int64{99000001, 99000002}, nil
+}
+
+func (fakePublicESI) AllianceDetail(_ context.Context, id int64) (*esiapi.AlliancesDetail, error) {
+	faction := int64(500001)
+	return &esiapi.AlliancesDetail{Name: "Alliance <&> " + strconv.FormatInt(id, 10), Ticker: "ALLY", FactionId: &faction}, nil
+}
+
+func (fakePublicESI) AllianceCorporations(_ context.Context, id int64) ([]int64, error) {
+	return []int64{id + 1, id + 2}, nil
+}
+
+func (fakePublicESI) AllianceIcons(context.Context, int64) (*esiapi.AlliancesAllianceIdIconsGet, error) {
+	url := "https://images.evetech.net/a.png"
+	return &esiapi.AlliancesAllianceIdIconsGet{Px128x128: &url}, nil
+}
+
 type fakeMemberESI struct{ *esi.Client }
 
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
@@ -246,6 +265,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
 	public := func() fakePublicESI { return fakePublicESI{} }
 	ops := slices.Concat(
+		alliance.New(public, numberedNames{}).Operations(),
 		character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations(),
 		character.NewInfo(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -269,6 +289,10 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"contract list --character 7", "list_character_contracts", map[string]any{"characterId": 7}, `"contractId":1,`},
 		{"contract list --corporation 2 --character 7", "list_corporation_contracts",
 			map[string]any{"corporationId": 2, "characterId": 7}, `"contractId":2,`},
+		{"alliance list", "list_alliances", map[string]any{}, `[99000001,99000002]`},
+		{"alliance get --alliance 99000001", "get_alliance", map[string]any{"allianceId": 99000001}, `"faction 500001"`},
+		{"alliance corporations --alliance 99000001", "list_alliance_corporations", map[string]any{"allianceId": 99000001}, `[99000002,99000003]`},
+		{"alliance icons --alliance 99000001", "get_alliance_icons", map[string]any{"allianceId": 99000001}, `"px128x128":"https://images.evetech.net/a.png"`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
@@ -278,6 +302,37 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			}
 			if !strings.Contains(fromCLI, tc.want) {
 				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+		})
+	}
+}
+
+// emptyRegistry is a character registry with no logged-in character.
+type emptyRegistry struct{}
+
+func (emptyRegistry) Load() (config.Config, error) { return config.Config{}, nil }
+
+// Public commands answer with no character logged in and never open a
+// character's ESI client, whatever the service they belong to can also do
+// as a character.
+func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
+	public := func() fakePublicESI { return fakePublicESI{} }
+	ops := slices.Concat(
+		alliance.New(public, numberedNames{}).Operations(),
+	)
+	for _, tc := range []struct {
+		command string
+		want    string
+	}{
+		{"alliance list", `[99000001,99000002]`},
+		{"alliance get --alliance 99000001", `"Alliance \u003c\u0026\u003e 99000001"`},
+		{"alliance corporations --alliance 99000001", `[99000002,99000003]`},
+		{"alliance icons --alliance 99000001", `"px128x128"`},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			got := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("JSON %s lacks %s", got, tc.want)
 			}
 		})
 	}
