@@ -49,9 +49,9 @@ type structureESI interface {
 	UniverseStructureDetail(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error)
 }
 
-// loader is the config calls Service makes: the logged-in check and the
+// store is the config calls Service makes: the logged-in check and the
 // saved structures. *config.Store satisfies it.
-type loader interface {
+type store interface {
 	Load() (config.Config, error)
 	Update(change func(*config.Config) error) ([]config.Change, error)
 }
@@ -80,7 +80,7 @@ type placeNames interface {
 type Service struct {
 	openCharacter func(ctx context.Context, characterID int32) (characterESI, error)
 	openPublic    func() publicESI
-	characters    loader
+	store         store
 	types         typeNames
 	places        placeNames
 	static        staticSDE
@@ -94,7 +94,7 @@ type Service struct {
 // read the SDE for save_structure, and now is the clock that dates a clone bay
 // record. It is generic so callers outside the package can pass concrete
 // values without naming the unexported interfaces.
-func New[C characterESI, P publicESI, L loader, T typeNames, N placeNames, S staticSDE](
+func New[C characterESI, P publicESI, L store, T typeNames, N placeNames, S staticSDE](
 	openCharacter func(ctx context.Context, characterID int32) (C, error),
 	openPublic func() P, store L, types T, places N, static S, userAgent string, now func() time.Time,
 ) *Service {
@@ -108,7 +108,7 @@ func New[C characterESI, P publicESI, L loader, T typeNames, N placeNames, S sta
 			return c, nil
 		},
 		openPublic: func() publicESI { return openPublic() },
-		characters: store,
+		store:      store,
 		types:      types,
 		places:     places,
 		static:     static,
@@ -217,7 +217,7 @@ type ListOutput struct {
 // List returns one page of a corporation's structures, naming each one's type
 // and system.
 func (s *Service) List(ctx context.Context, in ListInput) (ListOutput, error) {
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, "list corporation structures")
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, "list corporation structures")
 	if err != nil {
 		return ListOutput{}, err
 	}
@@ -290,7 +290,7 @@ type StarbasesOutput struct {
 // Starbases returns one page of a corporation's starbases, naming each one's
 // type, system and moon.
 func (s *Service) Starbases(ctx context.Context, in StarbasesInput) (StarbasesOutput, error) {
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, "list corporation starbases")
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, "list corporation starbases")
 	if err != nil {
 		return StarbasesOutput{}, err
 	}
@@ -373,7 +373,7 @@ type StarbaseOutput struct {
 
 // Starbase returns one of a corporation's starbases, naming its fuels' types.
 func (s *Service) Starbase(ctx context.Context, in StarbaseInput) (StarbaseOutput, error) {
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, "get corporation starbase")
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, "get corporation starbase")
 	if err != nil {
 		return StarbaseOutput{}, err
 	}
@@ -427,7 +427,7 @@ type SkyhooksOutput struct {
 
 // Skyhooks returns a corporation's skyhooks, naming each one's planet.
 func (s *Service) Skyhooks(ctx context.Context, in SkyhooksInput) (SkyhooksOutput, error) {
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, "list corporation skyhooks")
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, "list corporation skyhooks")
 	if err != nil {
 		return SkyhooksOutput{}, err
 	}
@@ -483,7 +483,7 @@ type SkyhookInput struct {
 // Skyhook returns one of a corporation's skyhooks, naming its reagents' types
 // and its planet.
 func (s *Service) Skyhook(ctx context.Context, in SkyhookInput) (SkyhookDetail, error) {
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, "get corporation skyhook")
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, "get corporation skyhook")
 	if err != nil {
 		return SkyhookDetail{}, err
 	}
@@ -553,7 +553,7 @@ type RaidableSkyhooksOutput struct {
 // system and planet. It reads through the public client: the character is only
 // checked to be logged in.
 func (s *Service) RaidableSkyhooks(ctx context.Context, in RaidableSkyhooksInput) (RaidableSkyhooksOutput, error) {
-	found, err := character.Known(s.characters, in.CharacterID)
+	found, err := character.Known(s.store, in.CharacterID)
 	if err != nil {
 		return RaidableSkyhooksOutput{}, err
 	}
@@ -611,7 +611,7 @@ type SovereigntyHubsOutput struct {
 // SovereigntyHubs returns a corporation's sovereignty hubs, naming each one's
 // solar system.
 func (s *Service) SovereigntyHubs(ctx context.Context, in SovereigntyHubsInput) (SovereigntyHubsOutput, error) {
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, "list corporation sovereignty hubs")
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, "list corporation sovereignty hubs")
 	if err != nil {
 		return SovereigntyHubsOutput{}, err
 	}
@@ -733,7 +733,7 @@ type SovereigntyHubInput struct {
 // SovereigntyHub returns one of a corporation's sovereignty hubs, naming its
 // reagents' and upgrades' types and every system it mentions.
 func (s *Service) SovereigntyHub(ctx context.Context, in SovereigntyHubInput) (StructureSovereigntyHubDetail, error) {
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, "get corporation sovereignty hub")
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, "get corporation sovereignty hub")
 	if err != nil {
 		return StructureSovereigntyHubDetail{}, err
 	}
@@ -937,7 +937,7 @@ type GetInput struct {
 // UniverseStructure reads a structure through a logged-in character.
 func (s *Service) UniverseStructure(ctx context.Context, in GetInput) (UniverseStructure, error) {
 	const what = "get universe structure"
-	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
+	client, err := character.Open(ctx, s.store, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return UniverseStructure{}, err
 	}
@@ -1060,7 +1060,7 @@ func (s *Service) Save(ctx context.Context, in SaveInput) (SaveOutput, error) {
 			return fmt.Sprintf("save structure: %s must be yes, no or unknown, not %q", n.Input("save_structure", "cloneBay"), in.CloneBay)
 		}})
 	}
-	cfg, err := s.characters.Load()
+	cfg, err := s.store.Load()
 	if err != nil {
 		return SaveOutput{}, err
 	}
@@ -1083,7 +1083,7 @@ func (s *Service) Save(ctx context.Context, in SaveInput) (SaveOutput, error) {
 	// whatever is saved now, under Update's lock, rather than saved over
 	// anything written meanwhile.
 	var saved config.Structure
-	changes, err := s.characters.Update(func(cfg *config.Config) error {
+	changes, err := s.store.Update(func(cfg *config.Config) error {
 		var found bool
 		saved, found = cfg.Structure(in.ID)
 		switch {
@@ -1178,7 +1178,7 @@ func (s *Service) lookUp(ctx context.Context, characterID int32, structureID int
 // any logged-in character's jump clones prove and checking docking access.
 func (s *Service) ListSaved(ctx context.Context, in ListSavedInput) (ListSavedOutput, error) {
 	names := operation.NamesFrom(ctx)
-	cfg, err := s.characters.Load()
+	cfg, err := s.store.Load()
 	if err != nil {
 		return ListSavedOutput{}, err
 	}
@@ -1210,7 +1210,7 @@ func (s *Service) ListSaved(ctx context.Context, in ListSavedInput) (ListSavedOu
 	// The clone lookups above go over the network, so proved clone bays are
 	// recorded on whatever is saved now, under Update's lock, rather than
 	// saved over anything written meanwhile.
-	changes, err := s.characters.Update(func(c *config.Config) error {
+	changes, err := s.store.Update(func(c *config.Config) error {
 		for i, st := range c.Structures {
 			if _, ok := proved[st.ID]; ok {
 				bay := &config.CloneBay{Status: config.CloneBayYes, Source: config.CloneBayFromJumpClone, Checked: s.date()}
@@ -1274,7 +1274,7 @@ type DeletedOutput struct {
 // Delete removes a saved station or structure.
 func (s *Service) Delete(_ context.Context, in DeleteInput) (DeletedOutput, error) {
 	var name string
-	if _, err := s.characters.Update(func(cfg *config.Config) error {
+	if _, err := s.store.Update(func(cfg *config.Config) error {
 		st, _ := cfg.Structure(in.ID)
 		name = st.Name
 		return cfg.DeleteStructure(in.ID)

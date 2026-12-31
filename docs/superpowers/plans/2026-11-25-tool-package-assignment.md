@@ -214,10 +214,10 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_alliances` | `neat alliance list` |  |  | read | tree |  |
-| `get_alliance` | `neat alliance get` |  | --alliance (public) | read | tree |  |
-| `list_alliance_corporations` | `neat alliance corporations` |  | --alliance (public) | read | tree |  |
-| `get_alliance_icons` | `neat alliance icons` |  | --alliance (public) | read | tree |  |
+| `list_alliances` | `neat alliance list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_alliance` | `neat alliance get` |  | --alliance (public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_alliance_corporations` | `neat alliance corporations` |  | --alliance (public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_alliance_icons` | `neat alliance icons` |  | --alliance (public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `wallet` (6)
 
@@ -323,10 +323,10 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_planets` | `neat planet list` |  | --character | read | tree |  |
-| `get_character_planet` | `neat planet get` |  | --character, --planet | read | tree |  |
-| `get_planetary_schematic` | `neat planet schematic` |  | --schematic | read | tree |  |
-| `list_corporation_customs_offices` | `neat planet customs-offices` |  | --corporation, --character (acting), --page | read | tree |  |
+| `list_character_planets` | `neat planet list` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_planet` | `neat planet get` |  | --character, --planet | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_planetary_schematic` | `neat planet schematic` |  | --schematic | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_customs_offices` | `neat planet customs-offices` |  | --corporation, --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `structure` (13)
 
@@ -513,8 +513,8 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_sovereignty_campaigns` | `neat sovereignty campaigns` |  |  | read | proposed |  |
-| `list_sovereignty_systems` | `neat sovereignty systems` |  |  | read | proposed |  |
+| `list_sovereignty_campaigns` | `neat sovereignty campaigns` |  |  | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_sovereignty_systems` | `neat sovereignty systems` |  |  | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `militarycampaign` (6)
 
@@ -564,8 +564,8 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_access_lists` | `neat access-list list` |  | --character | read | proposed |  |
-| `get_access_list` | `neat access-list get` |  | --character, --access-list | read | proposed |  |
+| `list_access_lists` | `neat access-list list` |  | --character | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_access_list` | `neat access-list get` |  | --character, --access-list | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `itemstats` (5)
 
@@ -590,19 +590,19 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_incursions` | `neat incursion list` |  |  | read | proposed |  |
+| `list_incursions` | `neat incursion list` |  |  | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `insurance` (1)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_insurance_prices` | `neat insurance prices` |  |  | read | proposed |  |
+| `list_insurance_prices` | `neat insurance prices` |  |  | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `search` (1)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `search_character` | `neat search find` |  | --character, --search, --categories, --strict | read | proposed |  |
+| `search_character` | `neat search find` |  | --character, --search, --categories, --strict | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `game` (5)
 

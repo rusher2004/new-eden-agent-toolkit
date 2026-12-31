@@ -1010,6 +1010,27 @@ func TestSave_ClearingTheFacilityProfileAndUnknownCloneBay(t *testing.T) {
 	if s, _ := e.saved(jita44); s.CloneBay != nil {
 		t.Errorf("clone bay = %+v, want cleared by unknown", s.CloneBay)
 	}
+
+	cfg, err := e.store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.UpsertFacilityProfile(config.FacilityProfile{Name: "Home Sotiyo", Kind: "upwell"})
+	if err := e.store.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.run("save_structure", `{"id":60003760,"facilityProfile":"home sotiyo"}`); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := e.saved(jita44); s.FacilityProfile != "Home Sotiyo" {
+		t.Errorf("facility profile = %q, want the profile's own capitalization", s.FacilityProfile)
+	}
+	if _, err := e.run("save_structure", `{"id":60003760,"facilityProfile":""}`); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := e.saved(jita44); s.FacilityProfile != "" {
+		t.Errorf("facility profile = %q, want cleared by an empty string", s.FacilityProfile)
+	}
 }
 
 func TestSave_TheCloneBayDateIsTheClockUTCDate(t *testing.T) {
@@ -1049,8 +1070,12 @@ func TestSave_RejectsBadInput(t *testing.T) {
 			if got := errors.Is(err, operation.ErrInvalidInput); got != tc.badInput {
 				t.Errorf("bad input = %v, want %v", got, tc.badInput)
 			}
-			if _, ok := e.saved(sotiyo); ok {
-				t.Error("a rejected save wrote a structure")
+			cfg, err := e.store.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cfg.Structures) != 0 {
+				t.Errorf("a rejected save wrote structures: %+v", cfg.Structures)
 			}
 		})
 	}
@@ -1416,6 +1441,30 @@ func TestList_WarningFromAMissingScopeIsWordedPerAdapter(t *testing.T) {
 	}
 	if !strings.Contains(got, "neat add_character") || strings.Contains(got, "call add_character") {
 		t.Errorf("result = %s, want the CLI's wording of the missing scope", got)
+	}
+}
+
+// A docking detail built from a missing-scope error is worded per adapter.
+func TestList_DockingDetailIsWordedPerAdapter(t *testing.T) {
+	e := newEnv(t)
+	e.seed(config.Structure{ID: sotiyo, Name: "Sotiyo", Kind: config.StructureUpwell})
+	e.world.clones[pilot] = nil
+	missing := &esi.MissingScopeError{CharacterID: pilot, Scope: "esi-universe.read_structures.v1", Group: "structures"}
+	e.world.detail = func(int32, int64) (*esiapi.UniverseStructuresStructureIdGet, error) { return nil, missing }
+	mcp, err := e.run("list_structures", `{"characterIds":[7]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := operation.WithNames(context.Background(), cliNames{})
+	cli, err := runWith(t, ctx, e.service(), "list_structures", `{"characterIds":[7]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(mcp, "call add_character with characterId 7") || strings.Contains(mcp, "neat add_character") {
+		t.Errorf("MCP detail = %s, want the tool wording", mcp)
+	}
+	if !strings.Contains(cli, "call neat add_character with --character 7") || strings.Contains(cli, "call add_character") {
+		t.Errorf("CLI detail = %s, want the CLI wording", cli)
 	}
 }
 

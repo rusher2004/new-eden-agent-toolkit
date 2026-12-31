@@ -53,7 +53,7 @@ type corporationAssetNamesESI interface {
 }
 
 // universeStructureESI is the ESI call the planner family reads a structure
-// with: structure.Get calls it, for the trade hub and saved structure tools.
+// with: the trade hub tools pass the client to structure.Get, which calls it.
 type universeStructureESI interface {
 	UniverseStructureDetail(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error)
 }
