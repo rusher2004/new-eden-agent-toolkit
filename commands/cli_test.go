@@ -32,6 +32,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
+	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 )
 
@@ -228,6 +229,10 @@ func (fakePublicESI) InsurancePrices(context.Context) ([]esiapi.InsurancePricesG
 
 type fakeMemberESI struct{ *esi.Client }
 
+func (fakeMemberESI) CharacterSearch(_ context.Context, categories []string, search string, strict bool) (*esiapi.CharactersCharacterIdSearchGet, error) {
+	return &esiapi.CharactersCharacterIdSearchGet{InventoryType: []int64{587}, Character: []int64{int64(len(categories)), int64(len(search))}}, nil
+}
+
 func (fakeMemberESI) CharacterKillmailsRecent(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdKillmailsRecentGetInner, int32, error) {
 	return []esiapi.CharactersCharacterIdKillmailsRecentGetInner{{KillmailId: 11, KillmailHash: "from-character"}}, 2, nil
 }
@@ -346,6 +351,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		search.New(member, onePilot{}, numberedNames{}).Operations(),
 		character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations(),
 		character.NewInfo(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -383,6 +389,9 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"sovereignty systems", "list_sovereignty_systems", map[string]any{}, `"faction 500001"`},
 		{"incursion list", "list_incursions", map[string]any{}, `"infestedSolarSystemNames":["system 30000001","system 30000002"]`},
 		{"insurance prices", "list_insurance_prices", map[string]any{}, `"typeName":"type 587"`},
+		{"search find --character 7 --search wanted --categories character --categories inventory_type --strict", "search_character",
+			map[string]any{"characterId": 7, "search": "wanted", "categories": []string{"character", "inventory_type"}, "strict": true},
+			`"inventoryTypeNames":["type 587"]`},
 		{"killmail list --character 7", "list_character_killmails_recent", map[string]any{"characterId": 7}, `"killmailHash":"from-character"`},
 		{"killmail list --corporation 2 --character 7 --page 3", "list_corporation_killmails_recent",
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"killmailHash":"from-corporation"`},
@@ -929,6 +938,62 @@ func TestCLI_KillmailListOwnerSelection(t *testing.T) {
 			}
 			if !slices.Equal(opened, []int32{7}) {
 				t.Errorf("opened clients for characters %v, want [7]", opened)
+			}
+		})
+	}
+}
+
+// recordingSearchESI records what search_character asked ESI for.
+type recordingSearchESI struct {
+	categories []string
+	search     string
+	strict     bool
+	calls      int
+}
+
+func (r *recordingSearchESI) CharacterSearch(_ context.Context, categories []string, search string, strict bool) (*esiapi.CharactersCharacterIdSearchGet, error) {
+	r.categories, r.search, r.strict = categories, search, strict
+	r.calls++
+	return &esiapi.CharactersCharacterIdSearchGet{}, nil
+}
+
+// An absent --strict sends exactly what an absent strict sends through MCP
+// (a substring match), --strict=false is the same, and --strict is an exact
+// match, as strict true is.
+func TestCLI_SearchStrictDefaultMatchesMCP(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		cliArgs    []string
+		mcpStrict  any // nil leaves strict out of the MCP call
+		wantStrict bool
+	}{
+		{"absent", nil, nil, false},
+		{"false", []string{"--strict=false"}, false, false},
+		{"true", []string{"--strict"}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingSearchESI
+			build := func(r *recordingSearchESI) []operation.Operation {
+				return search.New(func(context.Context, int32) (*recordingSearchESI, error) { return r, nil },
+					onePilot{}, numberedNames{}).Operations()
+			}
+
+			throughCLI(t, cli.DefaultTable(), build(&viaCLI), append([]string{"search", "find",
+				"--character", "7", "--search", "wanted", "--categories", "character", "--categories", "corporation"}, tc.cliArgs...)...)
+			args := map[string]any{"characterId": 7, "search": "wanted", "categories": []string{"character", "corporation"}}
+			if tc.mcpStrict != nil {
+				args["strict"] = tc.mcpStrict
+			}
+			throughMCP(t, build(&viaMCP), "search_character", args)
+
+			if viaCLI.calls != 1 || viaMCP.calls != 1 {
+				t.Fatalf("ESI calls: CLI %d, MCP %d, want 1 each", viaCLI.calls, viaMCP.calls)
+			}
+			if viaCLI.strict != tc.wantStrict || viaMCP.strict != tc.wantStrict {
+				t.Errorf("strict: CLI %v, MCP %v, want both %v", viaCLI.strict, viaMCP.strict, tc.wantStrict)
+			}
+			if viaCLI.search != viaMCP.search || !slices.Equal(viaCLI.categories, viaMCP.categories) {
+				t.Errorf("CLI sent %q %v, MCP sent %q %v, want the same", viaCLI.search, viaCLI.categories, viaMCP.search, viaMCP.categories)
 			}
 		})
 	}

@@ -49,11 +49,6 @@ func addRouteTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetRoute(s, d.userAgent, d.openPublicESI, d.sde)
 }
 
-// addSearchTools registers the character search tool.
-func addSearchTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddSearchCharacter(s, d.userAgent, d.openESI, d.store, d.sde)
-}
-
 // addStatusTools registers the server status tool.
 func addStatusTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetStatus(s, d.openPublicESI)

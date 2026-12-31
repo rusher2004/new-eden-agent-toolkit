@@ -70,7 +70,6 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addDogmaTools(s, d)
 	addMetaTools(s, d)
 	addRouteTools(s, d)
-	addSearchTools(s, d)
 	addStatusTools(s, d)
 	addFactionWarfareTools(s, d)
 	addCorporationProjectTools(s, d)

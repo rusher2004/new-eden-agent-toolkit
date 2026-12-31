@@ -101,6 +101,8 @@ func DefaultTable() Table {
 			"list_character_planets":           {Path: []string{"planet", "list"}},
 			"list_corporation_customs_offices": {Path: []string{"planet", "customs-offices"}},
 
+			"search_character": {Path: []string{"search", "find"}},
+
 			"list_sovereignty_campaigns": {Path: []string{"sovereignty", "campaigns"}},
 			"list_sovereignty_systems":   {Path: []string{"sovereignty", "systems"}},
 		},
@@ -117,6 +119,7 @@ func DefaultTable() Table {
 			"killmail":               "recent killmails of a character or corporation, and one killmail's details",
 			"loyalty":                "loyalty point balances and loyalty stores",
 			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
+			"search":                 "find characters, corporations, systems, items and more by name",
 			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",
 		},
 	}
