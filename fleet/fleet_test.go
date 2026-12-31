@@ -102,6 +102,44 @@ func (f *fakeESI) KickFleetMember(_ context.Context, fleetID, memberID int64) er
 	return f.err
 }
 
+func (f *fakeESI) FleetWings(_ context.Context, fleetID int64) ([]esiapi.FleetsFleetIdWingsGetInner, error) {
+	f.calls = append(f.calls, fmt.Sprintf("FleetWings(%d)", fleetID))
+	return []esiapi.FleetsFleetIdWingsGetInner{
+		{Id: 20, Name: "Wing One", Squads: []esiapi.FleetsFleetIdWingsGetInnerSquadsInner{{Id: 10, Name: "Squad One"}, {Id: 11, Name: "Squad Two"}}},
+		{Id: 21, Name: "Wing Two"},
+	}, f.err
+}
+
+func (f *fakeESI) CreateFleetWing(_ context.Context, fleetID int64) (int64, error) {
+	f.calls = append(f.calls, fmt.Sprintf("CreateFleetWing(%d)", fleetID))
+	return 20, f.err
+}
+
+func (f *fakeESI) RenameFleetWing(_ context.Context, fleetID, wingID int64, name string) error {
+	f.calls = append(f.calls, fmt.Sprintf("RenameFleetWing(%d|%d|%s)", fleetID, wingID, name))
+	return f.err
+}
+
+func (f *fakeESI) DeleteFleetWing(_ context.Context, fleetID, wingID int64) error {
+	f.calls = append(f.calls, fmt.Sprintf("DeleteFleetWing(%d|%d)", fleetID, wingID))
+	return f.err
+}
+
+func (f *fakeESI) CreateFleetSquad(_ context.Context, fleetID, wingID int64) (int64, error) {
+	f.calls = append(f.calls, fmt.Sprintf("CreateFleetSquad(%d|%d)", fleetID, wingID))
+	return 10, f.err
+}
+
+func (f *fakeESI) RenameFleetSquad(_ context.Context, fleetID, squadID int64, name string) error {
+	f.calls = append(f.calls, fmt.Sprintf("RenameFleetSquad(%d|%d|%s)", fleetID, squadID, name))
+	return f.err
+}
+
+func (f *fakeESI) DeleteFleetSquad(_ context.Context, fleetID, squadID int64) error {
+	f.calls = append(f.calls, fmt.Sprintf("DeleteFleetSquad(%d|%d)", fleetID, squadID))
+	return f.err
+}
+
 func service(client *fakeESI, opened *[]int32) *fleet.Service {
 	return fleet.New(func(_ context.Context, id int32) (*fakeESI, error) {
 		if opened != nil {
@@ -397,6 +435,9 @@ func TestOperations_KindsAndDescriptions(t *testing.T) {
 		"get_character_fleet": operation.Read, "get_fleet": operation.Read, "list_fleet_members": operation.Read,
 		"update_fleet": operation.Write, "invite_fleet_member": operation.Write,
 		"kick_fleet_member": operation.Write, "move_fleet_member": operation.Write,
+		"list_fleet_wings": operation.Read, "create_fleet_wing": operation.Write, "rename_fleet_wing": operation.Write,
+		"delete_fleet_wing": operation.Write, "create_fleet_squad": operation.Write,
+		"rename_fleet_squad": operation.Write, "delete_fleet_squad": operation.Write,
 	}
 	for _, op := range service(&fakeESI{}, nil).Operations() {
 		kind, ok := want[op.Name]

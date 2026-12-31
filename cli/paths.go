@@ -133,6 +133,14 @@ func DefaultTable() Table {
 			"kick_fleet_member":   {Path: []string{"fleet", "member", "remove"}},
 			"move_fleet_member":   {Path: []string{"fleet", "member", "update"}},
 
+			"list_fleet_wings":   {Path: []string{"fleet", "wing", "list"}},
+			"create_fleet_wing":  {Path: []string{"fleet", "wing", "create"}},
+			"rename_fleet_wing":  {Path: []string{"fleet", "wing", "update"}},
+			"delete_fleet_wing":  {Path: []string{"fleet", "wing", "delete"}},
+			"create_fleet_squad": {Path: []string{"fleet", "squad", "create"}},
+			"rename_fleet_squad": {Path: []string{"fleet", "squad", "update"}},
+			"delete_fleet_squad": {Path: []string{"fleet", "squad", "delete"}},
+
 			"list_incursions": {Path: []string{"incursion", "list"}},
 
 			"list_insurance_prices": {Path: []string{"insurance", "prices"}},
@@ -322,6 +330,8 @@ func DefaultTable() Table {
 			"faction-warfare leaderboard": "the top factions, pilots and corporations by kills and victory points",
 			"fleet":                       "a character's fleet: its settings and members, changing the settings, and inviting, moving and kicking members",
 			"fleet member":                "a fleet's members",
+			"fleet squad":                 "a fleet's squads: creating, renaming and deleting them",
+			"fleet wing":                  "a fleet's wings and their squads: listing, creating, renaming and deleting them",
 			"fitting":                     "a character's saved ship fittings, saving a new one and deleting one",
 			"freelance-job":               "freelance jobs: browsing the public board, one job's details, a character's or corporation's jobs and who took part",
 			"game":                        "a character's live EVE client: setting an autopilot waypoint and opening windows",

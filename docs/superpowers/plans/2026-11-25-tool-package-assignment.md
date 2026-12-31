@@ -1,6 +1,6 @@
 # Tool-to-package assignment
 
-Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 222 tools (`accesslist`, `alliance`, `asset`, `calendar`, `character`, `clone`, `contact`, `contract`, `corporation`, `factionwarfare`, `fitting`, `freelancejob`, `game`, `incursion`, `insurance`, `itemstats`, `killmail`, `location`, `loyalty`, `mail`, `mercenaryden`, `militarycampaign`, `planet`, `project`, `search`, `server`, `skill`, `skinr`, `sovereignty`, `structure`, `trade`, `universe`, `wallet`, `war`), each marked in its row; 55 remain.
+Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 236 tools (`accesslist`, `alliance`, `asset`, `calendar`, `character`, `clone`, `contact`, `contract`, `corporation`, `factionwarfare`, `fitting`, `fleet`, `freelancejob`, `game`, `incursion`, `insurance`, `itemstats`, `killmail`, `location`, `loyalty`, `mail`, `mercenaryden`, `militarycampaign`, `planet`, `project`, `search`, `server`, `skill`, `skinr`, `sovereignty`, `structure`, `trade`, `universe`, `wallet`, `war`), each marked in its row; 41 remain.
 
 Every MCP tool, its target domain package, its CLI command path, the owner flag that selects it where a path serves several operations, and whether it reads or writes. Inputs: the design spec `docs/superpowers/specs/2026-11-25-cli-interface-design.md` ("Domain packages", "The command tree") and the tool list in `commands/testdata/tools.golden.json`. Tool names, schemas and behavior don't change; only where the code lives and how the CLI reaches it.
 
@@ -419,20 +419,20 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_character_fleet` | `neat fleet get` | `--character` |  | read | proposed | The character's own fleet membership (fleet ID, role). |
-| `get_fleet` | `neat fleet get` | `--fleet` | --character (acting: fleet member) | read | proposed | Both variants take --character; --fleet selects this one. |
-| `update_fleet` | `neat fleet update` |  | --fleet, --character (acting), --motd, --is-free-move | write | proposed |  |
-| `list_fleet_members` | `neat fleet member list` |  | --fleet, --character (acting) | read | proposed |  |
-| `invite_fleet_member` | `neat fleet member add` |  | --fleet, --character (acting), --invite-character, --role, --wing, --squad | write | proposed | Invite mapped to the fixed verb `add`. |
-| `kick_fleet_member` | `neat fleet member remove` |  | --fleet, --character (acting), --member | write | proposed | Kick mapped to `remove`. |
-| `move_fleet_member` | `neat fleet member update` |  | --fleet, --character (acting), --member, --role, --wing, --squad | write | proposed | Move mapped to `update`. |
-| `list_fleet_wings` | `neat fleet wing list` |  | --fleet, --character (acting) | read | proposed | Returns wings with their squads nested. |
-| `create_fleet_wing` | `neat fleet wing create` |  | --fleet, --character (acting) | write | proposed |  |
-| `delete_fleet_wing` | `neat fleet wing delete` |  | --fleet, --character (acting), --wing | write | proposed |  |
-| `rename_fleet_wing` | `neat fleet wing update` |  | --fleet, --character (acting), --wing, --name | write | proposed | Rename mapped to `update`. |
-| `create_fleet_squad` | `neat fleet squad create` |  | --fleet, --character (acting), --wing | write | proposed |  |
-| `delete_fleet_squad` | `neat fleet squad delete` |  | --fleet, --character (acting), --squad | write | proposed |  |
-| `rename_fleet_squad` | `neat fleet squad update` |  | --fleet, --character (acting), --squad, --name | write | proposed | Rename mapped to `update`. |
+| `get_character_fleet` | `neat fleet get` | `--character` |  | read | proposed | The character's own fleet membership (fleet ID, role). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_fleet` | `neat fleet get` | `--fleet` | --character (acting: fleet member) | read | proposed | Both variants take --character; --fleet selects this one. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `update_fleet` | `neat fleet update` |  | --fleet, --character (acting), --motd, --is-free-move | write | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_fleet_members` | `neat fleet member list` |  | --fleet, --character (acting) | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `invite_fleet_member` | `neat fleet member add` |  | --fleet, --character (acting), --invite-character, --role, --wing, --squad | write | proposed | Invite mapped to the fixed verb `add`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `kick_fleet_member` | `neat fleet member remove` |  | --fleet, --character (acting), --member | write | proposed | Kick mapped to `remove`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `move_fleet_member` | `neat fleet member update` |  | --fleet, --character (acting), --member, --role, --wing, --squad | write | proposed | Move mapped to `update`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_fleet_wings` | `neat fleet wing list` |  | --fleet, --character (acting) | read | proposed | Returns wings with their squads nested. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `create_fleet_wing` | `neat fleet wing create` |  | --fleet, --character (acting) | write | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_fleet_wing` | `neat fleet wing delete` |  | --fleet, --character (acting), --wing | write | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `rename_fleet_wing` | `neat fleet wing update` |  | --fleet, --character (acting), --wing, --name | write | proposed | Rename mapped to `update`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `create_fleet_squad` | `neat fleet squad create` |  | --fleet, --character (acting), --wing | write | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_fleet_squad` | `neat fleet squad delete` |  | --fleet, --character (acting), --squad | write | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `rename_fleet_squad` | `neat fleet squad update` |  | --fleet, --character (acting), --squad, --name | write | proposed | Rename mapped to `update`. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `mail` (10)
 

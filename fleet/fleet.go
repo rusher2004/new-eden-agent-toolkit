@@ -20,8 +20,8 @@ import (
 )
 
 // characterESI is the ESI calls Service makes as a logged-in character.
-// UpdateFleet, InviteFleetMember, MoveFleetMember and KickFleetMember change
-// state on EVE's server.
+// UpdateFleet, InviteFleetMember, MoveFleetMember, KickFleetMember and the
+// wing and squad creates, renames and deletes change state on EVE's server.
 type characterESI interface {
 	CharacterFleet(ctx context.Context) (*esiapi.CharactersCharacterIdFleetGet, error)
 	FleetInfo(ctx context.Context, fleetID int64) (*esiapi.FleetsFleetIdGet, error)
@@ -30,6 +30,13 @@ type characterESI interface {
 	InviteFleetMember(ctx context.Context, fleetID, characterID int64, role string, wingID, squadID *int64) error
 	MoveFleetMember(ctx context.Context, fleetID, memberID int64, role string, wingID, squadID *int64) error
 	KickFleetMember(ctx context.Context, fleetID, memberID int64) error
+	FleetWings(ctx context.Context, fleetID int64) ([]esiapi.FleetsFleetIdWingsGetInner, error)
+	CreateFleetWing(ctx context.Context, fleetID int64) (int64, error)
+	RenameFleetWing(ctx context.Context, fleetID, wingID int64, name string) error
+	DeleteFleetWing(ctx context.Context, fleetID, wingID int64) error
+	CreateFleetSquad(ctx context.Context, fleetID, wingID int64) (int64, error)
+	RenameFleetSquad(ctx context.Context, fleetID, squadID int64, name string) error
+	DeleteFleetSquad(ctx context.Context, fleetID, squadID int64) error
 }
 
 // loader is the config call the logged-in check makes. *config.Store
@@ -105,6 +112,27 @@ func (s *Service) Operations() []operation.Operation {
 		operation.New("move_fleet_member",
 			"Move a fleet member to a new role, wing, or squad — this changes state on EVE's server.",
 			operation.Write, s.Move),
+		operation.New("list_fleet_wings",
+			"List a fleet's wings and their nested squads, using a logged-in character's fleet membership to authorize.",
+			operation.Read, s.Wings),
+		operation.New("create_fleet_wing",
+			"Create a new wing in a fleet — this changes state on EVE's server.",
+			operation.Write, s.CreateWing),
+		operation.New("rename_fleet_wing",
+			"Rename a fleet wing — this changes state on EVE's server.",
+			operation.Write, s.RenameWing),
+		operation.New("delete_fleet_wing",
+			"Delete a fleet wing — this changes state on EVE's server.",
+			operation.Write, s.DeleteWing),
+		operation.New("create_fleet_squad",
+			"Create a new squad within a fleet wing — this changes state on EVE's server.",
+			operation.Write, s.CreateSquad),
+		operation.New("rename_fleet_squad",
+			"Rename a fleet squad — this changes state on EVE's server.",
+			operation.Write, s.RenameSquad),
+		operation.New("delete_fleet_squad",
+			"Delete a fleet squad — this changes state on EVE's server.",
+			operation.Write, s.DeleteSquad),
 	}
 }
 
