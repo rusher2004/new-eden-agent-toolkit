@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"fmt"
-	"time"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -113,63 +112,6 @@ func listCharacterBlueprintsHandler[C characterBlueprintsESI](userAgent string, 
 			page = 1
 		}
 		return nil, ListCharacterBlueprintsOutput{CharacterID: in.CharacterID, Page: page, TotalPages: totalPages, Blueprints: bps}, nil
-	}
-}
-
-// --- Private: get_character_fatigue ---
-
-type GetCharacterFatigueOutput struct {
-	CharacterID           int32      `json:"characterId"`
-	JumpFatigueExpireDate *time.Time `json:"jumpFatigueExpireDate,omitempty"`
-	LastJumpDate          *time.Time `json:"lastJumpDate,omitempty"`
-	LastUpdateDate        *time.Time `json:"lastUpdateDate,omitempty"`
-}
-
-// characterFatigueESI is the ESI call get_character_fatigue makes; the
-// planner family reads fatigue through it too.
-type characterFatigueESI interface {
-	CharacterFatigue(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error)
-}
-
-func getCharacterFatigue(ctx context.Context, client characterFatigueESI, characterID int32) (GetCharacterFatigueOutput, error) {
-	fatigue, err := client.CharacterFatigue(ctx)
-	if err != nil {
-		return GetCharacterFatigueOutput{}, err
-	}
-	return GetCharacterFatigueOutput{CharacterID: characterID, JumpFatigueExpireDate: fatigue.JumpFatigueExpireDate, LastJumpDate: fatigue.LastJumpDate, LastUpdateDate: fatigue.LastUpdateDate}, nil
-}
-
-type GetCharacterFatigueInput struct {
-	CharacterID int32 `json:"characterId" jsonschema:"the character ID to check"`
-}
-
-// AddGetCharacterFatigue registers get_character_fatigue. open builds the ESI client; any client with
-// the methods this tool calls will do.
-func AddGetCharacterFatigue[C characterFatigueESI](s *mcpsdk.Server, open func(ctx context.Context, characterID int32) (C, error), store configLoader) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "get_character_fatigue",
-		Description: "Get a logged-in EVE Online character's jump fatigue state.",
-	}, getCharacterFatigueHandler(open, store))
-}
-
-func getCharacterFatigueHandler[C characterFatigueESI](open func(ctx context.Context, characterID int32) (C, error), store configLoader) mcpsdk.ToolHandlerFor[GetCharacterFatigueInput, GetCharacterFatigueOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in GetCharacterFatigueInput) (*mcpsdk.CallToolResult, GetCharacterFatigueOutput, error) {
-		found, err := characterExists(store, in.CharacterID)
-		if err != nil {
-			return nil, GetCharacterFatigueOutput{}, err
-		}
-		if !found {
-			return nil, GetCharacterFatigueOutput{}, fmt.Errorf("get character fatigue for character %d: %w", in.CharacterID, ErrCharacterNotFound)
-		}
-		client, err := open(ctx, in.CharacterID)
-		if err != nil {
-			return nil, GetCharacterFatigueOutput{}, fmt.Errorf("get character fatigue: %w", err)
-		}
-		out, err := getCharacterFatigue(ctx, client, in.CharacterID)
-		if err != nil {
-			return nil, GetCharacterFatigueOutput{}, fmt.Errorf("get character fatigue: %w", err)
-		}
-		return nil, out, nil
 	}
 }
 

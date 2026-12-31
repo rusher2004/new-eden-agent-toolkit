@@ -8,6 +8,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/asset"
 	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
 	"github.com/rusher2004/new-eden-agent-toolkit/dogma"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
@@ -54,7 +55,7 @@ func (p *planner) resolveShip(ctx context.Context, s ShipSpec, pilot int32) (res
 		if err != nil {
 			return out, fmt.Errorf("read the owner's assets: %w", err)
 		}
-		assets, truncated, err := allAssetPages(func(page int32) ([]AssetItem, int32, error) { return listAssets(ctx, client, page) })
+		assets, truncated, err := asset.AllPages(func(page int32) ([]asset.AssetItem, int32, error) { return asset.ListAssets(ctx, client, page) })
 		if err != nil {
 			return out, fmt.Errorf("read the owner's assets: %w", err)
 		}
@@ -79,7 +80,7 @@ func (p *planner) resolveShip(ctx context.Context, s ShipSpec, pilot int32) (res
 		if basics[out.hull].CategoryID != shipCategoryID {
 			return out, fmt.Errorf("item %d is a %s, not a ship", s.ShipItemID, basics[out.hull].Name)
 		}
-		if names, err := getAssetNames(ctx, client, []int64{s.ShipItemID}); err == nil && len(names) == 1 {
+		if names, err := asset.ReadNames(ctx, client, []int64{s.ShipItemID}); err == nil && len(names) == 1 {
 			out.shipName = names[0].Name
 		}
 		for _, a := range assets {

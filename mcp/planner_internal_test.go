@@ -10,7 +10,10 @@ import (
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/asset"
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 )
 
 // errNotFaked is what a fake ESI call no test set up returns, the way a
@@ -151,7 +154,7 @@ func addPublicESILayer(p *planner, layer func(f *fakeESI)) {
 
 // stubClones answers each character's clones with clones(characterID),
 // written the way get_character_clones reports them.
-func stubClones(p *planner, clones func(characterID int32) (GetCharacterClonesOutput, error)) {
+func stubClones(p *planner, clones func(characterID int32) (clone.ListOutput, error)) {
 	addESILayer(p, func(id int32, f *fakeESI) {
 		f.characterClones = func(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
 			c, err := clones(id)
@@ -180,7 +183,7 @@ func stubImplants(p *planner, implants func(characterID int32) ([]int64, error))
 
 // stubAssets answers each character's assets, one page, with
 // assets(characterID), written the way list_assets reports them.
-func stubAssets(p *planner, assets func(characterID int32) ([]AssetItem, error)) {
+func stubAssets(p *planner, assets func(characterID int32) ([]asset.AssetItem, error)) {
 	addESILayer(p, func(id int32, f *fakeESI) {
 		f.assets = func(context.Context, int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
 			items, err := assets(id)
@@ -193,7 +196,7 @@ func stubAssets(p *planner, assets func(characterID int32) ([]AssetItem, error))
 }
 
 // toESIAssets writes assets the way ESI sends a character's.
-func toESIAssets(items []AssetItem) []esiapi.CharactersCharacterIdAssetsGetInner {
+func toESIAssets(items []asset.AssetItem) []esiapi.CharactersCharacterIdAssetsGetInner {
 	if items == nil {
 		return nil
 	}
@@ -207,7 +210,7 @@ func toESIAssets(items []AssetItem) []esiapi.CharactersCharacterIdAssetsGetInner
 
 // stubCorporationAssets answers a corporation's assets, one page, read
 // through any character.
-func stubCorporationAssets(p *planner, assets func(corporationID int64) ([]AssetItem, error)) {
+func stubCorporationAssets(p *planner, assets func(corporationID int64) ([]asset.AssetItem, error)) {
 	addESILayer(p, func(_ int32, f *fakeESI) {
 		f.corporationAssets = func(_ context.Context, corporationID int64, _ int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error) {
 			items, err := assets(corporationID)
@@ -226,7 +229,7 @@ func stubCorporationAssets(p *planner, assets func(corporationID int64) ([]Asset
 
 // stubAssetNames answers each character's item names with
 // names(characterID, itemIDs).
-func stubAssetNames(p *planner, names func(characterID int32, itemIDs []int64) ([]AssetName, error)) {
+func stubAssetNames(p *planner, names func(characterID int32, itemIDs []int64) ([]asset.AssetName, error)) {
 	addESILayer(p, func(id int32, f *fakeESI) {
 		f.assetNames = func(_ context.Context, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error) {
 			got, err := names(id, itemIDs)
@@ -470,4 +473,100 @@ func (f fakeCharacterSkillsESI) CharacterSkills(ctx context.Context) (*esiapi.Ch
 		return nil, errNotFaked
 	}
 	return f.characterSkills(ctx)
+}
+
+// fakeCharacterClonesESI fakes characterClonesESI; a nil characterClones fails as an unfaked call.
+type fakeCharacterClonesESI struct {
+	characterClones func(ctx context.Context) (*esiapi.CharactersCharacterIdClonesGet, error)
+}
+
+func (f fakeCharacterClonesESI) CharacterClones(ctx context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
+	if f.characterClones == nil {
+		return nil, errNotFaked
+	}
+	return f.characterClones(ctx)
+}
+
+// fakeCharacterImplantsESI fakes characterImplantsESI; a nil characterImplants fails as an unfaked call.
+type fakeCharacterImplantsESI struct {
+	characterImplants func(ctx context.Context) ([]int64, error)
+}
+
+func (f fakeCharacterImplantsESI) CharacterImplants(ctx context.Context) ([]int64, error) {
+	if f.characterImplants == nil {
+		return nil, errNotFaked
+	}
+	return f.characterImplants(ctx)
+}
+
+// fakeCharacterLocationESI fakes characterLocationESI; a nil characterLocation fails as an unfaked call.
+type fakeCharacterLocationESI struct {
+	characterLocation func(ctx context.Context) (*esiapi.CharactersLocation, error)
+}
+
+func (f fakeCharacterLocationESI) CharacterLocation(ctx context.Context) (*esiapi.CharactersLocation, error) {
+	if f.characterLocation == nil {
+		return nil, errNotFaked
+	}
+	return f.characterLocation(ctx)
+}
+
+// fakeCharacterOnlineESI fakes characterOnlineESI; a nil characterOnline fails as an unfaked call.
+type fakeCharacterOnlineESI struct {
+	characterOnline func(ctx context.Context) (*esi.CharacterOnlineStatus, error)
+}
+
+func (f fakeCharacterOnlineESI) CharacterOnline(ctx context.Context) (*esi.CharacterOnlineStatus, error) {
+	if f.characterOnline == nil {
+		return nil, errNotFaked
+	}
+	return f.characterOnline(ctx)
+}
+
+// fakeCharacterShipESI fakes characterShipESI; a nil characterShip fails as an unfaked call.
+type fakeCharacterShipESI struct {
+	characterShip func(ctx context.Context) (*esiapi.CharactersShip, error)
+}
+
+func (f fakeCharacterShipESI) CharacterShip(ctx context.Context) (*esiapi.CharactersShip, error) {
+	if f.characterShip == nil {
+		return nil, errNotFaked
+	}
+	return f.characterShip(ctx)
+}
+
+// fakeCharacterFatigueESI fakes characterFatigueESI; a nil characterFatigue fails as an unfaked call.
+type fakeCharacterFatigueESI struct {
+	characterFatigue func(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error)
+}
+
+func (f fakeCharacterFatigueESI) CharacterFatigue(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error) {
+	if f.characterFatigue == nil {
+		return nil, errNotFaked
+	}
+	return f.characterFatigue(ctx)
+}
+
+// fakeAssetNamesESI fakes assetNamesESI; a nil assetNames fails as an unfaked call.
+type fakeAssetNamesESI struct {
+	assetNames func(ctx context.Context, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
+}
+
+func (f fakeAssetNamesESI) AssetNames(ctx context.Context, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error) {
+	if f.assetNames == nil {
+		return nil, errNotFaked
+	}
+	return f.assetNames(ctx, itemIDs)
+}
+
+// fakeCorporationAssetNamesESI fakes corporationAssetNamesESI; a nil corporationAssetNames fails as an unfaked call.
+type fakeCorporationAssetNamesESI struct {
+	corporationAssetNames func(ctx context.Context, corporationID int64, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
+}
+
+func (f fakeCorporationAssetNamesESI) CorporationAssetNames(ctx context.Context, corporationID int64, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error) {
+	if f.corporationAssetNames == nil {
+		return nil, errNotFaked
+	}
+	return f.corporationAssetNames(ctx, corporationID, itemIDs)
 }

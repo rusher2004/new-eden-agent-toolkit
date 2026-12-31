@@ -1,6 +1,6 @@
 # Tool-to-package assignment
 
-Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 44 tools (`character`, `corporation`, `contract`, `loyalty`), each marked in its row; 233 remain.
+Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 100 tools (`accesslist`, `alliance`, `asset`, `character`, `clone`, `contact`, `contract`, `corporation`, `fitting`, `incursion`, `insurance`, `killmail`, `location`, `loyalty`, `planet`, `project`, `search`, `skill`, `sovereignty`, `wallet`), each marked in its row; 177 remain.
 
 Every MCP tool, its target domain package, its CLI command path, the owner flag that selects it where a path serves several operations, and whether it reads or writes. Inputs: the design spec `docs/superpowers/specs/2026-11-25-cli-interface-design.md` ("Domain packages", "The command tree") and the tool list in `commands/testdata/tools.golden.json`. Tool names, schemas and behavior don't change; only where the code lives and how the CLI reaches it.
 
@@ -175,18 +175,18 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_character_clones` | `neat clone list` |  | --character | read | tree |  |
-| `list_character_implants` | `neat clone implants` |  | --character | read | tree |  |
+| `get_character_clones` | `neat clone list` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_implants` | `neat clone implants` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 | `list_jump_clones` | `neat clone jump-clones` |  | --character-ids | read | tree | Package not obvious: a planning view (jumpFromHere reads structures.yaml and every character's clones, nav clone rules); kept in `clone` per the tree (question 15, decided). It moves with the planners (plan 3d), not with the first areas. |
 
 ### `location` (4)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_character_location` | `neat location get` |  | --character | read | tree |  |
-| `get_character_online` | `neat location online` |  | --character | read | tree |  |
-| `get_character_ship` | `neat location ship` |  | --character | read | tree |  |
-| `get_character_fatigue` | `neat location fatigue` |  | --character | read | decided | Not in the tree. Jump fatigue is movement state, so `location`; alternatives `character fatigue` or `logistics fatigue`. |
+| `get_character_location` | `neat location get` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_online` | `neat location online` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_ship` | `neat location ship` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_fatigue` | `neat location fatigue` |  | --character | read | decided | Not in the tree. Jump fatigue is movement state, so `location`; alternatives `character fatigue` or `logistics fatigue`. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `corporation` (17)
 
@@ -223,24 +223,24 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_wallet_balance` | `neat wallet balance` | `--character` |  | read | tree |  |
-| `list_corporation_wallets` | `neat wallet balance` | `--corporation` | --character (acting) | read | tree | Returns every division's balance; no --division. |
-| `list_character_wallet_journal` | `neat wallet journal` | `--character` | --page | read | tree |  |
-| `list_corporation_wallet_journal` | `neat wallet journal` | `--corporation` | --character (acting), --division, --page | read | tree |  |
-| `list_character_wallet_transactions` | `neat wallet transactions` | `--character` | --from | read | tree |  |
-| `list_corporation_wallet_transactions` | `neat wallet transactions` | `--corporation` | --character (acting), --division, --from | read | tree |  |
+| `get_wallet_balance` | `neat wallet balance` | `--character` |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_wallets` | `neat wallet balance` | `--corporation` | --character (acting) | read | tree | Returns every division's balance; no --division. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_wallet_journal` | `neat wallet journal` | `--character` | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_wallet_journal` | `neat wallet journal` | `--corporation` | --character (acting), --division, --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_wallet_transactions` | `neat wallet transactions` | `--character` | --from | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_wallet_transactions` | `neat wallet transactions` | `--corporation` | --character (acting), --division, --from | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `asset` (7)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_assets` | `neat asset list` | `--character` | --page | read | tree |  |
-| `list_corporation_assets` | `neat asset list` | `--corporation` | --character (acting), --page | read | tree |  |
-| `get_asset_locations` | `neat asset locations lookup` | `--character` | --item-ids | read | tree |  |
-| `get_corporation_asset_locations` | `neat asset locations lookup` | `--corporation` | --character (acting), --item-ids | read | tree |  |
-| `get_asset_names` | `neat asset names lookup` | `--character` | --item-ids | read | tree |  |
-| `get_corporation_asset_names` | `neat asset names lookup` | `--corporation` | --character (acting), --item-ids | read | tree |  |
-| `list_corporation_container_logs` | `neat asset container-logs` |  | --corporation, --character (acting), --page | read | decided | Not in the tree. Container access logs are about who touched assets; alternative `corporation container-logs`. |
+| `list_assets` | `neat asset list` | `--character` | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_assets` | `neat asset list` | `--corporation` | --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_asset_locations` | `neat asset locations lookup` | `--character` | --item-ids | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_asset_locations` | `neat asset locations lookup` | `--corporation` | --character (acting), --item-ids | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_asset_names` | `neat asset names lookup` | `--character` | --item-ids | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_asset_names` | `neat asset names lookup` | `--corporation` | --character (acting), --item-ids | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_container_logs` | `neat asset container-logs` |  | --corporation, --character (acting), --page | read | decided | Not in the tree. Container access logs are about who touched assets; alternative `corporation container-logs`. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `contract` (9)
 

@@ -5,7 +5,9 @@ import (
 
 	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
+	"github.com/rusher2004/new-eden-agent-toolkit/asset"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/contact"
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
@@ -13,6 +15,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
+	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/loyalty"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
@@ -22,6 +25,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
+	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
 )
 
 // Operations builds every domain service over d's sources and returns their
@@ -36,12 +40,14 @@ import (
 func Operations(d toolDeps) []operation.Operation {
 	types := universe.NewTypeNamer(d.sde, d.userAgent)
 	names := universe.NewNamer(d.sde, d.userAgent)
+	volumes := universe.NewTypeVolumer(d.sde, d.userAgent)
 	login := ssoLogin{clientID: d.clientID, userAgent: d.userAgent}
 	return slices.Concat(
 		accesslist.New(d.openESI, d.store).Operations(),
 		alliance.New(d.openPublicESI, names).Operations(),
 		character.NewAccounts(login, d.store, sso.RemoveCharacter).Operations(),
 		character.NewInfo(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
+		clone.New(d.openESI, d.store).Operations(),
 		contact.New(d.openESI, d.store).Operations(),
 		contract.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 		corporation.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
@@ -49,12 +55,15 @@ func Operations(d toolDeps) []operation.Operation {
 		incursion.New(d.openPublicESI, names).Operations(),
 		insurance.New(d.openPublicESI, types).Operations(),
 		killmail.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
+		location.New(d.openESI, d.store, types, names).Operations(),
 		loyalty.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 		project.New(d.openESI, d.store, types, names).Operations(),
 		search.New(d.openESI, d.store, types).Operations(),
 		skill.New(d.openESI, d.store).Operations(),
 		sovereignty.New(d.openPublicESI, names).Operations(),
 		planet.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
+		wallet.New(d.openESI, d.store, types).Operations(),
+		asset.New(d.openESI, d.store, types, volumes).Operations(),
 	)
 }
 

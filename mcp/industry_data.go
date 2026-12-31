@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
@@ -230,7 +231,7 @@ func (p *planner) implantRefiningBonus(ctx context.Context, characterID int32) (
 	if err != nil {
 		return 0, "", fmt.Errorf("implants: %w", err)
 	}
-	ids, err := listCharacterImplants(ctx, client)
+	ids, err := clone.ReadImplants(ctx, client)
 	if err != nil {
 		return 0, "", fmt.Errorf("implants of %d: %w", characterID, err)
 	}

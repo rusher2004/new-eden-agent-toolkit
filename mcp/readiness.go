@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"time"
 
+	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 )
@@ -323,7 +326,7 @@ type JumpFromHere struct {
 
 // provenCloneBays is every place a logged-in character has a jump clone,
 // which proves a clone bay there.
-func provenCloneBays(clones ...GetCharacterClonesOutput) map[int64]bool {
+func provenCloneBays(clones ...clone.ListOutput) map[int64]bool {
 	proven := map[int64]bool{}
 	for _, c := range clones {
 		for _, jc := range c.JumpClones {
@@ -337,12 +340,12 @@ func provenCloneBays(clones ...GetCharacterClonesOutput) map[int64]bool {
 // not in chars, since any character's jump clone proves a clone bay even
 // when only some characters were asked about. A character whose clones
 // can't be read is named in the returned warnings.
-func otherCharactersClones[C characterClonesESI](ctx context.Context, open func(ctx context.Context, characterID int32) (C, error), cfg config.Config, chars []config.Character) ([]GetCharacterClonesOutput, []string) {
+func otherCharactersClones[C characterClonesESI](ctx context.Context, open func(ctx context.Context, characterID int32) (C, error), cfg config.Config, chars []config.Character) ([]clone.ListOutput, []string) {
 	asked := make(map[int32]bool, len(chars))
 	for _, c := range chars {
 		asked[c.ID] = true
 	}
-	var clones []GetCharacterClonesOutput
+	var clones []clone.ListOutput
 	var warnings []string
 	for _, c := range cfg.Characters {
 		if asked[c.ID] {
@@ -359,12 +362,12 @@ func otherCharactersClones[C characterClonesESI](ctx context.Context, open func(
 }
 
 // readClones opens a character's client and reads their clones.
-func readClones[C characterClonesESI](ctx context.Context, open func(ctx context.Context, characterID int32) (C, error), characterID int32) (GetCharacterClonesOutput, error) {
+func readClones[C characterClonesESI](ctx context.Context, open func(ctx context.Context, characterID int32) (C, error), characterID int32) (clone.ListOutput, error) {
 	client, err := open(ctx, characterID)
 	if err != nil {
-		return GetCharacterClonesOutput{}, fmt.Errorf("open ESI client to read clones of character %d: %w", characterID, err)
+		return clone.ListOutput{}, fmt.Errorf("open ESI client to read clones of character %d: %w", characterID, err)
 	}
-	return getCharacterClones(ctx, client, characterID)
+	return clone.Read(ctx, client, characterID)
 }
 
 // jumpFromHere says whether a clone jump can start at dockedAt (0 when in
@@ -415,6 +418,12 @@ func (p *planner) cloneLocation(ctx context.Context, cfg config.Config, id int64
 	return l
 }
 
+// characterClonesESI is the ESI call the planners read a character's clones
+// with; clone.Read takes it.
+type characterClonesESI interface {
+	CharacterClones(ctx context.Context) (*esiapi.CharactersCharacterIdClonesGet, error)
+}
+
 // jumpClonesClient is the authenticated ESI calls list_jump_clones makes for
 // each character: the planner's (skills) and their clones and location.
 type jumpClonesClient interface {
@@ -444,7 +453,7 @@ func listJumpClonesHandler[C jumpClonesClient, P plannerPublicClient](userAgent 
 		}
 		p := newPlanner(userAgent, plannerOpener(openESI), plannerPublicOpener(openPublicESI), store, sdeStore)
 		out := ListJumpClonesOutput{Characters: []CharacterClones{}}
-		var allClones []GetCharacterClonesOutput
+		var allClones []clone.ListOutput
 		docked := map[int32]int64{} // character → where they're docked
 		located := map[int32]bool{}
 		for _, c := range chars {
@@ -453,13 +462,13 @@ func listJumpClonesHandler[C jumpClonesClient, P plannerPublicClient](userAgent 
 				out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's clones: %v", c.Name, err))
 				continue
 			}
-			clones, err := getCharacterClones(ctx, client, c.ID)
+			clones, err := clone.Read(ctx, client, c.ID)
 			if err != nil {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's clones: %v", c.Name, err))
 				continue
 			}
 			allClones = append(allClones, clones)
-			if _, st, sr, err := getCharacterLocation(ctx, client); err != nil {
+			if _, st, sr, err := location.ReadLocation(ctx, client); err != nil {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's location, so whether they can clone jump from there is unknown: %v", c.Name, err))
 			} else {
 				located[c.ID] = true
@@ -496,7 +505,7 @@ func listJumpClonesHandler[C jumpClonesClient, P plannerPublicClient](userAgent 
 			for _, jc := range clones.JumpClones {
 				cc.JumpClones = append(cc.JumpClones, p.cloneLocation(ctx, cfg, jc.LocationID, jc.LocationType, jc.Implants))
 			}
-			if implants, err := listCharacterImplants(ctx, client); err != nil {
+			if implants, err := clone.ReadImplants(ctx, client); err != nil {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read the implants in %s's current clone, so they're unknown, not none: %v", c.Name, err))
 			} else {
 				names := []string{}

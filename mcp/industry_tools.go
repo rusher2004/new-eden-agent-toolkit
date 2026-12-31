@@ -9,6 +9,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/asset"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
@@ -36,7 +37,7 @@ type OwnedBlueprint struct {
 // ownership is a character's or corporation's blueprints and assets.
 type ownership struct {
 	blueprints []OwnedBlueprint
-	assets     map[int64]AssetItem
+	assets     map[int64]asset.AssetItem
 	names      map[int64]string
 }
 
@@ -77,8 +78,8 @@ func (p *planner) loadOwnership(ctx context.Context, characterID int32, corporat
 			}
 		}
 		if withAssets {
-			assets, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]AssetItem, int32, error) {
-				return listCorporationAssets(ctx, client, corporationID, page)
+			assets, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]asset.AssetItem, int32, error) {
+				return asset.ListCorporationAssets(ctx, client, corporationID, page)
 			})
 			if err != nil {
 				return own, fmt.Errorf("corporation assets: %w", err)
@@ -106,8 +107,8 @@ func (p *planner) loadOwnership(ctx context.Context, characterID int32, corporat
 			active[j.BlueprintId] = true
 		}
 		if withAssets {
-			assets, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]AssetItem, int32, error) {
-				return listAssets(ctx, client, page)
+			assets, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]asset.AssetItem, int32, error) {
+				return asset.ListAssets(ctx, client, page)
 			})
 			if err != nil {
 				return own, fmt.Errorf("character assets: %w", err)
@@ -124,8 +125,8 @@ func (p *planner) loadOwnership(ctx context.Context, characterID int32, corporat
 	return own, nil
 }
 
-func indexAssets(items []AssetItem) map[int64]AssetItem {
-	m := make(map[int64]AssetItem, len(items))
+func indexAssets(items []asset.AssetItem) map[int64]asset.AssetItem {
+	m := make(map[int64]asset.AssetItem, len(items))
 	for _, a := range items {
 		m[a.ItemID] = a
 	}
@@ -168,12 +169,12 @@ func (p *planner) containerNames(ctx context.Context, own *ownership, characterI
 	}
 	for start := 0; start < len(ids); start += 1000 {
 		chunk := ids[start:min(start+1000, len(ids))]
-		var names []AssetName
+		var names []asset.AssetName
 		var err error
 		if corporationID != 0 {
-			names, err = getCorporationAssetNames(ctx, client, corporationID, chunk)
+			names, err = asset.ReadCorporationNames(ctx, client, corporationID, chunk)
 		} else {
-			names, err = getAssetNames(ctx, client, chunk)
+			names, err = asset.ReadNames(ctx, client, chunk)
 		}
 		if err != nil {
 			return // names are a convenience; missing ones stay blank
@@ -316,7 +317,7 @@ func (o ownership) stockAt(locationID int64, flag string) map[int64]int64 {
 	return out
 }
 
-func (o ownership) inFlag(a AssetItem, flag string) bool {
+func (o ownership) inFlag(a asset.AssetItem, flag string) bool {
 	for range 20 {
 		if a.LocationFlag == flag {
 			return true

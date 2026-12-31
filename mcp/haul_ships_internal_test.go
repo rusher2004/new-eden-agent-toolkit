@@ -6,15 +6,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/asset"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 )
 
 func stubHaulShipAssets(p *planner) {
-	stubAssets(p, func(characterID int32) ([]AssetItem, error) {
+	stubAssets(p, func(characterID int32) ([]asset.AssetItem, error) {
 		if characterID != reconPilot {
 			return nil, errors.New("missing scope")
 		}
-		return []AssetItem{
+		return []asset.AssetItem{
 			{ItemID: 1, TypeID: 23757, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar", Quantity: 1, IsSingleton: true},       // Archon
 			{ItemID: 2, TypeID: 648, LocationID: 1, LocationType: "item", LocationFlag: "ShipHangar", Quantity: 1, IsSingleton: true},               // Badger in its bay
 			{ItemID: 3, TypeID: 32880, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar", Quantity: 1, IsSingleton: true},       // cyno Venture
@@ -25,8 +26,8 @@ func stubHaulShipAssets(p *planner) {
 			{ItemID: 8, TypeID: 648, LocationID: 60003760, LocationType: "station", LocationFlag: "Hangar", Quantity: 1},                            // packaged Badger
 		}, nil
 	})
-	stubAssetNames(p, func(int32, []int64) ([]AssetName, error) {
-		return []AssetName{{ItemID: 1, Name: "Big Brick"}}, nil
+	stubAssetNames(p, func(int32, []int64) ([]asset.AssetName, error) {
+		return []asset.AssetName{{ItemID: 1, Name: "Big Brick"}}, nil
 	})
 }
 
@@ -102,9 +103,9 @@ func TestListHaulShips_UnopenableClient(t *testing.T) {
 }
 
 func TestRootOf_CorporationOfficeIsTransparent(t *testing.T) {
-	office := AssetItem{ItemID: 10, TypeID: 27, LocationID: 60003760, LocationType: "station", LocationFlag: "OfficeFolder", IsSingleton: true}
-	ship := AssetItem{ItemID: 11, TypeID: 28352, LocationID: 10, LocationType: "item", LocationFlag: "CorpSAG1", IsSingleton: true}
-	byID := map[int64]AssetItem{office.ItemID: office, ship.ItemID: ship}
+	office := asset.AssetItem{ItemID: 10, TypeID: 27, LocationID: 60003760, LocationType: "station", LocationFlag: "OfficeFolder", IsSingleton: true}
+	ship := asset.AssetItem{ItemID: 11, TypeID: 28352, LocationID: 10, LocationType: "item", LocationFlag: "CorpSAG1", IsSingleton: true}
+	byID := map[int64]asset.AssetItem{office.ItemID: office, ship.ItemID: ship}
 	loc, kind, holder := rootOf(byID, ship)
 	if loc != 60003760 || kind != "station" || holder != 0 {
 		t.Errorf("rootOf = %d, %q, %d; want the station with no holder", loc, kind, holder)

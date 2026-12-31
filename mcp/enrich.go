@@ -59,21 +59,6 @@ var resolveRegionNames = func(ctx context.Context, sdeStore regionNameCache, use
 	}, func(v sde.Region) string { return v.Name })
 }
 
-// constellationNameCache is the minimal read-only view of
-// sde.Store.Constellation() that resolveConstellationNames needs.
-type constellationNameCache interface {
-	Constellation(ctx context.Context, userAgent string, id int64) (sde.Constellation, bool, error)
-}
-
-var resolveConstellationNames = func(ctx context.Context, sdeStore constellationNameCache, userAgent string, ids []int64) map[int64]string {
-	if sdeStore == nil {
-		return nil
-	}
-	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Constellation, bool, error) {
-		return sdeStore.Constellation(ctx, userAgent, id)
-	}, func(v sde.Constellation) string { return v.Name })
-}
-
 // stationNameCache is the minimal read-only view of sde.Store.Station() that
 // resolveStationNames needs.
 type stationNameCache interface {
@@ -139,23 +124,6 @@ var resolveFactionNames = func(ctx context.Context, sdeStore factionNameCache, u
 	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Faction, bool, error) {
 		return sdeStore.Faction(ctx, userAgent, id)
 	}, func(v sde.Faction) string { return v.Name })
-}
-
-// groupNameCache is the minimal read-only view of sde.Store.Group() that
-// resolveGroupNames needs -- narrower than universe.go's groupCache, which
-// also exposes PutGroup/GroupIDs for the Universe tag's own write-back and
-// bulk-listing needs that this batch's tools don't use.
-type groupNameCache interface {
-	Group(ctx context.Context, userAgent string, id int64) (sde.Group, bool, error)
-}
-
-var resolveGroupNames = func(ctx context.Context, sdeStore groupNameCache, userAgent string, ids []int64) map[int64]string {
-	if sdeStore == nil {
-		return nil
-	}
-	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Group, bool, error) {
-		return sdeStore.Group(ctx, userAgent, id)
-	}, func(v sde.Group) string { return v.Name })
 }
 
 // skinrComponentNameCache is the minimal read-only view of sde.Store.SkinrComponent() that

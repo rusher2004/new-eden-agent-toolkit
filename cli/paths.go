@@ -125,6 +125,29 @@ func DefaultTable() Table {
 
 			"search_character": {Path: []string{"search", "find"}},
 
+			"get_character_clones":    {Path: []string{"clone", "list"}},
+			"list_character_implants": {Path: []string{"clone", "implants"}},
+
+			"get_character_fatigue":  {Path: []string{"location", "fatigue"}},
+			"get_character_location": {Path: []string{"location", "get"}},
+			"get_character_online":   {Path: []string{"location", "online"}},
+			"get_character_ship":     {Path: []string{"location", "ship"}},
+
+			"get_wallet_balance":                   {Path: []string{"wallet", "balance"}, Owner: "characterId"},
+			"list_character_wallet_journal":        {Path: []string{"wallet", "journal"}, Owner: "characterId"},
+			"list_character_wallet_transactions":   {Path: []string{"wallet", "transactions"}, Owner: "characterId"},
+			"list_corporation_wallet_journal":      {Path: []string{"wallet", "journal"}, Owner: "corporationId"},
+			"list_corporation_wallet_transactions": {Path: []string{"wallet", "transactions"}, Owner: "corporationId"},
+			"list_corporation_wallets":             {Path: []string{"wallet", "balance"}, Owner: "corporationId"},
+
+			"list_assets":                     {Path: []string{"asset", "list"}, Owner: "characterId"},
+			"list_corporation_assets":         {Path: []string{"asset", "list"}, Owner: "corporationId"},
+			"get_asset_locations":             {Path: []string{"asset", "locations", "lookup"}, Owner: "characterId"},
+			"get_corporation_asset_locations": {Path: []string{"asset", "locations", "lookup"}, Owner: "corporationId"},
+			"get_asset_names":                 {Path: []string{"asset", "names", "lookup"}, Owner: "characterId"},
+			"get_corporation_asset_names":     {Path: []string{"asset", "names", "lookup"}, Owner: "corporationId"},
+			"list_corporation_container_logs": {Path: []string{"asset", "container-logs"}},
+
 			"get_character_attributes":   {Path: []string{"skill", "attributes"}},
 			"list_character_skill_queue": {Path: []string{"skill", "queue"}},
 			"list_character_skills":      {Path: []string{"skill", "list"}},
@@ -135,8 +158,12 @@ func DefaultTable() Table {
 		Groups: map[string]string{
 			"access-list":            "a character's access lists and who each one lets in",
 			"alliance":               "every alliance, one alliance's details, its corporations and its icons",
+			"asset":                  "a character's or corporation's assets, where items sit, their custom names and container access logs",
+			"asset locations":        "where in space items are",
+			"asset names":            "the custom names players gave their items",
 			"character":              "log characters in and out; their details, roles, titles, medals, standings and notifications",
 			"character affiliations": "which corporation, alliance and faction characters are in",
+			"clone":                  "a character's jump clones and the implants in its current clone",
 			"contact":                "a character's, corporation's or alliance's contacts and labels, and changing a character's contacts",
 			"contract":               "a character's or corporation's contracts, their items and bids, and public contracts",
 			"contract public":        "the public contracts in a region, their items and bids",
@@ -146,12 +173,14 @@ func DefaultTable() Table {
 			"incursion":              "the incursions currently active",
 			"insurance":              "insurance prices for every insurable ship",
 			"killmail":               "recent killmails of a character or corporation, and one killmail's details",
+			"location":               "where a character is, whether it is online, its ship and its jump fatigue",
 			"loyalty":                "loyalty point balances and loyalty stores",
 			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
 			"project":                "a corporation's projects, their details, contributors and one character's contribution",
 			"search":                 "find characters, corporations, systems, items and more by name",
 			"skill":                  "a character's trained skills, neural attributes and skill training queue",
 			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",
+			"wallet":                 "a character's or corporation's wallet balance, journal and market transactions",
 		},
 	}
 }

@@ -974,3 +974,34 @@ func TestBuild_JSONHelpNamesInputsWithoutFlag(t *testing.T) {
 		t.Errorf("every input has a flag, but the help says otherwise:\n%s", help)
 	}
 }
+
+// A required list of objects has no flag. The help names what each element
+// takes, and the usage error for leaving it out says --json is the way to give
+// it; given through --json the error keeps the plain field names.
+func TestBuild_MissingInputWithoutFlagPointsAtJSON(t *testing.T) {
+	type item struct {
+		Flag     string `json:"flag"`
+		Quantity int64  `json:"quantity"`
+	}
+	op := operation.New(demoName, demoDescription, operation.Read,
+		func(context.Context, struct {
+			CharacterID int32  `json:"characterId"`
+			Items       []item `json:"items"`
+		}) (demoOut, error) {
+			return demoOut{}, nil
+		})
+	cmds := build(t, op)
+
+	help := run(t, cmds, "", "demo", "lookup", "--help").stdout
+	if want := "the only way to give items {flag, quantity}"; !strings.Contains(help, want) {
+		t.Errorf("help lacks %q:\n%s", want, help)
+	}
+	res := run(t, cmds, "", "demo", "lookup", "--character", "7")
+	if res.code != 2 || !strings.Contains(errorLine(t, res.stderr), `"items" (no flag: give the whole input with --json instead of flags)`) {
+		t.Errorf("exit %d, stderr %q, want a usage error pointing at --json", res.code, res.stderr)
+	}
+	res = run(t, cmds, "", "demo", "lookup", "--json", `{"characterId":7}`)
+	if res.code != 2 || strings.Contains(res.stderr, "no flag") {
+		t.Errorf("exit %d, stderr %q, want the plain error under --json", res.code, res.stderr)
+	}
+}

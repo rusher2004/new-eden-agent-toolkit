@@ -143,7 +143,13 @@ func jsonOnly(all []variant) []string {
 				continue
 			}
 			text := name
-			if fields := schema.Properties[name].Properties; len(fields) > 0 {
+			prop := schema.Properties[name]
+			fields := prop.Properties
+			if len(fields) == 0 && prop.Items != nil {
+				// A list of objects: name the fields of each element.
+				fields = prop.Items.Properties
+			}
+			if len(fields) > 0 {
 				text += " {" + strings.Join(slices.Sorted(maps.Keys(fields)), ", ") + "}"
 			}
 			if !slices.Contains(out, text) {

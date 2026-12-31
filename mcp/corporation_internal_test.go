@@ -17,17 +17,9 @@ func ptrInt64(v int64) *int64 { return new(v) }
 // fakeCorporationESI fakes every corporation ESI interface in corporation.go
 // except the blueprints one; a nil func field fails as an unfaked call.
 type fakeCorporationESI struct {
-	corporationContainerLogs  func(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdContainersLogsGetInner, int32, error)
 	corporationStarbases      func(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdStarbasesGetInner, int32, error)
 	corporationStarbaseDetail func(ctx context.Context, corporationID, starbaseID, systemID int64) (*esiapi.CorporationsCorporationIdStarbasesStarbaseIdGet, error)
 	corporationStructures     func(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdStructuresGetInner, int32, error)
-}
-
-func (f fakeCorporationESI) CorporationContainerLogs(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdContainersLogsGetInner, int32, error) {
-	if f.corporationContainerLogs == nil {
-		return nil, 0, errNotFaked
-	}
-	return f.corporationContainerLogs(ctx, corporationID, page)
 }
 
 func (f fakeCorporationESI) CorporationStarbases(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdStarbasesGetInner, int32, error) {
@@ -123,88 +115,6 @@ func TestListCorporationBlueprintsHandler_PropagatesError(t *testing.T) {
 
 	handler := listCorporationBlueprintsHandler("v1", openNarrow[corporationBlueprintsESI](fake), corpPilotStore(t), nil)
 	_, _, err := handler(context.Background(), nil, ListCorporationBlueprintsInput{CharacterID: 7, CorporationID: 98000001})
-	if !errors.Is(err, wantErr) {
-		t.Errorf("err = %v, want wrapping %v", err, wantErr)
-	}
-}
-
-// --- list_corporation_container_logs ---
-
-func TestListCorporationContainerLogsHandler_MapsFields(t *testing.T) {
-	loggedAt := time.Unix(0, 0)
-	newBitmask := int64(1)
-	oldBitmask := int64(2)
-	passwordType := "Config"
-	quantity := int64(5)
-	typeID := int64(17366)
-	fake := fakeCorporationESI{corporationContainerLogs: func(context.Context, int64, int32) ([]esiapi.CorporationsCorporationIdContainersLogsGetInner, int32, error) {
-		return []esiapi.CorporationsCorporationIdContainersLogsGetInner{{
-			Action: "unlock", CharacterId: 100, ContainerId: 200, ContainerTypeId: 300,
-			LocationFlag: "Hangar", LocationId: 60003760, LoggedAt: loggedAt,
-			NewConfigBitmask: &newBitmask, OldConfigBitmask: &oldBitmask,
-			PasswordType: &passwordType, Quantity: &quantity, TypeId: &typeID,
-		}}, 3, nil
-	}}
-
-	handler := listCorporationContainerLogsHandler("v1", openNarrow[corporationContainerLogsESI](fake), corpPilotStore(t), nil)
-	_, out, err := handler(context.Background(), nil, ListCorporationContainerLogsInput{CharacterID: 7, CorporationID: 98000001})
-	if err != nil {
-		t.Fatalf("handler returned error: %v", err)
-	}
-	if out.CharacterID != 7 || out.CorporationID != 98000001 || out.Page != 1 || out.TotalPages != 3 || len(out.Logs) != 1 {
-		t.Fatalf("out = %+v, want CharacterID=7 CorporationID=98000001 Page=1 TotalPages=3 with one log", out)
-	}
-	l := out.Logs[0]
-	if l.Action != "unlock" || l.CharacterID != 100 || l.ContainerID != 200 || l.ContainerTypeID != 300 ||
-		l.LocationFlag != "Hangar" || l.LocationID != 60003760 || !l.LoggedAt.Equal(loggedAt) ||
-		l.NewConfigBitmask == nil || *l.NewConfigBitmask != newBitmask ||
-		l.OldConfigBitmask == nil || *l.OldConfigBitmask != oldBitmask ||
-		l.PasswordType == nil || *l.PasswordType != passwordType ||
-		l.Quantity == nil || *l.Quantity != quantity ||
-		l.TypeID == nil || *l.TypeID != typeID {
-		t.Errorf("log = %+v, want Action=unlock CharacterID=100 ContainerID=200 ContainerTypeID=300 LocationFlag=Hangar LocationID=60003760 LoggedAt=%v NewConfigBitmask=%d OldConfigBitmask=%d PasswordType=%q Quantity=%d TypeID=%d",
-			l, loggedAt, newBitmask, oldBitmask, passwordType, quantity, typeID)
-	}
-}
-
-func TestListCorporationContainerLogsHandler_ResolvesTypeNames(t *testing.T) {
-	fake := fakeCorporationESI{corporationContainerLogs: func(context.Context, int64, int32) ([]esiapi.CorporationsCorporationIdContainersLogsGetInner, int32, error) {
-		return []esiapi.CorporationsCorporationIdContainersLogsGetInner{{ContainerTypeId: 588, TypeId: new(int64(587))}}, 1, nil
-	}}
-
-	origResolve := resolveTypeNames
-	t.Cleanup(func() { resolveTypeNames = origResolve })
-	resolveTypeNames = func(ctx context.Context, sdeStore typeNameCache, userAgent string, ids []int64) map[int64]string {
-		return map[int64]string{587: "Rifter", 588: "Slasher"}
-	}
-
-	handler := listCorporationContainerLogsHandler("v1", openNarrow[corporationContainerLogsESI](fake), corpPilotStore(t), nil)
-	_, out, err := handler(context.Background(), nil, ListCorporationContainerLogsInput{CharacterID: 7, CorporationID: 98000001})
-	if err != nil {
-		t.Fatalf("handler returned error: %v", err)
-	}
-	if len(out.Logs) != 1 || out.Logs[0].ContainerTypeName != "Slasher" || out.Logs[0].TypeName != "Rifter" {
-		t.Errorf("Logs[0].ContainerTypeName = %q, TypeName = %q, want ContainerTypeName=%q TypeName=%q",
-			out.Logs[0].ContainerTypeName, out.Logs[0].TypeName, "Slasher", "Rifter")
-	}
-}
-
-func TestListCorporationContainerLogsHandler_UnknownCharacter(t *testing.T) {
-	handler := listCorporationContainerLogsHandler("v1", noNarrow[corporationContainerLogsESI](t), corpPilotStore(t), nil)
-	_, _, err := handler(context.Background(), nil, ListCorporationContainerLogsInput{CharacterID: 999, CorporationID: 98000001})
-	if !errors.Is(err, ErrCharacterNotFound) {
-		t.Errorf("err = %v, want wrapping ErrCharacterNotFound", err)
-	}
-}
-
-func TestListCorporationContainerLogsHandler_PropagatesError(t *testing.T) {
-	wantErr := errors.New("upstream failure")
-	fake := fakeCorporationESI{corporationContainerLogs: func(context.Context, int64, int32) ([]esiapi.CorporationsCorporationIdContainersLogsGetInner, int32, error) {
-		return nil, 0, wantErr
-	}}
-
-	handler := listCorporationContainerLogsHandler("v1", openNarrow[corporationContainerLogsESI](fake), corpPilotStore(t), nil)
-	_, _, err := handler(context.Background(), nil, ListCorporationContainerLogsInput{CharacterID: 7, CorporationID: 98000001})
 	if !errors.Is(err, wantErr) {
 		t.Errorf("err = %v, want wrapping %v", err, wantErr)
 	}
@@ -538,10 +448,6 @@ func TestCorporationHandlers_PropagateOpenError(t *testing.T) {
 	for name, call := range map[string]func() error{
 		"list_corporation_blueprints": func() error {
 			_, _, err := listCorporationBlueprintsHandler("v1", failNarrow[corporationBlueprintsESI](wantErr), store, nil)(ctx, nil, ListCorporationBlueprintsInput{CharacterID: 7, CorporationID: 98000001})
-			return err
-		},
-		"list_corporation_container_logs": func() error {
-			_, _, err := listCorporationContainerLogsHandler("v1", failNarrow[corporationContainerLogsESI](wantErr), store, nil)(ctx, nil, ListCorporationContainerLogsInput{CharacterID: 7, CorporationID: 98000001})
 			return err
 		},
 		"list_corporation_starbases": func() error {

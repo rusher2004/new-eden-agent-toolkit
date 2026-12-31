@@ -10,7 +10,7 @@
 // that nesting is a Pin, a Link, or a Route. Links and Routes reference pins purely by int64 ID
 // (SourcePinId/DestinationPinId/Waypoints []int64), never by embedding another Link/Route/Pin
 // value. There is no self-referential or mutually-recursive Go type here, unlike the shape
-// Killmails had to split apart (see mcp/killmails.go's KillmailItem/KillmailInnerItem note) --
+// Killmails had to split apart (see killmail/killmail.go's KillmailItem/KillmailInnerItem note) --
 // this file needs no equivalent split at the esi/ layer since goesi-openapi already generated
 // flat, non-recursive types.
 package esi

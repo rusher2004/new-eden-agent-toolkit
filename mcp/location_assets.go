@@ -5,14 +5,66 @@ import (
 	"fmt"
 	"slices"
 
+	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/asset"
 	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 )
 
 // maxAssetPages caps how many pages of assets one owner's listing walks, so
 // a very large corporation can't turn one call into hundreds of requests.
-const maxAssetPages = 50
+const maxAssetPages = asset.MaxPages
+
+// assetsESI is the ESI call that reads a character's assets; the planner
+// family reads them through it.
+type assetsESI interface {
+	Assets(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error)
+}
+
+// corporationAssetsESI is the ESI call that reads a corporation's assets; the
+// planner family reads them through it.
+type corporationAssetsESI interface {
+	CorporationAssets(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error)
+}
+
+// cargoItem pairs an asset with its type's SDE details for cargo/.
+func cargoItem(a asset.AssetItem, b sde.TypeBasic, owner string) cargo.Item {
+	assembled := b.AssembledVolume
+	if assembled == 0 {
+		assembled = b.Volume
+	}
+	return cargo.Item{
+		ItemID: a.ItemID, TypeID: a.TypeID, Name: a.TypeName, GroupID: b.GroupID, CategoryID: b.CategoryID,
+		LocationID: a.LocationID, Flag: a.LocationFlag, Quantity: a.Quantity, Singleton: a.IsSingleton,
+		Volume: assembled, PackagedVolume: b.Volume, Owner: owner,
+	}
+}
+
+// assetEnrichCache is the SDE lookups enrichAssets makes: each type's name and
+// volume.
+type assetEnrichCache interface {
+	typeNameCache
+	typeBasicsCache
+}
+
+// enrichAssets fills in each asset's type name and volume from the SDE.
+func enrichAssets(ctx context.Context, sdeStore assetEnrichCache, userAgent string, assets []asset.AssetItem) map[int64]sde.TypeBasic {
+	ids := make([]int64, len(assets))
+	for i, a := range assets {
+		ids[i] = a.TypeID
+	}
+	names := resolveTypeNames(ctx, sdeStore, userAgent, ids)
+	basics := resolveTypeBasics(ctx, sdeStore, userAgent, ids)
+	for i := range assets {
+		assets[i].TypeName = names[assets[i].TypeID]
+		if b, ok := basics[assets[i].TypeID]; ok {
+			assets[i].VolumeM3 = cargoItem(assets[i], b, "").StackVolume()
+		}
+	}
+	return basics
+}
 
 // ListLocationAssetsInput is list_location_assets' input.
 type ListLocationAssetsInput struct {
@@ -37,25 +89,6 @@ type ListLocationAssetsOutput struct {
 	Totals       cargo.InventoryTotals `json:"totals"`
 	Sources      []AssetSource         `json:"sources"`
 	Warnings     []string              `json:"warnings,omitempty"`
-}
-
-// allAssetPages walks every page of an owner's assets, up to maxAssetPages.
-// truncated reports that the owner has more pages than that, so the result
-// is missing items.
-func allAssetPages(fetch func(page int32) ([]AssetItem, int32, error)) (all []AssetItem, truncated bool, err error) {
-	for page := int32(1); ; page++ {
-		items, total, err := fetch(page)
-		if err != nil {
-			return nil, false, err
-		}
-		all = append(all, items...)
-		if page >= total {
-			return all, false, nil
-		}
-		if page >= maxAssetPages {
-			return all, true, nil
-		}
-	}
 }
 
 // truncatedWarning says an owner's assets were cut off at maxAssetPages.
@@ -119,7 +152,7 @@ func listLocationAssetsHandler[C locationAssetsESI](userAgent string, open func(
 
 		type owned struct {
 			owner  string
-			assets []AssetItem
+			assets []asset.AssetItem
 		}
 		var owners []owned
 		var warnings []string
@@ -130,8 +163,8 @@ func listLocationAssetsHandler[C locationAssetsESI](userAgent string, open func(
 				warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %v", c.Name, err))
 				continue
 			}
-			assets, truncated, err := allAssetPages(func(page int32) ([]AssetItem, int32, error) {
-				return listAssets(ctx, client, page)
+			assets, truncated, err := asset.AllPages(func(page int32) ([]asset.AssetItem, int32, error) {
+				return asset.ListAssets(ctx, client, page)
 			})
 			if err != nil {
 				warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %v", c.Name, err))
@@ -143,12 +176,12 @@ func listLocationAssetsHandler[C locationAssetsESI](userAgent string, open func(
 			owners = append(owners, owned{c.Name, assets})
 		}
 		if in.CorporationID != 0 {
-			var assets []AssetItem
+			var assets []asset.AssetItem
 			var truncated bool
 			client, err := open(ctx, in.CorporationCharacterID)
 			if err == nil {
-				assets, truncated, err = allAssetPages(func(page int32) ([]AssetItem, int32, error) {
-					return listCorporationAssets(ctx, client, in.CorporationID, page)
+				assets, truncated, err = asset.AllPages(func(page int32) ([]asset.AssetItem, int32, error) {
+					return asset.ListCorporationAssets(ctx, client, in.CorporationID, page)
 				})
 			}
 			if err != nil {

@@ -579,7 +579,7 @@ type ContributionInput struct {
 	CharacterID       int32  `json:"characterId" jsonschema:"the character ID to check (whose stored auth token authenticates this call)"`
 	CorporationID     int64  `json:"corporationId" jsonschema:"the corporation ID the project belongs to"`
 	ProjectID         string `json:"projectId" jsonschema:"the project ID, from {{op list_corporation_projects}}"`
-	TargetCharacterID int64  `json:"targetCharacterId" jsonschema:"the character ID whose contribution to look up -- may differ from characterId"`
+	TargetCharacterID int64  `json:"targetCharacterId" jsonschema:"the character ID whose contribution to look up -- may differ from {{in get_corporation_project_contribution.characterId}}"`
 }
 
 type ContributionOutput struct {

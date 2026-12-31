@@ -11,6 +11,7 @@ import (
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 )
 
@@ -30,14 +31,14 @@ func stubStructureESI(t *testing.T, p *planner, docking map[int32]bool, clones m
 			return &esiapi.UniverseStructuresStructureIdGet{Name: "CX7-70 - Sugar Daddy's Stronghold", OwnerId: 98435559, SolarSystemId: 30001324, TypeId: &typ}, nil
 		}
 	})
-	stubClones(p, func(characterID int32) (GetCharacterClonesOutput, error) {
+	stubClones(p, func(characterID int32) (clone.ListOutput, error) {
 		locs, ok := clones[characterID]
 		if !ok {
-			return GetCharacterClonesOutput{}, errors.New("missing scope")
+			return clone.ListOutput{}, errors.New("missing scope")
 		}
-		out := GetCharacterClonesOutput{CharacterID: characterID}
+		out := clone.ListOutput{CharacterID: characterID}
 		for _, l := range locs {
-			out.JumpClones = append(out.JumpClones, JumpClone{LocationID: l})
+			out.JumpClones = append(out.JumpClones, clone.JumpClone{LocationID: l})
 		}
 		return out, nil
 	})

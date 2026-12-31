@@ -8,11 +8,14 @@ import (
 	"sync"
 	"time"
 
+	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
+	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 )
@@ -95,12 +98,32 @@ type overviewReads struct {
 	shipErr                          error
 	online                           *esi.CharacterOnlineStatus
 	onlineErr                        error
-	clones                           GetCharacterClonesOutput
+	clones                           clone.ListOutput
 	clonesErr                        error
-	fatigue                          GetCharacterFatigueOutput
+	fatigue                          location.FatigueOutput
 	fatigueErr                       error
 	skills                           []skill.CharacterSkill
 	skillsErr                        error
+}
+
+// characterLocationESI, characterShipESI, characterOnlineESI and
+// characterFatigueESI are the ESI calls the planners read a character's
+// location, ship, online status and jump fatigue with; location.ReadLocation,
+// ReadShip, ReadOnline and ReadFatigue take them.
+type characterLocationESI interface {
+	CharacterLocation(ctx context.Context) (*esiapi.CharactersLocation, error)
+}
+
+type characterShipESI interface {
+	CharacterShip(ctx context.Context) (*esiapi.CharactersShip, error)
+}
+
+type characterOnlineESI interface {
+	CharacterOnline(ctx context.Context) (*esi.CharacterOnlineStatus, error)
+}
+
+type characterFatigueESI interface {
+	CharacterFatigue(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error)
 }
 
 // overviewClient is the authenticated ESI calls get_logistics_overview makes
@@ -133,7 +156,7 @@ func readOverview[C overviewClient](ctx context.Context, open func(ctx context.C
 	}
 	run(func() {
 		var st, sr *int64
-		r.systemID, st, sr, r.locErr = getCharacterLocation(ctx, client)
+		r.systemID, st, sr, r.locErr = location.ReadLocation(ctx, client)
 		if st != nil {
 			r.stationID = *st
 		}
@@ -141,10 +164,10 @@ func readOverview[C overviewClient](ctx context.Context, open func(ctx context.C
 			r.structureID = *sr
 		}
 	})
-	run(func() { r.shipItem, r.shipName, r.shipType, r.shipErr = getCharacterShip(ctx, client) })
-	run(func() { r.online, r.onlineErr = getCharacterOnline(ctx, client) })
-	run(func() { r.clones, r.clonesErr = getCharacterClones(ctx, client, id) })
-	run(func() { r.fatigue, r.fatigueErr = getCharacterFatigue(ctx, client, id) })
+	run(func() { r.shipItem, r.shipName, r.shipType, r.shipErr = location.ReadShip(ctx, client) })
+	run(func() { r.online, r.onlineErr = location.ReadOnline(ctx, client) })
+	run(func() { r.clones, r.clonesErr = clone.Read(ctx, client, id) })
+	run(func() { r.fatigue, r.fatigueErr = location.ReadFatigue(ctx, client, id) })
 	run(func() { r.skills, _, _, r.skillsErr = skill.ListCharacter(ctx, client) })
 	wg.Wait()
 	return r
@@ -201,7 +224,7 @@ func getLogisticsOverviewHandler[C overviewClient, P plannerPublicClient](userAg
 
 		out := GetLogisticsOverviewOutput{Characters: []OverviewCharacter{}, Accounts: []AccountGroup{}, Warnings: character.AccountWarnings(ctx, cfg)}
 		online := map[int32]*esi.CharacterOnlineStatus{} // characters reported online
-		var allClones []GetCharacterClonesOutput
+		var allClones []clone.ListOutput
 		for _, c := range chars {
 			r := readOverview(ctx, openESI, c.ID)
 			oc := OverviewCharacter{CharacterID: c.ID, CharacterName: c.Name, Account: c.Account, Abilities: []string{}, Hulls: []HullClass{}}
@@ -419,7 +442,7 @@ func confirmOnlineConflicts[C characterOnlineESI](ctx context.Context, open func
 				warnings = append(warnings, fmt.Sprintf("couldn't re-check %s's online status, so an account conflict involving them may be missed: open ESI client: %v", c.Name, err))
 				continue
 			}
-			st, err := getCharacterOnline(ctx, client)
+			st, err := location.ReadOnline(ctx, client)
 			if err != nil || st == nil {
 				warnings = append(warnings, fmt.Sprintf("couldn't re-check %s's online status, so an account conflict involving them may be missed: %v", c.Name, err))
 				continue
