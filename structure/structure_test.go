@@ -2,9 +2,12 @@ package structure_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,7 +15,9 @@ import (
 
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
 )
 
@@ -24,6 +29,12 @@ func (r registry) Load() (config.Config, error) {
 		cfg.Characters = append(cfg.Characters, config.Character{ID: id})
 	}
 	return cfg, nil
+}
+
+// Update is never reached by the corporation operations; the saved-structure
+// tests use a real config.Store.
+func (r registry) Update(func(*config.Config) error) ([]config.Change, error) {
+	return nil, errors.New("registry: Update is not faked")
 }
 
 // fakeNames resolves the IDs it has a name for and drops the rest, as the SDE
@@ -70,6 +81,11 @@ type fakeESI struct {
 	publicOpens int
 	gotPage     int32
 	gotIDs      []int64 // corporation, then the starbase/skyhook/hub, then the system
+
+	structureIDs   []int64
+	detail         *esiapi.UniverseStructuresStructureIdGet
+	gotFilter      string
+	gotStructureID int64
 }
 
 func (f *fakeESI) CorporationStructures(_ context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdStructuresGetInner, int32, error) {
@@ -103,6 +119,39 @@ func (f *fakeESI) CorporationSovereigntyHubDetail(_ context.Context, corporation
 func (f *fakeESI) RaidableSkyhooks(context.Context) ([]esiapi.SkyhooksRaidableVulnerableskyhook, error) {
 	return f.raidable, f.err
 }
+func (f *fakeESI) UniverseStructureDetail(_ context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error) {
+	f.gotStructureID = structureID
+	return f.detail, f.err
+}
+func (f *fakeESI) UniverseStructures(_ context.Context, filter string) ([]int64, error) {
+	f.gotFilter = filter
+	return f.structureIDs, f.err
+}
+
+// CharacterClones and UniverseNamesByID belong to the saved-structure
+// operations, which the tests of those use the world fakes for.
+func (f *fakeESI) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
+	return nil, errors.New("fakeESI: CharacterClones is not faked")
+}
+func (f *fakeESI) UniverseNamesByID(context.Context, []int64) ([]esiapi.UniverseNamesPostInner, error) {
+	return nil, errors.New("fakeESI: UniverseNamesByID is not faked")
+}
+
+// noSDE is an SDE that knows nothing.
+type noSDE struct{}
+
+func (noSDE) Station(context.Context, string, int64) (sde.Station, bool, error) {
+	return sde.Station{}, false, nil
+}
+func (noSDE) TypeBasics(context.Context, string, []int64) (map[int64]sde.TypeBasic, error) {
+	return map[int64]sde.TypeBasic{}, nil
+}
+func (noSDE) RoutingSystems(context.Context, string) ([]sde.RoutingSystem, error) { return nil, nil }
+
+// clockAt is the date the saved-structure tests run on.
+var clockAt = time.Date(2026, 11, 20, 15, 4, 5, 0, time.UTC)
+
+func fixedNow() time.Time { return clockAt }
 
 // newService builds a Service whose only logged-in character is 7; the
 // openers record what they were asked for.
@@ -113,12 +162,18 @@ func newService(fake *fakeESI, names fakeNames) *structure.Service {
 	}, func() *fakeESI {
 		fake.publicOpens++
 		return fake
-	}, registry{ids: []int32{7}}, names, names)
+	}, registry{ids: []int32{7}}, names, names, noSDE{}, "test", fixedNow)
 }
 
 // run calls the named operation the way an adapter does: decode the JSON
 // input, run, encode the output.
 func run(t *testing.T, svc *structure.Service, tool, input string) (string, error) {
+	t.Helper()
+	return runWith(t, context.Background(), svc, tool, input)
+}
+
+// runWith is run with the context the adapter would pass.
+func runWith(t *testing.T, ctx context.Context, svc *structure.Service, tool, input string) (string, error) {
 	t.Helper()
 	for _, op := range svc.Operations() {
 		if op.Name != tool {
@@ -128,7 +183,7 @@ func run(t *testing.T, svc *structure.Service, tool, input string) (string, erro
 		if err != nil {
 			t.Fatalf("%s: decoding %s: %v", tool, input, err)
 		}
-		out, err := op.Run(context.Background(), in)
+		out, err := op.Run(ctx, in)
 		if err != nil {
 			return "", err
 		}
@@ -148,17 +203,22 @@ func at(day int) time.Time { return time.Date(2026, 7, day, 0, 0, 0, 0, time.UTC
 func ptr[T any](v T) *T { return new(v) }
 
 func TestOperations_NamesAndKinds(t *testing.T) {
+	writes := map[string]bool{"list_structures": true, "save_structure": true, "delete_structure": true}
 	var got []string
 	for _, op := range newService(&fakeESI{}, fakeNames{}).Operations() {
-		if op.Kind != operation.Read {
+		if want := operation.Read; writes[op.Name] {
+			if op.Kind != operation.Write {
+				t.Errorf("%s kind = %v, want Write", op.Name, op.Kind)
+			}
+		} else if op.Kind != want {
 			t.Errorf("%s kind = %v, want Read", op.Name, op.Kind)
 		}
 		got = append(got, op.Name)
 	}
 	want := []string{
-		"get_corporation_skyhook", "get_corporation_sovereignty_hub", "get_corporation_starbase",
-		"list_corporation_skyhooks", "list_corporation_sovereignty_hubs", "list_corporation_starbases",
-		"list_corporation_structures", "list_raidable_skyhooks",
+		"delete_structure", "get_corporation_skyhook", "get_corporation_sovereignty_hub", "get_corporation_starbase",
+		"get_universe_structure", "list_corporation_skyhooks", "list_corporation_sovereignty_hubs", "list_corporation_starbases",
+		"list_corporation_structures", "list_raidable_skyhooks", "list_structures", "list_universe_structures", "save_structure",
 	}
 	slices.Sort(got)
 	if !slices.Equal(got, want) {
@@ -505,6 +565,7 @@ var errorCases = []struct {
 	{"get_corporation_starbase", `{"characterId":%d,"corporationId":98000001,"starbaseId":900,"systemId":30000142}`, "get corporation starbase", "get corporation starbase: upstream failure", true},
 	{"list_corporation_skyhooks", `{"characterId":%d,"corporationId":98000001}`, "list corporation skyhooks", "list corporation skyhooks: read skyhooks of corporation 98000001: upstream failure", true},
 	{"get_corporation_skyhook", `{"characterId":%d,"corporationId":98000001,"skyhookId":2001}`, "get corporation skyhook", "get corporation skyhook: read skyhook 2001 of corporation 98000001: upstream failure", true},
+	{"get_universe_structure", `{"characterId":%d,"structureId":1000000000001}`, "get universe structure", "get universe structure: upstream failure", true},
 	{"list_raidable_skyhooks", `{"characterId":%d}`, "list raidable skyhooks", "list raidable skyhooks: upstream failure", false},
 	{"list_corporation_sovereignty_hubs", `{"characterId":%d,"corporationId":98000001}`, "list corporation sovereignty hubs", "list corporation sovereignty hubs: read sovereignty hubs of corporation 98000001: upstream failure", true},
 	{"get_corporation_sovereignty_hub", `{"characterId":%d,"corporationId":98000001,"sovereigntyHubId":3001}`, "get corporation sovereignty hub", "get corporation sovereignty hub: read sovereignty hub 3001 of corporation 98000001: upstream failure", true},
@@ -547,7 +608,7 @@ func TestOperations_ESIErrorIsWrapped(t *testing.T) {
 func TestOperations_OpenErrorIsWrapped(t *testing.T) {
 	wantErr := errors.New("keychain locked")
 	svc := structure.New(func(context.Context, int32) (*fakeESI, error) { return nil, wantErr },
-		func() *fakeESI { return &fakeESI{} }, registry{ids: []int32{7}}, fakeNames{}, fakeNames{})
+		func() *fakeESI { return &fakeESI{} }, registry{ids: []int32{7}}, fakeNames{}, fakeNames{}, noSDE{}, "test", fixedNow)
 	for _, tc := range errorCases {
 		if !tc.characterClient {
 			continue
@@ -561,5 +622,820 @@ func TestOperations_OpenErrorIsWrapped(t *testing.T) {
 				t.Errorf("err = %q, want %q", err, want)
 			}
 		})
+	}
+}
+
+// --- list_universe_structures ---
+
+func TestPublic_PinsFullOutputAndPassesTheFilter(t *testing.T) {
+	fake := &fakeESI{structureIDs: []int64{1000000000001, 1000000000002}}
+	got, err := run(t, newService(fake, fakeNames{}), "list_universe_structures", `{"filter":"market"}`)
+	if err != nil {
+		t.Fatalf("returned error: %v", err)
+	}
+	if want := `{"ids":[1000000000001,1000000000002]}`; got != want {
+		t.Errorf("result = %s, want %s", got, want)
+	}
+	if fake.gotFilter != "market" || fake.publicOpens != 1 || len(fake.openedFor) != 0 {
+		t.Errorf("filter %q, public opens %d, character opens %v; want market, 1, none", fake.gotFilter, fake.publicOpens, fake.openedFor)
+	}
+}
+
+func TestPublic_NoFilterAsksForEverything(t *testing.T) {
+	fake := &fakeESI{structureIDs: []int64{1}}
+	if _, err := run(t, newService(fake, fakeNames{}), "list_universe_structures", `{}`); err != nil {
+		t.Fatalf("returned error: %v", err)
+	}
+	if fake.gotFilter != "" {
+		t.Errorf("filter = %q, want none", fake.gotFilter)
+	}
+}
+
+func TestPublic_RejectsAnInvalidFilterAsBadInputWithoutCallingESI(t *testing.T) {
+	fake := &fakeESI{}
+	_, err := run(t, newService(fake, fakeNames{}), "list_universe_structures", `{"filter":"bogus"}`)
+	if !errors.Is(err, operation.ErrInvalidInput) {
+		t.Fatalf("err = %v, want bad input", err)
+	}
+	if want := `list universe structures: invalid filter "bogus", must be empty, market, or manufacturing_basic`; err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+	if fake.publicOpens != 0 {
+		t.Errorf("opened the public client %d times, want 0", fake.publicOpens)
+	}
+}
+
+func TestPublic_ESIErrorIsWrappedAndIsNotBadInput(t *testing.T) {
+	wantErr := errors.New("upstream failure")
+	_, err := run(t, newService(&fakeESI{err: wantErr}, fakeNames{}), "list_universe_structures", `{}`)
+	if !errors.Is(err, wantErr) || errors.Is(err, operation.ErrInvalidInput) {
+		t.Fatalf("err = %v, want the wrapped cause and not bad input", err)
+	}
+	if want := "list universe structures: upstream failure"; err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+}
+
+// --- get_universe_structure ---
+
+func TestGet_PinsFullOutput(t *testing.T) {
+	typeID := int64(35832)
+	fake := &fakeESI{detail: &esiapi.UniverseStructuresStructureIdGet{
+		Name: "Test Citadel", OwnerId: 98000001, SolarSystemId: 30000142, TypeId: &typeID,
+		Position: &esiapi.UniverseStructuresStructureIdGetPosition{X: 1, Y: 2, Z: 3},
+	}}
+	got, err := run(t, newService(fake, fakeNames{}), "get_universe_structure", `{"characterId":7,"structureId":1000000000001}`)
+	if err != nil {
+		t.Fatalf("returned error: %v", err)
+	}
+	want := `{"name":"Test Citadel","ownerId":98000001,"position":{"x":1,"y":2,"z":3},"solarSystemId":30000142,"typeId":35832}`
+	if got != want {
+		t.Errorf("result = %s, want %s", got, want)
+	}
+	if !slices.Equal(fake.openedFor, []int32{7}) || fake.gotStructureID != 1000000000001 {
+		t.Errorf("opened for %v, asked for %d; want [7], 1000000000001", fake.openedFor, fake.gotStructureID)
+	}
+}
+
+func TestGet_NoPositionOrTypeOmitsThem(t *testing.T) {
+	fake := &fakeESI{detail: &esiapi.UniverseStructuresStructureIdGet{Name: "Test Citadel", OwnerId: 98000001, SolarSystemId: 30000142}}
+	got, err := run(t, newService(fake, fakeNames{}), "get_universe_structure", `{"characterId":7,"structureId":1}`)
+	if err != nil {
+		t.Fatalf("returned error: %v", err)
+	}
+	if want := `{"name":"Test Citadel","ownerId":98000001,"solarSystemId":30000142}`; got != want {
+		t.Errorf("result = %s, want %s", got, want)
+	}
+}
+
+func TestGetFunction_ReadsAStructureThroughAClient(t *testing.T) {
+	typeID := int64(35827)
+	fake := &fakeESI{detail: &esiapi.UniverseStructuresStructureIdGet{
+		Name: "Test Citadel", OwnerId: 5, SolarSystemId: 6, TypeId: &typeID,
+		Position: &esiapi.UniverseStructuresStructureIdGetPosition{X: 1.5, Y: 2.5, Z: 3.5},
+	}}
+	got, err := structure.Get(context.Background(), fake, 99)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.Name != "Test Citadel" || got.OwnerID != 5 || got.SolarSystemID != 6 || got.TypeID == nil || *got.TypeID != 35827 ||
+		got.Position == nil || got.Position.X != 1.5 || got.Position.Y != 2.5 || got.Position.Z != 3.5 || fake.gotStructureID != 99 {
+		t.Errorf("Get = %+v (asked for %d)", got, fake.gotStructureID)
+	}
+	wantErr := errors.New("403 Forbidden")
+	if _, err := structure.Get(context.Background(), &fakeESI{err: wantErr}, 99); err != wantErr {
+		t.Errorf("Get error = %v, want %v returned as it is", err, wantErr)
+	}
+}
+
+// --- saved structures ---
+
+const (
+	sotiyo   = int64(1049345291823)
+	jita44   = int64(60003760)
+	pilot    = int32(7)
+	noScope  = int32(8)
+	pilotNam = "Test Pilot"
+)
+
+// fakeSDE is the static data the save tool reads.
+type fakeSDE struct {
+	stations   map[int64]sde.Station
+	types      map[int64]sde.TypeBasic
+	systems    []sde.RoutingSystem
+	stationErr error
+	typesErr   error
+	systemsErr error
+}
+
+func (f fakeSDE) Station(_ context.Context, _ string, id int64) (sde.Station, bool, error) {
+	if f.stationErr != nil {
+		return sde.Station{}, false, f.stationErr
+	}
+	st, ok := f.stations[id]
+	return st, ok, nil
+}
+
+func (f fakeSDE) TypeBasics(_ context.Context, _ string, ids []int64) (map[int64]sde.TypeBasic, error) {
+	if f.typesErr != nil {
+		return nil, f.typesErr
+	}
+	out := map[int64]sde.TypeBasic{}
+	for _, id := range ids {
+		if b, ok := f.types[id]; ok {
+			out[id] = b
+		}
+	}
+	return out, nil
+}
+
+func (f fakeSDE) RoutingSystems(context.Context, string) ([]sde.RoutingSystem, error) {
+	return f.systems, f.systemsErr
+}
+
+func universeSDE() fakeSDE {
+	owner := int64(1000035)
+	return fakeSDE{
+		stations: map[int64]sde.Station{jita44: {ID: jita44, Name: "Jita IV - Moon 4 - Caldari Navy Assembly Plant", SystemID: 30000142, TypeID: 1531, Owner: &owner}},
+		types:    map[int64]sde.TypeBasic{35827: {TypeID: 35827, Name: "Sotiyo"}, 1531: {TypeID: 1531, Name: "Test Station Type"}},
+		systems:  []sde.RoutingSystem{{ID: 30000142, Name: "Jita"}, {ID: 30001324, Name: "PF-QHK"}},
+	}
+}
+
+// world fakes what ESI says to each character: whether it can dock at a
+// structure, and where its jump clones are. A character missing from clones
+// fails to read them.
+type world struct {
+	mu          sync.Mutex
+	docking     map[int32]bool
+	clones      map[int32][]int64
+	detail      func(characterID int32, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error)
+	onClones    func()
+	openErr     error
+	owners      map[int64]string
+	namesErr    error
+	detailCalls int
+}
+
+// worldChar and worldPublic embed fakeESI for the corporation calls the
+// saved-structure tests never make.
+type worldChar struct {
+	*fakeESI
+	w  *world
+	id int32
+}
+
+type worldPublic struct {
+	*fakeESI
+	w *world
+}
+
+func (w *world) open(_ context.Context, id int32) (worldChar, error) {
+	if w.openErr != nil {
+		return worldChar{}, w.openErr
+	}
+	return worldChar{fakeESI: &fakeESI{}, w: w, id: id}, nil
+}
+
+func (w *world) public() worldPublic { return worldPublic{fakeESI: &fakeESI{}, w: w} }
+
+func (c worldChar) UniverseStructureDetail(_ context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error) {
+	c.w.mu.Lock()
+	c.w.detailCalls++
+	detail, docking := c.w.detail, c.w.docking[c.id]
+	c.w.mu.Unlock()
+	if detail != nil {
+		return detail(c.id, structureID)
+	}
+	if !docking {
+		return nil, errors.New("403 Forbidden")
+	}
+	typeID := int64(35827)
+	return &esiapi.UniverseStructuresStructureIdGet{Name: "CX7-70 - Sugar Daddy's Stronghold", OwnerId: 98435559, SolarSystemId: 30001324, TypeId: &typeID}, nil
+}
+
+func (c worldChar) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
+	c.w.mu.Lock()
+	hook := c.w.onClones
+	locations, ok := c.w.clones[c.id]
+	c.w.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	if !ok {
+		return nil, errors.New("missing scope")
+	}
+	out := &esiapi.CharactersCharacterIdClonesGet{}
+	for i, loc := range locations {
+		out.JumpClones = append(out.JumpClones, esiapi.CharactersCharacterIdClonesGetJumpClonesInner{JumpCloneId: int64(i + 1), LocationId: loc, LocationType: "structure"})
+	}
+	return out, nil
+}
+
+func (p worldPublic) UniverseNamesByID(_ context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error) {
+	p.w.mu.Lock()
+	defer p.w.mu.Unlock()
+	if p.w.namesErr != nil {
+		return nil, p.w.namesErr
+	}
+	var out []esiapi.UniverseNamesPostInner
+	for _, id := range ids {
+		if n, ok := p.w.owners[id]; ok {
+			out = append(out, esiapi.UniverseNamesPostInner{Category: "corporation", Id: id, Name: n})
+		}
+	}
+	return out, nil
+}
+
+// env is a Service over a real config.Store in a temporary HOME, with the
+// ESI world and the SDE the test sets up.
+type env struct {
+	t     *testing.T
+	store *config.Store
+	world *world
+	sde   fakeSDE
+	now   time.Time
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	store, err := config.NewStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: pilot, Name: pilotNam}}}); err != nil {
+		t.Fatal(err)
+	}
+	return &env{t: t, store: store, sde: universeSDE(), now: clockAt, world: &world{
+		docking: map[int32]bool{}, clones: map[int32][]int64{}, owners: map[int64]string{98435559: "The Blue Donut", 1000035: "Caldari Navy"},
+	}}
+}
+
+func (e *env) service() *structure.Service {
+	now := e.now
+	return structure.New(e.world.open, e.world.public, e.store, fakeNames{}, fakeNames{}, e.sde, "test", func() time.Time { return now })
+}
+
+func (e *env) run(tool, input string) (string, error) {
+	e.t.Helper()
+	return runWith(e.t, context.Background(), e.service(), tool, input)
+}
+
+// seed saves the structures to the store, as a user's earlier saves would.
+func (e *env) seed(structures ...config.Structure) {
+	e.t.Helper()
+	cfg, err := e.store.Load()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, s := range structures {
+		cfg.UpsertStructure(s)
+	}
+	if err := e.store.Save(cfg); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *env) addCharacter(id int32, name string) {
+	e.t.Helper()
+	cfg, err := e.store.Load()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	cfg.Characters = append(cfg.Characters, config.Character{ID: id, Name: name})
+	if err := e.store.Save(cfg); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// saved reads a structure back from the store.
+func (e *env) saved(id int64) (config.Structure, bool) {
+	e.t.Helper()
+	cfg, err := e.store.Load()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return cfg.Structure(id)
+}
+
+// cliNames words operations and inputs as the CLI does.
+type cliNames struct{}
+
+func (cliNames) Op(name string) string { return "neat " + name }
+func (cliNames) Input(_, field string) string {
+	return map[string]string{"characterId": "--character", "cloneBay": "--clone-bay"}[field]
+}
+
+const sotiyoSave = `{"id":1049345291823,"characterId":7,"uses":["manufacturing"],"cloneBay":"yes","notes":"XL rig, measured fee 6.7%"}`
+
+func TestSave_UpwellFromESIWithUserFactsPinsFullOutput(t *testing.T) {
+	e := newEnv(t)
+	e.world.docking[pilot] = true
+
+	got, err := e.run("save_structure", sotiyoSave)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"changes":[{"entry":"1049345291823","file":"structures.yaml","new":"added"}],` +
+		`"structure":{"cloneBay":{"checked":"2026-11-20","source":"user","status":"yes"},"id":1049345291823,"kind":"upwell",` +
+		`"name":"CX7-70 - Sugar Daddy's Stronghold","notes":"XL rig, measured fee 6.7%","owner":{"id":98435559,"name":"The Blue Donut"},` +
+		`"system":{"id":30001324,"name":"PF-QHK"},"type":{"id":35827,"name":"Sotiyo"},"uses":["manufacturing"]}}`
+	if got != want {
+		t.Errorf("result = %s\nwant %s", got, want)
+	}
+}
+
+// Updating later without a character keeps the game facts and the notes.
+func TestSave_UpdateWithoutACharacterKeepsFactsAndWarns(t *testing.T) {
+	e := newEnv(t)
+	e.world.docking[pilot] = true
+	if _, err := e.run("save_structure", sotiyoSave); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.run("save_structure", `{"id":1049345291823,"uses":["manufacturing","staging"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"changes":[{"entry":"1049345291823","field":"uses","file":"structures.yaml","new":"[\"manufacturing\",\"staging\"]","old":"[\"manufacturing\"]"}],` +
+		`"structure":{"cloneBay":{"checked":"2026-11-20","source":"user","status":"yes"},"id":1049345291823,"kind":"upwell",` +
+		`"name":"CX7-70 - Sugar Daddy's Stronghold","notes":"XL rig, measured fee 6.7%","owner":{"id":98435559,"name":"The Blue Donut"},` +
+		`"system":{"id":30001324,"name":"PF-QHK"},"type":{"id":35827,"name":"Sotiyo"},"uses":["manufacturing","staging"]},` +
+		`"warnings":["kept the saved name, type, system and owner: 1049345291823 isn't an NPC station, so it's read as an Upwell structure, which needs characterId: a logged-in character with docking access"]}`
+	if got != want {
+		t.Errorf("result = %s\nwant %s", got, want)
+	}
+}
+
+func TestSave_NPCStationFromSDEPinsFullOutput(t *testing.T) {
+	e := newEnv(t)
+	got, err := e.run("save_structure", `{"id":60003760,"uses":["market"]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"changes":[{"entry":"60003760","file":"structures.yaml","new":"added"}],` +
+		`"structure":{"id":60003760,"kind":"npc_station","name":"Jita IV - Moon 4 - Caldari Navy Assembly Plant",` +
+		`"owner":{"id":1000035,"name":"Caldari Navy"},"system":{"id":30000142,"name":"Jita"},"type":{"id":1531,"name":"Test Station Type"},"uses":["market"]}}`
+	if got != want {
+		t.Errorf("result = %s\nwant %s", got, want)
+	}
+}
+
+func TestSave_ClearingTheFacilityProfileAndUnknownCloneBay(t *testing.T) {
+	e := newEnv(t)
+	e.seed(config.Structure{ID: jita44, Name: "Jita 4-4", Kind: config.StructureNPCStation, CloneBay: &config.CloneBay{Status: "yes", Source: "user", Checked: "2026-10-01"}})
+	if _, err := e.run("save_structure", `{"id":60003760,"cloneBay":"unknown"}`); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := e.saved(jita44); s.CloneBay != nil {
+		t.Errorf("clone bay = %+v, want cleared by unknown", s.CloneBay)
+	}
+}
+
+func TestSave_TheCloneBayDateIsTheClockUTCDate(t *testing.T) {
+	e := newEnv(t)
+	// 01:00 on the 21st at UTC+13 is the 20th in UTC.
+	e.now = time.Date(2026, 11, 21, 1, 0, 0, 0, time.FixedZone("UTC+13", 13*3600))
+	if _, err := e.run("save_structure", `{"id":60003760,"cloneBay":"yes"}`); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := e.saved(jita44); s.CloneBay == nil || s.CloneBay.Checked != "2026-11-20" {
+		t.Errorf("clone bay = %+v, want checked 2026-11-20", s.CloneBay)
+	}
+}
+
+func TestSave_RejectsBadInput(t *testing.T) {
+	const upwellNeedsCharacter = "save structure: 1049345291823 isn't an NPC station, so it's read as an Upwell structure, which needs characterId: a logged-in character with docking access"
+	for _, tc := range []struct {
+		name, input, wantText string
+		badInput              bool
+	}{
+		{"no id", `{"id":0}`, "save structure: id is required", true},
+		{"bad clone bay", `{"id":60003760,"cloneBay":"maybe"}`, `save structure: cloneBay must be yes, no or unknown, not "maybe"`, true},
+		{"unknown character", `{"id":1049345291823,"characterId":42}`, "save structure through character 42: character not found", false},
+		{"unknown facility", `{"id":60003760,"facilityProfile":"Nope"}`, `save structure: no facility profile named "Nope"`, true},
+		{"upwell without a character", `{"id":1049345291823}`, upwellNeedsCharacter, true},
+		{"no docking access", `{"id":1049345291823,"characterId":7}`, "save structure: read structure 1049345291823 through character 7 (it needs docking access and the structures scope group): 403 Forbidden", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t)
+			_, err := e.run("save_structure", tc.input)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if err.Error() != tc.wantText {
+				t.Errorf("err = %q, want %q", err, tc.wantText)
+			}
+			if got := errors.Is(err, operation.ErrInvalidInput); got != tc.badInput {
+				t.Errorf("bad input = %v, want %v", got, tc.badInput)
+			}
+			if _, ok := e.saved(sotiyo); ok {
+				t.Error("a rejected save wrote a structure")
+			}
+		})
+	}
+}
+
+func TestSave_UnknownCharacterIsNotFound(t *testing.T) {
+	e := newEnv(t)
+	_, err := e.run("save_structure", `{"id":1049345291823,"characterId":42}`)
+	if !errors.Is(err, character.ErrNotFound) {
+		t.Errorf("err = %v, want wrapping character.ErrNotFound", err)
+	}
+}
+
+// The Upwell-needs-a-character error names the input, so each adapter words
+// it its own way: MCP text is the plain text and the CLI names its flag.
+func TestSave_UpwellWithoutACharacterErrorIsWordedPerAdapter(t *testing.T) {
+	e := newEnv(t)
+	_, err := e.run("save_structure", `{"id":1049345291823}`)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	const mcp = "save structure: 1049345291823 isn't an NPC station, so it's read as an Upwell structure, which needs characterId: a logged-in character with docking access"
+	const cli = "save structure: 1049345291823 isn't an NPC station, so it's read as an Upwell structure, which needs --character: a logged-in character with docking access"
+	if got := operation.ErrorText(err, operation.NamesFrom(context.Background())); got != mcp {
+		t.Errorf("MCP text = %q, want %q", got, mcp)
+	}
+	if got := operation.ErrorText(err, cliNames{}); got != cli {
+		t.Errorf("CLI text = %q, want %q", got, cli)
+	}
+}
+
+func TestSave_CloneBayErrorIsWordedPerAdapter(t *testing.T) {
+	e := newEnv(t)
+	_, err := e.run("save_structure", `{"id":60003760,"cloneBay":"maybe"}`)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	const mcp = `save structure: cloneBay must be yes, no or unknown, not "maybe"`
+	const cli = `save structure: --clone-bay must be yes, no or unknown, not "maybe"`
+	if got := operation.ErrorText(err, operation.NamesFrom(context.Background())); got != mcp {
+		t.Errorf("MCP text = %q, want %q", got, mcp)
+	}
+	if got := operation.ErrorText(err, cliNames{}); got != cli {
+		t.Errorf("CLI text = %q, want %q", got, cli)
+	}
+}
+
+// A warning built from the worded error is worded for the adapter too.
+func TestSave_WarningFromTheWordedErrorIsWordedPerAdapter(t *testing.T) {
+	e := newEnv(t)
+	e.seed(config.Structure{ID: sotiyo, Name: "Sotiyo", Kind: config.StructureUpwell})
+	ctx := operation.WithNames(context.Background(), cliNames{})
+	got, err := runWith(t, ctx, e.service(), "save_structure", `{"id":1049345291823,"notes":"x"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `"warnings":["kept the saved name, type, system and owner: 1049345291823 isn't an NPC station, so it's read as an Upwell structure, which needs --character: a logged-in character with docking access"]`
+	if !strings.Contains(got, want) {
+		t.Errorf("result = %s, want it to contain %s", got, want)
+	}
+}
+
+func TestSave_StationLookupErrorIsWrapped(t *testing.T) {
+	e := newEnv(t)
+	e.sde.stationErr = errors.New("sde offline")
+	_, err := e.run("save_structure", `{"id":60003760}`)
+	if err == nil || err.Error() != "save structure: look up station 60003760: sde offline" {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSave_UnopenableClient(t *testing.T) {
+	e := newEnv(t)
+	e.world.openErr = errors.New("no refresh token")
+	_, err := e.run("save_structure", `{"id":1049345291823,"characterId":7}`)
+	if err == nil || !strings.Contains(err.Error(), "no refresh token") {
+		t.Fatalf("err = %v, want the open error", err)
+	}
+	if want := "save structure: open ESI client to read structure 1049345291823 through character 7: no refresh token"; err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+}
+
+// Names are for reading the file, so a lookup that fails leaves the name out
+// rather than failing the save.
+func TestSave_NamesThatCantBeReadAreLeftOut(t *testing.T) {
+	e := newEnv(t)
+	e.world.docking[pilot] = true
+	e.sde.typesErr, e.sde.systemsErr, e.world.namesErr = errors.New("a"), errors.New("b"), errors.New("c")
+	got, err := e.run("save_structure", `{"id":1049345291823,"characterId":7}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"changes":[{"entry":"1049345291823","file":"structures.yaml","new":"added"}],` +
+		`"structure":{"id":1049345291823,"kind":"upwell","name":"CX7-70 - Sugar Daddy's Stronghold","owner":{"id":98435559},"system":{"id":30001324},"type":{"id":35827}}}`
+	if got != want {
+		t.Errorf("result = %s\nwant %s", got, want)
+	}
+}
+
+// A saved name survives a lookup of the same ID that fails.
+func TestSave_ASavedNameSurvivesAFailedLookup(t *testing.T) {
+	e := newEnv(t)
+	e.world.docking[pilot] = true
+	if _, err := e.run("save_structure", `{"id":1049345291823,"characterId":7}`); err != nil {
+		t.Fatal(err)
+	}
+	e.sde.typesErr, e.sde.systemsErr, e.world.namesErr = errors.New("a"), errors.New("b"), errors.New("c")
+	if _, err := e.run("save_structure", `{"id":1049345291823,"characterId":7,"notes":"again"}`); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := e.saved(sotiyo)
+	if s.Owner.Name != "The Blue Donut" || s.System.Name != "PF-QHK" || s.Type.Name != "Sotiyo" || s.Notes != "again" {
+		t.Errorf("saved = %+v owner %+v system %+v type %+v, want the names kept", s, s.Owner, s.System, s.Type)
+	}
+}
+
+func TestSave_ConcurrentSavesKeepEveryStructure(t *testing.T) {
+	e := newEnv(t)
+	e.world.docking[pilot] = true
+	var save operation.Operation
+	for _, op := range e.service().Operations() {
+		if op.Name == "save_structure" {
+			save = op
+		}
+	}
+	const n = 10
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := range n {
+		wg.Go(func() {
+			in, err := save.Decode(fmt.Appendf(nil, `{"id":%d,"characterId":7,"notes":"structure %d"}`, sotiyo+int64(i), i))
+			if err == nil {
+				_, err = save.Run(context.Background(), in)
+			}
+			errs <- err
+		})
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := e.store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Structures) != n {
+		t.Errorf("saved %d structures after %d concurrent saves, want %d", len(cfg.Structures), n, n)
+	}
+}
+
+// --- list_structures ---
+
+func TestList_ProvesCloneBaysAndChecksDockingPinsFullOutput(t *testing.T) {
+	e := newEnv(t)
+	e.addCharacter(noScope, "No Scope")
+	e.seed(
+		config.Structure{ID: sotiyo, Name: "Sotiyo", Kind: config.StructureUpwell, CloneBay: &config.CloneBay{Status: "no", Source: "user", Checked: "2026-10-01"}},
+		config.Structure{ID: jita44, Name: "Jita 4-4", Kind: config.StructureNPCStation},
+	)
+	e.world.docking[pilot] = true
+	e.world.clones[pilot] = []int64{sotiyo}
+
+	got, err := e.run("list_structures", `{"characterIds":[7,8]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"changes":[` +
+		`{"entry":"1049345291823","field":"clone_bay.status","file":"structures.yaml","new":"yes","old":"no"},` +
+		`{"entry":"1049345291823","field":"clone_bay.source","file":"structures.yaml","new":"jump_clone","old":"user"},` +
+		`{"entry":"1049345291823","field":"clone_bay.checked","file":"structures.yaml","new":"2026-11-20","old":"2026-10-01"}],` +
+		`"structures":[` +
+		`{"cloneBay":{"checked":"2026-11-20","source":"jump_clone","status":"yes"},"docking":[` +
+		`{"access":"yes","characterId":7,"characterName":"Test Pilot"},` +
+		`{"access":"unknown","characterId":8,"characterName":"No Scope","detail":"403 Forbidden"}],` +
+		`"id":1049345291823,"kind":"upwell","name":"Sotiyo"},` +
+		`{"id":60003760,"kind":"npc_station","name":"Jita 4-4"}],` +
+		`"warnings":["couldn't read No Scope's jump clones, so their clone bays weren't checked: missing scope"]}`
+	if got != want {
+		t.Errorf("result = %s\nwant %s", got, want)
+	}
+
+	again, err := e.run("list_structures", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(again, `"changes"`) {
+		t.Errorf("a second call changed things again: %s", again)
+	}
+}
+
+func TestList_KeepsWritesMadeDuringLookups(t *testing.T) {
+	e := newEnv(t)
+	e.seed(config.Structure{ID: sotiyo, Name: "Sotiyo", Kind: config.StructureUpwell})
+	e.world.clones[pilot] = []int64{sotiyo}
+	e.world.onClones = func() {
+		// Another tool saves a structure while this call waits on ESI.
+		c, err := e.store.Load()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		c.UpsertStructure(config.Structure{ID: jita44, Name: "Jita 4-4", Kind: config.StructureNPCStation})
+		if err := e.store.Save(c); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := e.run("list_structures", `{}`); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.saved(jita44); !ok {
+		t.Error("list_structures saved over a structure added while it read jump clones")
+	}
+	if s, _ := e.saved(sotiyo); s.CloneBayStatus() != config.CloneBayYes {
+		t.Errorf("clone bay = %q, want yes", s.CloneBayStatus())
+	}
+}
+
+func upwellStructures(n int) []config.Structure {
+	var out []config.Structure
+	for i := range n {
+		out = append(out, config.Structure{ID: sotiyo + int64(i), Name: "Upwell", Kind: config.StructureUpwell})
+	}
+	return out
+}
+
+// accessCounts tallies each docking answer in a list_structures result.
+func accessCounts(t *testing.T, raw string) map[string]int {
+	t.Helper()
+	var out struct {
+		Structures []struct {
+			Docking []struct{ Access string }
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		t.Fatalf("decoding %s: %v", raw, err)
+	}
+	counts := map[string]int{}
+	for _, s := range out.Structures {
+		for _, d := range s.Docking {
+			counts[d.Access]++
+		}
+	}
+	return counts
+}
+
+// ESI counts every refused lookup against its error limit, so the lookup
+// stops after ten.
+func TestList_StopsDockingChecksAfterTenRefusals(t *testing.T) {
+	e := newEnv(t)
+	e.seed(upwellStructures(15)...)
+	e.world.clones[pilot] = nil
+	got, err := e.run("list_structures", `{"characterIds":[7]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.world.detailCalls != 10 {
+		t.Errorf("ESI calls = %d, want 10", e.world.detailCalls)
+	}
+	if counts := accessCounts(t, got); counts["unknown"] != 10 || counts["not_checked"] != 5 || counts["yes"] != 0 {
+		t.Errorf("answers = %v, want 10 unknown and 5 not_checked", counts)
+	}
+	const warning = `"warnings":["stopped checking docking after ESI refused 10 lookups, since each refusal counts against ESI's error limit; the remaining checks are not_checked. Ask the user which character should have access to the structures that matter rather than checking every character again"]`
+	if !strings.Contains(got, warning) {
+		t.Errorf("result = %s, want it to contain %s", got, warning)
+	}
+	if !strings.Contains(got, `"detail":"not checked: ESI had already refused 10 docking lookups in this call"`) {
+		t.Errorf("result = %s, want the not_checked detail", got)
+	}
+}
+
+// A character without the scope isn't refused by ESI, so those lookups don't
+// count toward the ten.
+func TestList_AMissingScopeIsNotADockingRefusal(t *testing.T) {
+	e := newEnv(t)
+	e.seed(upwellStructures(15)...)
+	e.world.clones[pilot] = nil
+	missing := &esi.MissingScopeError{CharacterID: pilot, Scope: "esi-universe.read_structures.v1", Group: "structures"}
+	e.world.detail = func(int32, int64) (*esiapi.UniverseStructuresStructureIdGet, error) { return nil, missing }
+	got, err := e.run("list_structures", `{"characterIds":[7]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.world.detailCalls != 15 {
+		t.Errorf("ESI calls = %d, want every structure checked (15)", e.world.detailCalls)
+	}
+	if counts := accessCounts(t, got); counts["unknown"] != 15 || counts["not_checked"] != 0 {
+		t.Errorf("answers = %v, want 15 unknown", counts)
+	}
+	if strings.Contains(got, `"warnings"`) {
+		t.Errorf("result = %s, want no warning", got)
+	}
+	if !strings.Contains(got, `"detail":"character 7 hasn't granted neat the ESI scope esi-universe.read_structures.v1 (scope group \"structures\")`) {
+		t.Errorf("result = %s, want the scope message as the detail", got)
+	}
+}
+
+// Missing scopes are skipped in the count: five of them and then refusals
+// make fifteen lookups, ten of them refused.
+func TestList_OnlyRefusalsCountTowardTheLimit(t *testing.T) {
+	e := newEnv(t)
+	e.seed(upwellStructures(20)...)
+	e.world.clones[pilot] = nil
+	missing := &esi.MissingScopeError{CharacterID: pilot, Scope: "esi-universe.read_structures.v1", Group: "structures"}
+	e.world.detail = func(_ int32, id int64) (*esiapi.UniverseStructuresStructureIdGet, error) {
+		if id < sotiyo+5 {
+			return nil, missing
+		}
+		return nil, errors.New("403 Forbidden")
+	}
+	got, err := e.run("list_structures", `{"characterIds":[7]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.world.detailCalls != 15 {
+		t.Errorf("ESI calls = %d, want 15 (five missing scopes and ten refusals)", e.world.detailCalls)
+	}
+	if counts := accessCounts(t, got); counts["unknown"] != 15 || counts["not_checked"] != 5 {
+		t.Errorf("answers = %v, want 15 unknown and 5 not_checked", counts)
+	}
+}
+
+// A character whose ESI client can't be opened counts as a refused docking
+// check and an unread set of jump clones, like any other failure.
+func TestList_UnopenableClient(t *testing.T) {
+	e := newEnv(t)
+	e.seed(config.Structure{ID: sotiyo, Name: "Sotiyo", Kind: config.StructureUpwell})
+	e.world.openErr = errors.New("no refresh token")
+	got, err := e.run("list_structures", `{"characterIds":[7]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"structures":[{"docking":[{"access":"unknown","characterId":7,"characterName":"Test Pilot","detail":"open ESI client to look up structure 1049345291823: no refresh token"}],` +
+		`"id":1049345291823,"kind":"upwell","name":"Sotiyo"}],` +
+		`"warnings":["couldn't read Test Pilot's jump clones, so their clone bays weren't checked: no refresh token"]}`
+	if got != want {
+		t.Errorf("result = %s\nwant %s", got, want)
+	}
+}
+
+func TestList_UnknownCharacterIsNotFound(t *testing.T) {
+	e := newEnv(t)
+	_, err := e.run("list_structures", `{"characterIds":[42]}`)
+	if !errors.Is(err, character.ErrNotFound) {
+		t.Fatalf("err = %v, want wrapping character.ErrNotFound", err)
+	}
+	if want := "check docking for character 42: character not found"; err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+}
+
+// A warning built from a missing-scope error is worded for the adapter.
+func TestList_WarningFromAMissingScopeIsWordedPerAdapter(t *testing.T) {
+	e := newEnv(t)
+	e.world.openErr = &esi.MissingScopeError{CharacterID: pilot, Scope: "esi-clones.read_clones.v1", Group: "clones"}
+	ctx := operation.WithNames(context.Background(), cliNames{})
+	got, err := runWith(t, ctx, e.service(), "list_structures", `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "neat add_character") || strings.Contains(got, "call add_character") {
+		t.Errorf("result = %s, want the CLI's wording of the missing scope", got)
+	}
+}
+
+// --- delete_structure ---
+
+func TestDelete_PinsFullOutputAndFailsWhenItIsGone(t *testing.T) {
+	e := newEnv(t)
+	e.seed(config.Structure{ID: sotiyo, Name: "Sotiyo", Kind: config.StructureUpwell})
+	got, err := e.run("delete_structure", `{"id":1049345291823}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"deleted":"Sotiyo"}`; got != want {
+		t.Errorf("result = %s, want %s", got, want)
+	}
+	if _, ok := e.saved(sotiyo); ok {
+		t.Error("the structure is still saved")
+	}
+	_, err = e.run("delete_structure", `{"id":1049345291823}`)
+	if err == nil || err.Error() != "no saved structure with ID 1049345291823" {
+		t.Errorf("deleting twice: err = %v", err)
 	}
 }

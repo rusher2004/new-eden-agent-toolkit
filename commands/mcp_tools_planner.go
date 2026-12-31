@@ -32,14 +32,6 @@ func addLogisticsReadinessTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddEstimateCyno(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
 }
 
-// addSavedStructureTools registers the tools for the stations and structures
-// the user works from.
-func addSavedStructureTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListStructures(s, d.openESI, d.store)
-	mcp.AddSaveStructure(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddDeleteStructure(s, d.store)
-}
-
 // addTradeHubTools registers the trade hub and purchase pricing tools.
 func addTradeHubTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListHubProfiles(s, d.store)

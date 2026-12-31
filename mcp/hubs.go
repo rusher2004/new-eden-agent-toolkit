@@ -15,7 +15,11 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
+	"github.com/rusher2004/new-eden-agent-toolkit/structure"
 )
+
+// today is overridable in tests.
+var today = func() string { return time.Now().UTC().Format("2006-01-02") }
 
 // staleValidationDays is how old a hub's validation can be before tools say
 // to measure it again.
@@ -167,7 +171,7 @@ func (p *planner) hubFacts(ctx context.Context, id int64, characterID int32) (co
 		if err != nil {
 			return h, fmt.Errorf("read structure %d through character %d (it needs docking access and the structures scope group): %w", id, characterID, err)
 		}
-		us, err := getUniverseStructure(ctx, client, id)
+		us, err := structure.Get(ctx, client, id)
 		if err != nil {
 			return h, fmt.Errorf("read structure %d through character %d (it needs docking access and the structures scope group): %w", id, characterID, err)
 		}

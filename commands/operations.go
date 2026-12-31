@@ -2,6 +2,7 @@ package commands
 
 import (
 	"slices"
+	"time"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
@@ -67,7 +68,7 @@ func Operations(d toolDeps) []operation.Operation {
 		wallet.New(d.openESI, d.store, types).Operations(),
 		asset.New(d.openESI, d.store, types, volumes).Operations(),
 		mercenaryden.New(d.openESI, d.store, types, names).Operations(),
-		structure.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
+		structure.New(d.openESI, d.openPublicESI, d.store, types, names, d.sde, d.userAgent, time.Now).Operations(),
 		universe.New(d.sde, d.openPublicESI, d.userAgent).Operations(),
 	)
 }

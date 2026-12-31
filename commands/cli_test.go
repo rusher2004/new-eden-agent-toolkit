@@ -359,6 +359,14 @@ func (fakeMemberESI) CharacterSkillQueue(context.Context) ([]esiapi.CharactersSk
 	return []esiapi.CharactersSkillqueueSkill{{SkillId: 3300, FinishedLevel: 5, QueuePosition: 0, FinishDate: &finish}}, nil
 }
 
+func (fakeMemberESI) UniverseStructureDetail(_ context.Context, id int64) (*esiapi.UniverseStructuresStructureIdGet, error) {
+	typeID := int64(35832)
+	return &esiapi.UniverseStructuresStructureIdGet{
+		Name: fmt.Sprintf("Structure %d", id), OwnerId: 98000001, SolarSystemId: 30000142, TypeId: &typeID,
+		Position: &esiapi.UniverseStructuresStructureIdGetPosition{X: 1, Y: 2, Z: 3},
+	}, nil
+}
+
 func (fakeMemberESI) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
 	home := int64(60003760)
 	return &esiapi.CharactersCharacterIdClonesGet{
@@ -654,7 +662,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		wallet.New(member, onePilot{}, numberedNames{}).Operations(),
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
-		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 
@@ -802,6 +810,9 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"corporationId": 2, "characterId": 7}, `"solarSystemName":"system 30000142"`},
 		{"structure sovereignty-hub --corporation 2 --character 7 --sovereignty-hub 3001", "get_corporation_sovereignty_hub",
 			map[string]any{"corporationId": 2, "characterId": 7, "sovereigntyHubId": 3001}, `"typeName":"type 81000"`},
+		{"structure public --filter market", "list_universe_structures", map[string]any{"filter": "market"}, `"ids":[1000000000002]`},
+		{"structure get --structure 1000000000001 --character 7", "get_universe_structure",
+			map[string]any{"structureId": 1000000000001, "characterId": 7}, `"name":"Structure 1000000000001"`},
 		{"universe station get --station 1", "get_universe_station", map[string]any{"stationId": 1}, `"name":"Station (SDE)"`},
 		{"universe station get --station 2", "get_universe_station", map[string]any{"stationId": 2}, `"services":["market"]`},
 		{"universe ancestry list", "list_universe_ancestries", map[string]any{}, `"name":"Liberal Holders"`},
@@ -970,6 +981,11 @@ func TestCLIAndMCPAgree_CharacterWithNoLocation(t *testing.T) {
 // for operations that must never look at config.
 type emptyRegistry struct{ t *testing.T }
 
+func (r emptyRegistry) Update(func(*config.Config) error) ([]config.Change, error) {
+	r.t.Error("a public command wrote the character registry")
+	return nil, errNoLogin
+}
+
 func (r emptyRegistry) Load() (config.Config, error) {
 	r.t.Error("a public command read the character registry")
 	return config.Config{}, errNoLogin
@@ -991,6 +1007,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
+		structure.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 	for _, tc := range []struct {
@@ -1007,6 +1024,8 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"incursion list", `"stagingSolarSystemId":30000001`},
 		{"insurance prices", `"name":"Standard"`},
 		{"killmail get --killmail 5 --killmail-hash abc", `"killmailId":5`},
+		{"structure public", `"ids":[1000000000001,1000000000002]`},
+		{"structure public --filter manufacturing_basic", `"ids":[1000000000001,1000000000002]`},
 		{"universe region list", `"ids":[10000002,10000043]`},
 		{"universe region get --region 10000002", `"name":"The Forge (SDE)"`},
 		{"universe constellation list", `"ids":[20000020]`},
@@ -3017,6 +3036,12 @@ func (fakePublicESI) UniverseIDsByName(_ context.Context, names []string) (*esia
 	id, name := int64(30000142), names[0]
 	return &esiapi.UniverseIdsPost{Systems: []esiapi.UniverseIdsPostSystemsInner{{Id: &id, Name: &name}}}, nil
 }
+func (fakePublicESI) UniverseStructures(_ context.Context, filter string) ([]int64, error) {
+	if filter == "market" {
+		return []int64{1000000000002}, nil
+	}
+	return []int64{1000000000001, 1000000000002}, nil
+}
 func (fakePublicESI) UniverseNamesByID(_ context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error) {
 	return []esiapi.UniverseNamesPostInner{{Category: "solar_system", Id: ids[0], Name: "Jita"}}, nil
 }
@@ -3043,5 +3068,92 @@ func TestCLI_UniverseResolversExitTwoOnAnEmptyList(t *testing.T) {
 				t.Errorf("CLI error %q, MCP error %q, want %q from both", fromCLI, fromMCP, tc.want)
 			}
 		})
+	}
+}
+
+// fakeStructureSDE knows two NPC stations, for save_structure.
+type fakeStructureSDE struct{}
+
+func (fakeStructureSDE) Station(_ context.Context, _ string, id int64) (sde.Station, bool, error) {
+	switch id {
+	case 60003760:
+		return sde.Station{ID: id, Name: "Station 60003760", SystemID: 30000142, TypeID: 1531}, true, nil
+	case 60008494:
+		return sde.Station{ID: id, Name: "Station 60008494", SystemID: 30002187, TypeID: 1932}, true, nil
+	}
+	return sde.Station{}, false, nil
+}
+
+func (fakeStructureSDE) TypeBasics(_ context.Context, _ string, ids []int64) (map[int64]sde.TypeBasic, error) {
+	out := map[int64]sde.TypeBasic{}
+	for _, id := range ids {
+		out[id] = sde.TypeBasic{TypeID: id, Name: fmt.Sprintf("type %d", id)}
+	}
+	return out, nil
+}
+
+func (fakeStructureSDE) RoutingSystems(context.Context, string) ([]sde.RoutingSystem, error) {
+	return []sde.RoutingSystem{{ID: 30000142, Name: "Jita"}, {ID: 30002187, Name: "Amarr"}}, nil
+}
+
+// The saved-structure commands and tools write the same records: through both
+// adapters, over separate config directories, every result is byte-for-byte
+// the same and so is the structures.yaml they leave.
+func TestCLIAndMCPWriteTheSameStructureRecords(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
+	public := func() fakePublicESI { return fakePublicESI{} }
+	clock := func() time.Time { return time.Date(2026, 11, 20, 15, 4, 5, 0, time.UTC) }
+	build := func() ([]operation.Operation, string) {
+		dir := t.TempDir()
+		store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+		if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
+			t.Fatal(err)
+		}
+		return structure.New(member, public, store, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", clock).Operations(), dir
+	}
+	cliOps, cliDir := build()
+	mcpOps, mcpDir := build()
+
+	for _, tc := range []struct {
+		command string
+		tool    string
+		args    map[string]any
+		want    string
+	}{
+		// A clone bay the user checked in game.
+		{"structure saved save --id 60003760 --clone-bay yes --uses market --notes hi", "save_structure",
+			map[string]any{"id": 60003760, "cloneBay": "yes", "uses": []string{"market"}, "notes": "hi"},
+			`"cloneBay":{"checked":"2026-11-20","source":"user","status":"yes"}`},
+		{"structure saved save --id 60008494", "save_structure", map[string]any{"id": 60008494}, `"name":"Station 60008494"`},
+		// The character's jump clone at 60008494 proves a clone bay there.
+		{"structure saved list --character-ids 7", "list_structures", map[string]any{"characterIds": []int32{7}},
+			`"cloneBay":{"checked":"2026-11-20","source":"jump_clone","status":"yes"}`},
+		{"structure saved delete --id 60003760", "delete_structure", map[string]any{"id": 60003760}, `"deleted":"Station 60003760"`},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			fromCLI := throughCLI(t, cli.DefaultTable(), cliOps, strings.Fields(tc.command)...)
+			fromMCP := throughMCP(t, mcpOps, tc.tool, tc.args)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+		})
+	}
+	fromCLI, err := os.ReadFile(filepath.Join(cliDir, "structures.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromMCP, err := os.ReadFile(filepath.Join(mcpDir, "structures.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(fromCLI) != string(fromMCP) {
+		t.Errorf("structures.yaml differs:\nCLI:\n%s\nMCP:\n%s", fromCLI, fromMCP)
+	}
+	if !strings.Contains(string(fromCLI), "60008494") || strings.Contains(string(fromCLI), "60003760") {
+		t.Errorf("structures.yaml = %s, want only the station that wasn't deleted", fromCLI)
 	}
 }
