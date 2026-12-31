@@ -7,9 +7,7 @@ package contact
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"math"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
@@ -17,10 +15,6 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 )
-
-// maxStanding is the largest standing a contact can be given, in either
-// direction.
-const maxStanding = 10
 
 // characterESI is the ESI calls Service makes as a logged-in character. The
 // three writes change state on EVE's server.
@@ -353,23 +347,6 @@ func (s *Service) AllianceLabels(ctx context.Context, in AllianceLabelsInput) (A
 	return AllianceLabelsOutput{CharacterID: in.CharacterID, AllianceID: in.AllianceID, Labels: labels(found)}, nil
 }
 
-// checkContacts rejects what a write could never send: no contacts at all. It
-// runs before any client is opened, so a bad write makes no call.
-func checkContacts(what string, contactIDs []int64) error {
-	if len(contactIDs) == 0 {
-		return operation.BadInput(fmt.Errorf("%s: contactIds is empty: give at least one contact", what))
-	}
-	return nil
-}
-
-// checkStanding rejects a standing outside -10 to 10, which EVE doesn't allow.
-func checkStanding(what string, standing float64) error {
-	if math.IsNaN(standing) || standing < -maxStanding || standing > maxStanding {
-		return operation.BadInput(fmt.Errorf("%s: standing %v is outside -10 to 10", what, standing))
-	}
-	return nil
-}
-
 // --- add_character_contacts (write) ---
 
 type AddInput struct {
@@ -389,9 +366,6 @@ type AddOutput struct {
 // server.
 func (s *Service) Add(ctx context.Context, in AddInput) (AddOutput, error) {
 	const what = "add character contacts"
-	if err := errors.Join(checkContacts(what, in.ContactIDs), checkStanding(what, in.Standing)); err != nil {
-		return AddOutput{}, err
-	}
 	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return AddOutput{}, err
@@ -422,9 +396,6 @@ type UpdateOutput struct {
 // It changes state on EVE's server.
 func (s *Service) Update(ctx context.Context, in UpdateInput) (UpdateOutput, error) {
 	const what = "update character contacts"
-	if err := errors.Join(checkContacts(what, in.ContactIDs), checkStanding(what, in.Standing)); err != nil {
-		return UpdateOutput{}, err
-	}
 	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return UpdateOutput{}, err
@@ -451,9 +422,6 @@ type RemoveOutput struct {
 // contacts on EVE's server.
 func (s *Service) Remove(ctx context.Context, in RemoveInput) (RemoveOutput, error) {
 	const what = "remove character contacts"
-	if err := checkContacts(what, in.ContactIDs); err != nil {
-		return RemoveOutput{}, err
-	}
 	client, err := character.Open(ctx, s.characters, s.openCharacter, in.CharacterID, what)
 	if err != nil {
 		return RemoveOutput{}, err

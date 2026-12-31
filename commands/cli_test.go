@@ -1522,39 +1522,15 @@ func TestCLI_ContactAllianceRunsTheAllianceVariant(t *testing.T) {
 	}
 }
 
-// A standing outside -10 to 10 is a usage error that makes no ESI call and
-// writes nothing: the add never reaches the client, and the character isn't
-// even looked up.
-func TestCLI_ContactBadStandingExits2BeforeAnyCall(t *testing.T) {
-	for _, command := range []string{"add", "update"} {
-		t.Run(command, func(t *testing.T) {
-			var opened []int32
-			r := &recordingContactESI{}
-			stdout, stderr, code := exitOf(t, contactOps(r, &opened), "contact", command, "--character", "7", "--contact-ids", "5", "--standing", "11")
-			if code != 2 || stdout != "" {
-				t.Fatalf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
-			}
-			if lines := jsonLines(t, stderr); len(lines) != 1 || !strings.Contains(lines[0]["error"], "standing 11 is outside -10 to 10") {
-				t.Errorf("stderr = %q, want one error about the standing", stderr)
-			}
-			if len(opened) != 0 || len(r.calls) != 0 {
-				t.Errorf("opened %v and wrote %v, want nothing", opened, r.calls)
-			}
-		})
-	}
-}
-
-// The same bad input through the real root exits 2 too, though it reaches the
-// operation through the real sources.
-func TestCLI_ContactAddBadStandingExits2OnTheRealRoot(t *testing.T) {
-	keyring.MockInit()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-
-	stdout, stderr, code := runNeat(t, "contact", "add", "--character", "7", "--contact-ids", "5", "--standing", "11")
-	if code != 2 || stdout != "" {
-		t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+// A standing outside -10 to 10 is not checked by neat: the CLI sends it to ESI
+// exactly as the MCP tool does.
+func TestCLI_ContactOutOfRangeStandingReachesESILikeMCP(t *testing.T) {
+	var viaCLI, viaMCP recordingContactESI
+	var opened []int32
+	throughCLI(t, cli.DefaultTable(), contactOps(&viaCLI, &opened), "contact", "add", "--character", "7", "--contact-ids", "5", "--standing", "11")
+	throughMCP(t, contactOps(&viaMCP, &opened), "add_character_contacts", map[string]any{"characterId": 7, "contactIds": []int64{5}, "standing": 11})
+	if viaCLI.standing != 11 || viaMCP.standing != 11 || !slices.Equal(viaCLI.calls, []string{"add"}) || !slices.Equal(viaMCP.calls, []string{"add"}) {
+		t.Errorf("ESI got standing CLI %v (calls %v), MCP %v (calls %v), want 11 and one add each", viaCLI.standing, viaCLI.calls, viaMCP.standing, viaMCP.calls)
 	}
 }
 

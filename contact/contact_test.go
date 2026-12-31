@@ -3,7 +3,6 @@ package contact_test
 import (
 	"context"
 	"errors"
-	"math"
 	"slices"
 	"testing"
 
@@ -349,63 +348,22 @@ func TestWrites_AcceptTheLimitsOfTheStandingRange(t *testing.T) {
 	}
 }
 
-// Input only the operation can detect fails as bad input before a client is
-// opened or anything is written, with a message that names the problem.
-func TestWrites_BadInputMakesNoCall(t *testing.T) {
+// The operation adds no checks of its own: a standing outside -10 to 10 and an
+// empty contact list reach ESI as given, as they did through the tool, and
+// ESI's answer is the result.
+func TestWrites_OutOfRangeInputReachesESI(t *testing.T) {
 	ctx := context.Background()
-	calls := map[string]func(*contact.Service) error{
-		"add, standing 11": func(s *contact.Service) error {
-			_, err := s.Add(ctx, contact.AddInput{CharacterID: 7, ContactIDs: []int64{1}, Standing: 11})
-			return err
-		},
-		"add, standing -10.5": func(s *contact.Service) error {
-			_, err := s.Add(ctx, contact.AddInput{CharacterID: 7, ContactIDs: []int64{1}, Standing: -10.5})
-			return err
-		},
-		"add, standing NaN": func(s *contact.Service) error {
-			_, err := s.Add(ctx, contact.AddInput{CharacterID: 7, ContactIDs: []int64{1}, Standing: math.NaN()})
-			return err
-		},
-		"add, no contacts": func(s *contact.Service) error {
-			_, err := s.Add(ctx, contact.AddInput{CharacterID: 7, Standing: 5})
-			return err
-		},
-		"update, standing 11": func(s *contact.Service) error {
-			_, err := s.Update(ctx, contact.UpdateInput{CharacterID: 7, ContactIDs: []int64{1}, Standing: 11})
-			return err
-		},
-		"update, no contacts": func(s *contact.Service) error {
-			_, err := s.Update(ctx, contact.UpdateInput{CharacterID: 7, ContactIDs: []int64{}, Standing: 5})
-			return err
-		},
-		"remove, no contacts": func(s *contact.Service) error {
-			_, err := s.Remove(ctx, contact.RemoveInput{CharacterID: 7})
-			return err
-		},
+	client := &fakeESI{}
+	if _, err := service(client, nil).Add(ctx, contact.AddInput{CharacterID: 7, ContactIDs: []int64{1}, Standing: 11}); err != nil {
+		t.Fatalf("Add: %v", err)
 	}
-	for name, call := range calls {
-		t.Run(name, func(t *testing.T) {
-			var opened []int32
-			client := &fakeESI{}
-			err := call(service(client, &opened))
-			if !errors.Is(err, operation.ErrInvalidInput) {
-				t.Fatalf("err = %v, want bad input", err)
-			}
-			if len(opened) != 0 || len(client.calls) != 0 {
-				t.Errorf("opened %v and called %v, want nothing", opened, client.calls)
-			}
-		})
+	if client.gotStanding != 11 || !slices.Equal(client.calls, []string{"AddCharacterContacts"}) {
+		t.Errorf("ESI got standing %v after calls %v, want 11 after one add", client.gotStanding, client.calls)
 	}
-}
-
-func TestWrites_BadInputText(t *testing.T) {
-	_, err := service(&fakeESI{}, nil).Add(context.Background(), contact.AddInput{CharacterID: 7, ContactIDs: []int64{1}, Standing: 11})
-	if want := "add character contacts: standing 11 is outside -10 to 10"; err == nil || err.Error() != want {
-		t.Errorf("err = %v, want %q", err, want)
-	}
-	_, err = service(&fakeESI{}, nil).Remove(context.Background(), contact.RemoveInput{CharacterID: 7})
-	if want := "remove character contacts: contactIds is empty: give at least one contact"; err == nil || err.Error() != want {
-		t.Errorf("err = %v, want %q", err, want)
+	client = &fakeESI{err: errBoom}
+	_, err := service(client, nil).Remove(ctx, contact.RemoveInput{CharacterID: 7})
+	if !errors.Is(err, errBoom) || errors.Is(err, operation.ErrInvalidInput) || err.Error() != "remove character contacts: boom" {
+		t.Errorf("err = %v, want ESI's own error wrapped, not bad input", err)
 	}
 }
 
