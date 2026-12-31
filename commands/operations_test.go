@@ -22,20 +22,23 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
-		"add_character", "get_character", "get_character_affiliations", "get_character_portrait",
-		"get_character_roles", "get_corporation", "get_corporation_divisions", "get_corporation_icons",
-		"get_corporation_members_limit", "list_character_agents_research", "list_character_contract_bids",
-		"list_character_contract_items", "list_character_contracts", "list_character_corporation_history",
-		"list_character_loyalty_points", "list_character_medals", "list_character_notification_contacts",
-		"list_character_notifications", "list_character_standings", "list_character_titles", "list_characters",
+		"add_character", "get_access_list", "get_alliance", "get_alliance_icons", "get_character", "get_character_affiliations",
+		"get_character_planet", "get_character_portrait", "get_character_roles", "get_corporation",
+		"get_corporation_divisions", "get_corporation_icons", "get_corporation_members_limit",
+		"get_killmail", "get_planetary_schematic", "list_access_lists", "list_alliance_corporations", "list_alliances",
+		"list_character_agents_research", "list_character_contract_bids", "list_character_contract_items",
+		"list_character_contracts", "list_character_corporation_history", "list_character_killmails_recent", "list_character_loyalty_points",
+		"list_character_medals", "list_character_notification_contacts", "list_character_notifications",
+		"list_character_planets", "list_character_standings", "list_character_titles", "list_characters",
 		"list_corporation_alliance_history", "list_corporation_contract_bids", "list_corporation_contract_items",
-		"list_corporation_contracts", "list_corporation_facilities", "list_corporation_medals",
-		"list_corporation_medals_issued", "list_corporation_member_titles", "list_corporation_member_tracking",
-		"list_corporation_members", "list_corporation_roles", "list_corporation_roles_history",
-		"list_corporation_shareholders", "list_corporation_standings", "list_corporation_titles",
-		"list_loyalty_store_offers", "list_npc_corporations", "list_public_contract_bids",
-		"list_public_contract_items", "list_public_contracts", "list_scope_groups", "remove_character",
-		"update_character_details",
+		"list_corporation_contracts", "list_corporation_customs_offices", "list_corporation_facilities",
+		"list_corporation_killmails_recent", "list_corporation_medals", "list_corporation_medals_issued", "list_corporation_member_titles",
+		"list_corporation_member_tracking", "list_corporation_members", "list_corporation_roles",
+		"list_corporation_roles_history", "list_corporation_shareholders", "list_corporation_standings",
+		"list_corporation_titles", "list_incursions", "list_insurance_prices", "list_loyalty_store_offers",
+		"list_npc_corporations", "list_public_contract_bids", "list_public_contract_items",
+		"list_public_contracts", "list_scope_groups", "list_sovereignty_campaigns", "list_sovereignty_systems",
+		"remove_character", "search_character", "update_character_details",
 	}
 	if !slices.Equal(names, want) {
 		t.Errorf("operation names = %v, want %v", names, want)

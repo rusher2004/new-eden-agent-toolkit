@@ -18,6 +18,8 @@ import (
 	urfave "github.com/urfave/cli/v3"
 	"github.com/zalando/go-keyring"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
+	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
 	"github.com/rusher2004/new-eden-agent-toolkit/commands"
@@ -25,8 +27,14 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
+	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
+	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/planet"
+	"github.com/rusher2004/new-eden-agent-toolkit/search"
+	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 )
 
 func TestCLIPathsCoverOperations(t *testing.T) {
@@ -172,7 +180,80 @@ func (fakePublicESI) CharacterDetail(_ context.Context, id int64) (*esiapi.Chara
 	return &esiapi.CharactersDetail{Name: "Pilot <&> " + strconv.FormatInt(id, 10), CorporationId: 98000001, RaceId: 1, BloodlineId: 5}, nil
 }
 
+func (fakePublicESI) Alliances(context.Context) ([]int64, error) {
+	return []int64{99000001, 99000002}, nil
+}
+
+func (fakePublicESI) AllianceDetail(_ context.Context, id int64) (*esiapi.AlliancesDetail, error) {
+	faction := int64(500001)
+	return &esiapi.AlliancesDetail{Name: "Alliance <&> " + strconv.FormatInt(id, 10), Ticker: "ALLY", FactionId: &faction}, nil
+}
+
+func (fakePublicESI) AllianceCorporations(_ context.Context, id int64) ([]int64, error) {
+	return []int64{id + 1, id + 2}, nil
+}
+
+func (fakePublicESI) AllianceIcons(context.Context, int64) (*esiapi.AlliancesAllianceIdIconsGet, error) {
+	url := "https://images.evetech.net/a.png"
+	return &esiapi.AlliancesAllianceIdIconsGet{Px128x128: &url}, nil
+}
+
+func (fakePublicESI) SovereigntyCampaigns(context.Context) ([]esiapi.SovereigntyCampaignsGetInner, error) {
+	return []esiapi.SovereigntyCampaignsGetInner{{CampaignId: 12345, ConstellationId: 20000001, SolarSystemId: 30000001, EventType: "tcu_defense"}}, nil
+}
+
+func (fakePublicESI) SovereigntySystems(context.Context) ([]esiapi.SovereigntySystemsSolarsystem, error) {
+	return []esiapi.SovereigntySystemsSolarsystem{
+		{SolarSystemId: 30000001, Claim: esiapi.SovereigntySystemsSolarsystemClaim{
+			Faction: &esiapi.Faction{Faction: &esiapi.SovereigntySystemsFaction{FactionId: 500001}},
+		}},
+	}, nil
+}
+
+func (fakePublicESI) Incursions(context.Context) ([]esiapi.IncursionsGetInner, error) {
+	return []esiapi.IncursionsGetInner{{ConstellationId: 20000001, FactionId: 500001, InfestedSolarSystems: []int64{30000001, 30000002}, StagingSolarSystemId: 30000001}}, nil
+}
+
+func (fakePublicESI) KillmailDetail(_ context.Context, id int64, hash string) (*esiapi.KillmailsKillmailIdKillmailHashGet, error) {
+	moon := int64(40000001)
+	factionID := int64(500001)
+	return &esiapi.KillmailsKillmailIdKillmailHashGet{
+		KillmailId: id, SolarSystemId: 30000001, MoonId: &moon,
+		Attackers: []esiapi.KillmailsKillmailIdKillmailHashGetAttackersInner{{FactionId: &factionID, FinalBlow: true}},
+		Victim:    esiapi.KillmailsKillmailIdKillmailHashGetVictim{ShipTypeId: 587, DamageTaken: int64(len(hash))},
+	}, nil
+}
+
+func (fakePublicESI) InsurancePrices(context.Context) ([]esiapi.InsurancePricesGetInner, error) {
+	return []esiapi.InsurancePricesGetInner{{TypeId: 587, Levels: []esiapi.InsurancePricesGetInnerLevelsInner{{Cost: 900, Payout: 450, Name: "Standard"}}}}, nil
+}
+
 type fakeMemberESI struct{ *esi.Client }
+
+func (fakeMemberESI) AccessLists(context.Context) ([]esiapi.CharactersAccessListsListingAccesslist, error) {
+	return []esiapi.CharactersAccessListsListingAccesslist{{Id: 31}, {Id: 32}}, nil
+}
+
+func (fakeMemberESI) AccessListDetail(_ context.Context, id int64) (*esiapi.CharactersAccessListsDetail, error) {
+	return &esiapi.CharactersAccessListsDetail{
+		Name: "List <&> " + strconv.FormatInt(id, 10),
+		Membership: esiapi.CharactersAccessListsDetailMembership{
+			Corporations: []esiapi.CharactersAccessListsDetailCorporationentry{{CorporationId: 98000001, Access: "read"}},
+		},
+	}, nil
+}
+
+func (fakeMemberESI) CharacterSearch(_ context.Context, categories []string, search string, strict bool) (*esiapi.CharactersCharacterIdSearchGet, error) {
+	return &esiapi.CharactersCharacterIdSearchGet{InventoryType: []int64{587}, Character: []int64{int64(len(categories)), int64(len(search))}}, nil
+}
+
+func (fakeMemberESI) CharacterKillmailsRecent(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdKillmailsRecentGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdKillmailsRecentGetInner{{KillmailId: 11, KillmailHash: "from-character"}}, 2, nil
+}
+
+func (fakeMemberESI) CorporationKillmailsRecent(_ context.Context, corporationID int64, page int32) ([]esiapi.CharactersCharacterIdKillmailsRecentGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdKillmailsRecentGetInner{{KillmailId: corporationID, KillmailHash: "from-corporation"}}, 6, nil
+}
 
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
 	name := "Director"
@@ -181,6 +262,26 @@ func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharac
 
 func (fakeMemberESI) CorporationMembers(_ context.Context, corporationID int64) ([]int64, error) {
 	return []int64{corporationID, 7}, nil
+}
+
+func (fakeMemberESI) CharacterPlanets(context.Context) ([]esiapi.CharactersCharacterIdPlanetsGetInner, error) {
+	return []esiapi.CharactersCharacterIdPlanetsGetInner{{PlanetId: 40000001, SolarSystemId: 30000001, PlanetType: "plasma"}}, nil
+}
+
+func (fakeMemberESI) CharacterPlanetDetail(_ context.Context, planetID int64) (*esiapi.CharactersCharacterIdPlanetsPlanetIdGet, error) {
+	return &esiapi.CharactersCharacterIdPlanetsPlanetIdGet{
+		Pins:   []esiapi.CharactersCharacterIdPlanetsPlanetIdGetPinsInner{{PinId: planetID, TypeId: 2254}},
+		Routes: []esiapi.CharactersCharacterIdPlanetsPlanetIdGetRoutesInner{{RouteId: 1, ContentTypeId: 2073}},
+	}, nil
+}
+
+func (fakeMemberESI) CorporationCustomsOffices(_ context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdCustomsOfficesGetInner, int32, error) {
+	typeID := int64(2233)
+	return []esiapi.CorporationsCorporationIdCustomsOfficesGetInner{{OfficeId: corporationID, SystemId: 30000001, TypeId: &typeID}}, 4, nil
+}
+
+func (fakePublicESI) PlanetarySchematic(_ context.Context, id int64) (*esiapi.UniverseSchematicsSchematicIdGet, error) {
+	return &esiapi.UniverseSchematicsSchematicIdGet{SchematicName: "Schematic " + strconv.FormatInt(id, 10), CycleTime: 1800}, nil
 }
 
 // numberedNames names every ID after its number.
@@ -212,6 +313,18 @@ func (n numberedNames) FactionNames(_ context.Context, ids []int64) map[int64]st
 
 func (n numberedNames) SystemNames(_ context.Context, ids []int64) map[int64]string {
 	return n.names("system", ids)
+}
+
+func (n numberedNames) MoonNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("moon", ids)
+}
+
+func (n numberedNames) PlanetNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("planet", ids)
+}
+
+func (n numberedNames) ConstellationNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("constellation", ids)
 }
 
 func (n numberedNames) StationNames(_ context.Context, ids []int64) map[int64]string {
@@ -246,6 +359,14 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
 	public := func() fakePublicESI { return fakePublicESI{} }
 	ops := slices.Concat(
+		alliance.New(public, numberedNames{}).Operations(),
+		planet.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		sovereignty.New(public, numberedNames{}).Operations(),
+		incursion.New(public, numberedNames{}).Operations(),
+		insurance.New(public, numberedNames{}).Operations(),
+		killmail.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		search.New(member, onePilot{}, numberedNames{}).Operations(),
+		accesslist.New(member, onePilot{}).Operations(),
 		character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations(),
 		character.NewInfo(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -269,6 +390,31 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"contract list --character 7", "list_character_contracts", map[string]any{"characterId": 7}, `"contractId":1,`},
 		{"contract list --corporation 2 --character 7", "list_corporation_contracts",
 			map[string]any{"corporationId": 2, "characterId": 7}, `"contractId":2,`},
+		{"alliance list", "list_alliances", map[string]any{}, `[99000001,99000002]`},
+		{"alliance get --alliance 99000001", "get_alliance", map[string]any{"allianceId": 99000001}, `"faction 500001"`},
+		{"alliance corporations --alliance 99000001", "list_alliance_corporations", map[string]any{"allianceId": 99000001}, `[99000002,99000003]`},
+		{"alliance icons --alliance 99000001", "get_alliance_icons", map[string]any{"allianceId": 99000001}, `"px128x128":"https://images.evetech.net/a.png"`},
+		{"planet list --character 7", "list_character_planets", map[string]any{"characterId": 7}, `"planet 40000001"`},
+		{"planet get --character 7 --planet 40000001", "get_character_planet",
+			map[string]any{"characterId": 7, "planetId": 40000001}, `"type 2073"`},
+		{"planet customs-offices --corporation 2 --character 7 --page 3", "list_corporation_customs_offices",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"totalPages":4`},
+		{"planet schematic --schematic 90", "get_planetary_schematic", map[string]any{"schematicId": 90}, `"Schematic 90"`},
+		{"sovereignty campaigns", "list_sovereignty_campaigns", map[string]any{}, `"constellation 20000001"`},
+		{"sovereignty systems", "list_sovereignty_systems", map[string]any{}, `"faction 500001"`},
+		{"incursion list", "list_incursions", map[string]any{}, `"infestedSolarSystemNames":["system 30000001","system 30000002"]`},
+		{"insurance prices", "list_insurance_prices", map[string]any{}, `"typeName":"type 587"`},
+		{"search find --character 7 --search wanted --categories character --categories inventory_type --strict", "search_character",
+			map[string]any{"characterId": 7, "search": "wanted", "categories": []string{"character", "inventory_type"}, "strict": true},
+			`"inventoryTypeNames":["type 587"]`},
+		{"access-list list --character 7", "list_access_lists", map[string]any{"characterId": 7}, `"accessListIds":[31,32]`},
+		{"access-list get --character 7 --access-list 31", "get_access_list",
+			map[string]any{"characterId": 7, "accessListId": 31}, `"entityId":98000001`},
+		{"killmail list --character 7", "list_character_killmails_recent", map[string]any{"characterId": 7}, `"killmailHash":"from-character"`},
+		{"killmail list --corporation 2 --character 7 --page 3", "list_corporation_killmails_recent",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"killmailHash":"from-corporation"`},
+		{"killmail get --killmail 5 --killmail-hash abc", "get_killmail",
+			map[string]any{"killmailId": 5, "killmailHash": "abc"}, `"moonName":"moon 40000001"`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
@@ -278,6 +424,56 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			}
 			if !strings.Contains(fromCLI, tc.want) {
 				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+		})
+	}
+}
+
+// emptyRegistry is a character registry that fails the test when it is read,
+// for operations that must never look at config.
+type emptyRegistry struct{ t *testing.T }
+
+func (r emptyRegistry) Load() (config.Config, error) {
+	r.t.Error("a public command read the character registry")
+	return config.Config{}, errNoLogin
+}
+
+// Public commands answer with no character logged in and never open a
+// character's ESI client or read the character registry, whatever the
+// service they belong to can also do as a character.
+func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
+	public := func() fakePublicESI { return fakePublicESI{} }
+	noCharacter := func(context.Context, int32) (fakeMemberESI, error) {
+		t.Error("a public command opened a character's ESI client")
+		return fakeMemberESI{}, errNoLogin
+	}
+	ops := slices.Concat(
+		alliance.New(public, numberedNames{}).Operations(),
+		planet.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
+		sovereignty.New(public, numberedNames{}).Operations(),
+		incursion.New(public, numberedNames{}).Operations(),
+		insurance.New(public, numberedNames{}).Operations(),
+		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
+	)
+	for _, tc := range []struct {
+		command string
+		want    string
+	}{
+		{"alliance list", `[99000001,99000002]`},
+		{"alliance get --alliance 99000001", `"Alliance \u003c\u0026\u003e 99000001"`},
+		{"alliance corporations --alliance 99000001", `[99000002,99000003]`},
+		{"alliance icons --alliance 99000001", `"px128x128"`},
+		{"planet schematic --schematic 90", `"Schematic 90"`},
+		{"sovereignty campaigns", `"campaignId":12345`},
+		{"sovereignty systems", `"kind":"faction"`},
+		{"incursion list", `"stagingSolarSystemId":30000001`},
+		{"insurance prices", `"name":"Standard"`},
+		{"killmail get --killmail 5 --killmail-hash abc", `"killmailId":5`},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			got := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("JSON %s lacks %s", got, tc.want)
 			}
 		})
 	}
@@ -680,6 +876,144 @@ func TestCLI_ContractItemsWithoutOwnerIsUsageError(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("the usage error created %d entries under HOME, want none", len(entries))
+	}
+}
+
+// killmail list needs an owner: --character, or --corporation with the acting
+// --character. Neither, or a corporation with no acting character, is a usage
+// error before anything is opened.
+func TestCLI_KillmailListWithoutAnOwnerIsUsageError(t *testing.T) {
+	for _, args := range [][]string{
+		{"killmail", "list"},
+		{"killmail", "list", "--page", "2"},
+		{"killmail", "list", "--corporation", "2"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+
+			stdout, stderr, code := runNeat(t, args...)
+			if code != 2 {
+				t.Errorf("exit %d, want 2 (stderr %q)", code, stderr)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			if lines := jsonLines(t, stderr); len(lines) != 1 || lines[0]["error"] == "" {
+				t.Errorf("stderr = %q, want one error line", stderr)
+			}
+			entries, err := os.ReadDir(home)
+			if err != nil {
+				t.Fatalf("read HOME: %v", err)
+			}
+			if len(entries) != 0 {
+				t.Errorf("the usage error created %d entries under HOME, want none", len(entries))
+			}
+		})
+	}
+}
+
+// --character alone lists the character's killmails; with --corporation it
+// is the character whose roles read the corporation's, and the page is sent
+// only when given.
+func TestCLI_KillmailListOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		wantHash string
+	}{
+		{"character", []string{"--character", "7"}, "from-character"},
+		{"corporation", []string{"--corporation", "2", "--character", "7"}, "from-corporation"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var opened []int32
+			ops := killmail.New(
+				func(_ context.Context, id int32) (fakeMemberESI, error) {
+					opened = append(opened, id)
+					return fakeMemberESI{}, nil
+				},
+				func() fakePublicESI {
+					t.Error("opened a public ESI client")
+					return fakePublicESI{}
+				},
+				onePilot{}, numberedNames{}, numberedNames{},
+			).Operations()
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"killmail", "list"}, tc.args...)...)
+			var out struct {
+				CharacterID int32
+				Page        int32
+				Killmails   []struct{ KillmailHash string }
+			}
+			if err := json.Unmarshal([]byte(got), &out); err != nil {
+				t.Fatalf("output %q is not JSON: %v", got, err)
+			}
+			if len(out.Killmails) != 1 || out.Killmails[0].KillmailHash != tc.wantHash {
+				t.Errorf("killmails = %+v, want one from %s", out.Killmails, tc.wantHash)
+			}
+			if out.CharacterID != 7 || out.Page != 1 {
+				t.Errorf("character %d page %d, want 7 and the default page 1", out.CharacterID, out.Page)
+			}
+			if !slices.Equal(opened, []int32{7}) {
+				t.Errorf("opened clients for characters %v, want [7]", opened)
+			}
+		})
+	}
+}
+
+// recordingSearchESI records what search_character asked ESI for.
+type recordingSearchESI struct {
+	categories []string
+	search     string
+	strict     bool
+	calls      int
+}
+
+func (r *recordingSearchESI) CharacterSearch(_ context.Context, categories []string, search string, strict bool) (*esiapi.CharactersCharacterIdSearchGet, error) {
+	r.categories, r.search, r.strict = categories, search, strict
+	r.calls++
+	return &esiapi.CharactersCharacterIdSearchGet{}, nil
+}
+
+// An absent --strict sends exactly what an absent strict sends through MCP
+// (a substring match), --strict=false is the same, and --strict is an exact
+// match, as strict true is.
+func TestCLI_SearchStrictDefaultMatchesMCP(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		cliArgs    []string
+		mcpStrict  any // nil leaves strict out of the MCP call
+		wantStrict bool
+	}{
+		{"absent", nil, nil, false},
+		{"false", []string{"--strict=false"}, false, false},
+		{"true", []string{"--strict"}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingSearchESI
+			build := func(r *recordingSearchESI) []operation.Operation {
+				return search.New(func(context.Context, int32) (*recordingSearchESI, error) { return r, nil },
+					onePilot{}, numberedNames{}).Operations()
+			}
+
+			throughCLI(t, cli.DefaultTable(), build(&viaCLI), append([]string{"search", "find",
+				"--character", "7", "--search", "wanted", "--categories", "character", "--categories", "corporation"}, tc.cliArgs...)...)
+			args := map[string]any{"characterId": 7, "search": "wanted", "categories": []string{"character", "corporation"}}
+			if tc.mcpStrict != nil {
+				args["strict"] = tc.mcpStrict
+			}
+			throughMCP(t, build(&viaMCP), "search_character", args)
+
+			if viaCLI.calls != 1 || viaMCP.calls != 1 {
+				t.Fatalf("ESI calls: CLI %d, MCP %d, want 1 each", viaCLI.calls, viaMCP.calls)
+			}
+			if viaCLI.strict != tc.wantStrict || viaMCP.strict != tc.wantStrict {
+				t.Errorf("strict: CLI %v, MCP %v, want both %v", viaCLI.strict, viaMCP.strict, tc.wantStrict)
+			}
+			if viaCLI.search != viaMCP.search || !slices.Equal(viaCLI.categories, viaMCP.categories) {
+				t.Errorf("CLI sent %q %v, MCP sent %q %v, want the same", viaCLI.search, viaCLI.categories, viaMCP.search, viaMCP.categories)
+			}
+		})
 	}
 }
 

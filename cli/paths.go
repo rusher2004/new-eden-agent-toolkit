@@ -35,6 +35,14 @@ type Table struct {
 func DefaultTable() Table {
 	return Table{
 		Commands: map[string]Command{
+			"get_access_list":   {Path: []string{"access-list", "get"}},
+			"list_access_lists": {Path: []string{"access-list", "list"}},
+
+			"get_alliance":               {Path: []string{"alliance", "get"}},
+			"get_alliance_icons":         {Path: []string{"alliance", "icons"}},
+			"list_alliance_corporations": {Path: []string{"alliance", "corporations"}},
+			"list_alliances":             {Path: []string{"alliance", "list"}},
+
 			"add_character":                        {Path: []string{"character", "add"}},
 			"get_character":                        {Path: []string{"character", "get"}},
 			"get_character_affiliations":           {Path: []string{"character", "affiliations", "lookup"}},
@@ -80,17 +88,43 @@ func DefaultTable() Table {
 			"list_corporation_titles":           {Path: []string{"corporation", "titles"}},
 			"list_npc_corporations":             {Path: []string{"corporation", "npc", "list"}},
 
+			"list_incursions": {Path: []string{"incursion", "list"}},
+
+			"list_insurance_prices": {Path: []string{"insurance", "prices"}},
+
+			"get_killmail":                      {Path: []string{"killmail", "get"}},
+			"list_character_killmails_recent":   {Path: []string{"killmail", "list"}, Owner: "characterId"},
+			"list_corporation_killmails_recent": {Path: []string{"killmail", "list"}, Owner: "corporationId"},
+
 			"list_character_loyalty_points": {Path: []string{"loyalty", "points"}},
 			"list_loyalty_store_offers":     {Path: []string{"loyalty", "store-offers"}},
+
+			"get_character_planet":             {Path: []string{"planet", "get"}},
+			"get_planetary_schematic":          {Path: []string{"planet", "schematic"}},
+			"list_character_planets":           {Path: []string{"planet", "list"}},
+			"list_corporation_customs_offices": {Path: []string{"planet", "customs-offices"}},
+
+			"search_character": {Path: []string{"search", "find"}},
+
+			"list_sovereignty_campaigns": {Path: []string{"sovereignty", "campaigns"}},
+			"list_sovereignty_systems":   {Path: []string{"sovereignty", "systems"}},
 		},
 		Groups: map[string]string{
+			"access-list":            "a character's access lists and who each one lets in",
+			"alliance":               "every alliance, one alliance's details, its corporations and its icons",
 			"character":              "log characters in and out; their details, roles, titles, medals, standings and notifications",
 			"character affiliations": "which corporation, alliance and faction characters are in",
 			"contract":               "a character's or corporation's contracts, their items and bids, and public contracts",
 			"contract public":        "the public contracts in a region, their items and bids",
 			"corporation":            "a corporation's details, members, roles, titles, medals, standings, divisions, shareholders and facilities",
 			"corporation npc":        "NPC corporations",
+			"incursion":              "the incursions currently active",
+			"insurance":              "insurance prices for every insurable ship",
+			"killmail":               "recent killmails of a character or corporation, and one killmail's details",
 			"loyalty":                "loyalty point balances and loyalty stores",
+			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
+			"search":                 "find characters, corporations, systems, items and more by name",
+			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",
 		},
 	}
 }

@@ -7,6 +7,8 @@ import (
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 )
 
 // --- list_wars (public) ---
@@ -133,12 +135,12 @@ type warKillmailsESI interface {
 	WarKillmails(ctx context.Context, warID int64, page int32) ([]esiapi.CharactersCharacterIdKillmailsRecentGetInner, int32, error)
 }
 
-func listWarKillmails(ctx context.Context, client warKillmailsESI, warID int64, page int32) ([]KillmailRef, int32, error) {
+func listWarKillmails(ctx context.Context, client warKillmailsESI, warID int64, page int32) ([]killmail.KillmailRef, int32, error) {
 	refs, totalPages, err := client.WarKillmails(ctx, warID, page)
 	if err != nil {
 		return nil, 0, err
 	}
-	return toKillmailRefs(refs), totalPages, nil
+	return killmail.KillmailRefs(refs), totalPages, nil
 }
 
 type ListWarKillmailsInput struct {
@@ -146,9 +148,9 @@ type ListWarKillmailsInput struct {
 	Page  int32 `json:"page,omitempty" jsonschema:"page number, 1-indexed; omit for page 1"`
 }
 type ListWarKillmailsOutput struct {
-	Killmails  []KillmailRef `json:"killmails"`
-	Page       int32         `json:"page"`
-	TotalPages int32         `json:"totalPages"`
+	Killmails  []killmail.KillmailRef `json:"killmails"`
+	Page       int32                  `json:"page"`
+	TotalPages int32                  `json:"totalPages"`
 }
 
 // AddListWarKillmails registers list_war_killmails. open builds the ESI client; any client with the
