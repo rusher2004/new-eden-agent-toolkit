@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -39,8 +40,9 @@ type fakeSDE struct {
 
 	readErr error
 	putErr  error
-	// puts lists each write-back as "<kind> <id>".
-	puts []string
+	// puts lists each write-back as "<kind> <id>"; written holds the records.
+	puts    []string
+	written []any
 }
 
 func (f *fakeSDE) Ancestries(context.Context, string) ([]sde.Ancestry, error) {
@@ -58,6 +60,7 @@ func (f *fakeSDE) Category(context.Context, string, int64) (sde.Category, bool, 
 }
 func (f *fakeSDE) PutCategory(c sde.Category) error {
 	f.puts = append(f.puts, fmt.Sprintf("category %d", c.ID))
+	f.written = append(f.written, c)
 	return f.putErr
 }
 func (f *fakeSDE) CategoryIDs(context.Context, string) ([]int64, error) {
@@ -68,6 +71,7 @@ func (f *fakeSDE) Group(context.Context, string, int64) (sde.Group, bool, error)
 }
 func (f *fakeSDE) PutGroup(g sde.Group) error {
 	f.puts = append(f.puts, fmt.Sprintf("group %d", g.ID))
+	f.written = append(f.written, g)
 	return f.putErr
 }
 func (f *fakeSDE) GroupIDs(context.Context, string) ([]int64, error) { return f.groupIDs, f.readErr }
@@ -76,6 +80,7 @@ func (f *fakeSDE) Type(context.Context, string, int64) (sde.Type, bool, error) {
 }
 func (f *fakeSDE) PutType(t sde.Type) error {
 	f.puts = append(f.puts, fmt.Sprintf("type %d", t.ID))
+	f.written = append(f.written, t)
 	return f.putErr
 }
 func (f *fakeSDE) TypeIDs(context.Context, string) ([]int64, error) { return f.typeIDs, f.readErr }
@@ -84,6 +89,7 @@ func (f *fakeSDE) Graphic(context.Context, string, int64) (sde.Graphic, bool, er
 }
 func (f *fakeSDE) PutGraphic(g sde.Graphic) error {
 	f.puts = append(f.puts, fmt.Sprintf("graphic %d", g.ID))
+	f.written = append(f.written, g)
 	return f.putErr
 }
 func (f *fakeSDE) GraphicIDs(context.Context, string) ([]int64, error) {
@@ -233,6 +239,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 // warning and still returns the record.
 func TestRecordTools_ReadThrough(t *testing.T) {
 	mass, packaged := 1067000.0, 2500.0
+	graphicFile := "file.gr2"
 	for _, tc := range []struct {
 		name  string
 		tool  string
@@ -244,8 +251,10 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 		esi func(*fakeESI)
 		// wantHit and wantMiss are in each result.
 		wantHit, wantMiss string
-		errPrefix         string
-		warning           string
+		// wantPut is the record written back on a miss.
+		wantPut   any
+		errPrefix string
+		warning   string
 	}{
 		{
 			name: "category", tool: "get_universe_category", input: `{"categoryId":6}`, kind: "category 6",
@@ -258,6 +267,7 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			wantHit:   `{"categoryId":6,"groupIds":[25],"name":"Ship","published":true}`,
 			wantMiss:  `{"categoryId":6,"groupIds":[25,26],"name":"Ship","published":true}`,
 			errPrefix: "get universe category: ", warning: "sde: failed to write read-through category into cache",
+			wantPut: sde.Category{ID: 6, Name: "Ship", Published: true, GroupIDs: []int64{25, 26}},
 		},
 		{
 			name: "group", tool: "get_universe_group", input: `{"groupId":25}`, kind: "group 25",
@@ -270,6 +280,7 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			wantHit:   `{"categoryId":6,"groupId":25,"name":"Frigate","published":true,"typeIds":[587]}`,
 			wantMiss:  `{"categoryId":6,"groupId":25,"name":"Frigate","published":true,"typeIds":[587,588]}`,
 			errPrefix: "get universe group: ", warning: "sde: failed to write read-through group into cache",
+			wantPut: sde.Group{ID: 25, CategoryID: 6, Name: "Frigate", Published: true, TypeIDs: []int64{587, 588}},
 		},
 		{
 			name: "type", tool: "get_universe_type", input: `{"typeId":587}`, kind: "type 587",
@@ -291,6 +302,11 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			wantHit:   `"dogmaAttributes":[{"attributeId":182,"value":3386}],"dogmaEffects":[{"effectId":4,"isDefault":true}]`,
 			wantMiss:  `"dogmaAttributes":[{"attributeId":9,"value":2500}],"dogmaEffects":[{"effectId":1,"isDefault":true}]`,
 			errPrefix: "get universe type: ", warning: "sde: failed to write read-through type into cache",
+			wantPut: sde.Type{
+				ID: 587, GroupID: 25, Name: "Rifter", Description: "Fast.", Published: true, Mass: &mass, PackagedVolume: &packaged,
+				DogmaAttributes: []sde.TypeDogmaAttribute{{AttributeID: 9, Value: 2500}},
+				DogmaEffects:    []sde.TypeDogmaEffect{{EffectID: 1, IsDefault: true}},
+			},
 		},
 		{
 			name: "graphic", tool: "get_universe_graphic", input: `{"graphicId":1234}`, kind: "graphic 1234",
@@ -306,6 +322,7 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			wantHit:   `{"graphicFile":"file.gr2","graphicId":1234}`,
 			wantMiss:  `{"collisionFile":"collision.gr2","graphicFile":"file.gr2","graphicId":1234}`,
 			errPrefix: "get universe graphic: ", warning: "sde: failed to write read-through graphic into cache",
+			wantPut: sde.Graphic{ID: 1234, GraphicFile: &graphicFile},
 		},
 	} {
 		t.Run(tc.name+" hit makes no ESI call", func(t *testing.T) {
@@ -337,6 +354,9 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			}
 			if len(cache.puts) != 1 || cache.puts[0] != tc.kind {
 				t.Errorf("write-backs = %v, want [%s]", cache.puts, tc.kind)
+			}
+			if len(cache.written) == 1 && !reflect.DeepEqual(cache.written[0], tc.wantPut) {
+				t.Errorf("record written back = %+v, want %+v", cache.written[0], tc.wantPut)
 			}
 		})
 		t.Run(tc.name+" SDE error never calls ESI", func(t *testing.T) {
