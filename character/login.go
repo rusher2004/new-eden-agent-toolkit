@@ -391,13 +391,13 @@ func (a *Accounts) Update(ctx context.Context, in UpdateInput) (UpdateOutput, er
 		return operation.NamesFrom(ctx).Input("update_character_details", field)
 	}
 	if in.Account == nil && in.Notes == nil && in.RenameAccount == nil {
-		return UpdateOutput{}, fmt.Errorf("update character details: give %s, %s or %s", input("account"), input("notes"), input("renameAccount"))
+		return UpdateOutput{}, operation.BadInput(fmt.Errorf("update character details: give %s, %s or %s", input("account"), input("notes"), input("renameAccount")))
 	}
 	if (in.Account != nil || in.Notes != nil) && len(in.CharacterIDs) == 0 {
-		return UpdateOutput{}, fmt.Errorf("update character details: %s and %s need %s", input("account"), input("notes"), input("characterIds"))
+		return UpdateOutput{}, operation.BadInput(fmt.Errorf("update character details: %s and %s need %s", input("account"), input("notes"), input("characterIds")))
 	}
 	if in.Notes != nil && len(in.CharacterIDs) != 1 {
-		return UpdateOutput{}, fmt.Errorf("update character details: notes belong to one character, but %d were given", len(in.CharacterIDs))
+		return UpdateOutput{}, operation.BadInput(fmt.Errorf("update character details: notes belong to one character, but %d were given", len(in.CharacterIDs)))
 	}
 	var cfg config.Config
 	before := map[int32]config.Character{}

@@ -868,3 +868,64 @@ func TestCLI_MissingScopeErrorFlagsParse(t *testing.T) {
 		t.Errorf("input = %s, want characterId 7 and scopeGroups [wallet]", gotInput)
 	}
 }
+
+// An update that changes nothing is the caller's mistake: the CLI exits 2,
+// and an MCP client reads the same text it always has.
+func TestCLI_UpdateNothingToChangeExits2(t *testing.T) {
+	keyring.MockInit()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	_, stderr, code := runNeat(t, "character", "update", "--character-ids", "7")
+	if code != 2 {
+		t.Fatalf("exit %d, want 2 (stderr %q)", code, stderr)
+	}
+	var e struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(stderr)), &e); err != nil {
+		t.Fatalf("stderr %q is not one {\"error\"} line: %v", stderr, err)
+	}
+
+	if !strings.HasPrefix(e.Error, "update character details: give") {
+		t.Errorf("CLI error = %q, want the nothing-to-change message", e.Error)
+	}
+
+	ops := character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations()
+	ctx := context.Background()
+	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
+	mcp.Register(s, ops)
+	st, ct := mcpsdk.NewInMemoryTransports()
+	ss, err := s.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := cs.Close(); err != nil {
+			t.Errorf("close client: %v", err)
+		}
+		if err := ss.Wait(); err != nil {
+			t.Errorf("wait server: %v", err)
+		}
+	})
+	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: "update_character_details", Arguments: map[string]any{"characterIds": []int{7}}})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if !res.IsError || len(res.Content) != 1 {
+		t.Fatalf("result = %+v, want one error content", res)
+	}
+	text, ok := res.Content[0].(*mcpsdk.TextContent)
+	if !ok {
+		t.Fatalf("content is %T, want *TextContent", res.Content[0])
+	}
+	const want = "update character details: give account, notes or renameAccount"
+	if text.Text != want {
+		t.Errorf("MCP error text = %q, want %q", text.Text, want)
+	}
+}

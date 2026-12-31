@@ -3,6 +3,7 @@ package operation_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -256,5 +257,35 @@ func TestDecode_AcceptsWholeNumbersInAnyNotation(t *testing.T) {
 
 	if _, err := op.Decode([]byte(`{"id":7.5}`)); !errors.Is(err, operation.ErrInvalidInput) {
 		t.Errorf("Decode of a fraction for an integer: got %v, want ErrInvalidInput", err)
+	}
+}
+
+func TestBadInput_KeepsText(t *testing.T) {
+	cause := errors.New("give account or notes")
+	if got := operation.BadInput(cause).Error(); got != cause.Error() {
+		t.Errorf("Error() = %q, want %q", got, cause.Error())
+	}
+}
+
+func TestBadInput_IsInvalidInput(t *testing.T) {
+	if !errors.Is(operation.BadInput(errors.New("x")), operation.ErrInvalidInput) {
+		t.Error("errors.Is(BadInput(err), ErrInvalidInput) = false, want true")
+	}
+}
+
+func TestBadInput_KeepsCause(t *testing.T) {
+	cause := errors.New("x")
+	wrapped := fmt.Errorf("outer: %w", operation.BadInput(cause))
+	if !errors.Is(wrapped, cause) {
+		t.Error("errors.Is(BadInput(err), err) = false, want true")
+	}
+	if !errors.Is(wrapped, operation.ErrInvalidInput) {
+		t.Error("a wrapped BadInput is not ErrInvalidInput")
+	}
+}
+
+func TestBadInput_Nil(t *testing.T) {
+	if err := operation.BadInput(nil); err != nil {
+		t.Errorf("BadInput(nil) = %v, want nil", err)
 	}
 }
