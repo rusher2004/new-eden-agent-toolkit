@@ -62,7 +62,7 @@ Columns: **Command** is the full path. **Owner flag selects** is filled only whe
 - **`build`** (working name) for industry jobs, blueprints, mining, facility profiles and build planning: `industry/` is the pure industry package. The CLI group stays `industry`.
 - **`itemstats`** (working name) for dogma attributes, effects and mutated items: `dogma/` is the pure dogma evaluator. The spec lists `dogma` as a domain candidate but names only `market` and `industry` as collisions; this is a third. The CLI group stays `dogma`.
 
-No other proposed package collides with an existing directory. `character` and `universe` already exist as domain packages and grow; `loyalty` and all of `character` are already migrated.
+No other proposed package collides with an existing directory. `character` and `universe` already exist as domain packages and grow; `loyalty` and all of `character` and `corporation` are already migrated.
 
 ## Commands that merge several operations behind owner flags
 
@@ -167,23 +167,23 @@ The spec's rules say verbs come from a fixed set (`list`, `get`, `save`, `delete
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_corporation` | `neat corporation get` |  | --corporation (public) | read | tree |  |
-| `list_corporation_members` | `neat corporation members` |  | --corporation, --character (acting) | read | tree |  |
-| `list_corporation_titles` | `neat corporation titles` |  | --corporation, --character (acting) | read | tree |  |
-| `list_corporation_member_titles` | `neat corporation member-titles` |  | --corporation, --character (acting) | read | decided | Not in the tree. |
-| `list_corporation_roles` | `neat corporation roles` |  | --corporation, --character (acting) | read | tree |  |
-| `list_corporation_roles_history` | `neat corporation roles-history` |  | --corporation, --character (acting), --page | read | decided | Not in the tree. |
-| `list_corporation_standings` | `neat corporation standings` |  | --corporation, --character (acting), --page | read | tree |  |
-| `get_corporation_divisions` | `neat corporation divisions` |  | --corporation, --character (acting) | read | tree |  |
-| `list_corporation_shareholders` | `neat corporation shareholders` |  | --corporation, --character (acting), --page | read | tree |  |
-| `list_corporation_medals` | `neat corporation medals` |  | --corporation, --character (acting), --page | read | tree |  |
-| `list_corporation_medals_issued` | `neat corporation medals-issued` |  | --corporation, --character (acting), --page | read | decided | Not in the tree. |
-| `get_corporation_icons` | `neat corporation icons` |  | --corporation (public) | read | tree |  |
-| `list_corporation_facilities` | `neat corporation facilities` |  | --corporation, --character (acting) | read | tree | Package not obvious: these are the corporation's industry facilities (`build`), and `industry facilities` already exists for the game-wide list. Kept in `corporation` per the tree. |
-| `list_corporation_member_tracking` | `neat corporation member-tracking` |  | --corporation, --character (acting) | read | tree |  |
-| `list_corporation_alliance_history` | `neat corporation alliance-history` |  | --corporation (public) | read | tree |  |
-| `list_npc_corporations` | `neat corporation npc list` |  |  | read | tree |  |
-| `get_corporation_members_limit` | `neat corporation members-limit` |  | --corporation, --character (acting) | read | decided | Not in the tree. |
+| `get_corporation` | `neat corporation get` |  | --corporation (public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_members` | `neat corporation members` |  | --corporation, --character (acting) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_titles` | `neat corporation titles` |  | --corporation, --character (acting) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_member_titles` | `neat corporation member-titles` |  | --corporation, --character (acting) | read | decided | Not in the tree. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_roles` | `neat corporation roles` |  | --corporation, --character (acting) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_roles_history` | `neat corporation roles-history` |  | --corporation, --character (acting), --page | read | decided | Not in the tree. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_standings` | `neat corporation standings` |  | --corporation, --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_divisions` | `neat corporation divisions` |  | --corporation, --character (acting) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_shareholders` | `neat corporation shareholders` |  | --corporation, --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_medals` | `neat corporation medals` |  | --corporation, --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_medals_issued` | `neat corporation medals-issued` |  | --corporation, --character (acting), --page | read | decided | Not in the tree. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_icons` | `neat corporation icons` |  | --corporation (public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_facilities` | `neat corporation facilities` |  | --corporation, --character (acting) | read | tree | Package not obvious: these are the corporation's industry facilities (`build`), and `industry facilities` already exists for the game-wide list. Kept in `corporation` per the tree. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_member_tracking` | `neat corporation member-tracking` |  | --corporation, --character (acting) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_alliance_history` | `neat corporation alliance-history` |  | --corporation (public) | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_npc_corporations` | `neat corporation npc list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_members_limit` | `neat corporation members-limit` |  | --corporation, --character (acting) | read | decided | Not in the tree. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `alliance` (4)
 
