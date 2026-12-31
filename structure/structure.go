@@ -950,16 +950,6 @@ func (s *Service) UniverseStructure(ctx context.Context, in GetInput) (UniverseS
 
 // --- saved structures ---
 
-// wordedError is an error whose text names an input, so each adapter words it
-// with its own name for the input. Its Error() is the text as MCP words it.
-type wordedError struct {
-	text func(n operation.Names) string
-}
-
-func (e wordedError) Error() string { return e.text(operation.NamesFrom(context.Background())) }
-
-func (e wordedError) ErrorFor(n operation.Names) string { return e.text(n) }
-
 // SaveInput is save_structure's input.
 type SaveInput struct {
 	ID              int64    `json:"id" jsonschema:"the NPC station or Upwell structure ID"`
@@ -989,9 +979,9 @@ func (s *Service) facts(ctx context.Context, id int64, characterID int32) (confi
 		return out, nil
 	}
 	if characterID == 0 {
-		return config.Structure{}, operation.BadInput(wordedError{text: func(n operation.Names) string {
+		return config.Structure{}, operation.BadInput(operation.NewWorded(func(n operation.Names) string {
 			return fmt.Sprintf("%d isn't an NPC station, so it's read as an Upwell structure, which needs %s: a logged-in character with docking access", id, n.Input("save_structure", "characterId"))
-		}})
+		}))
 	}
 	client, err := s.openCharacter(ctx, characterID)
 	if err != nil {
@@ -1056,9 +1046,9 @@ func (s *Service) Save(ctx context.Context, in SaveInput) (SaveOutput, error) {
 		return SaveOutput{}, operation.BadInput(errors.New("save structure: id is required"))
 	}
 	if in.CloneBay != "" && !config.ValidCloneBayStatus(in.CloneBay) {
-		return SaveOutput{}, operation.BadInput(wordedError{text: func(n operation.Names) string {
+		return SaveOutput{}, operation.BadInput(operation.NewWorded(func(n operation.Names) string {
 			return fmt.Sprintf("save structure: %s must be yes, no or unknown, not %q", n.Input("save_structure", "cloneBay"), in.CloneBay)
-		}})
+		}))
 	}
 	cfg, err := s.store.Load()
 	if err != nil {

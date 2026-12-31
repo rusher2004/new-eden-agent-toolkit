@@ -316,10 +316,10 @@ const (
 	jitaName    = "Jita IV - Moon 4 - Caldari Navy Assembly Plant"
 
 	needsCharacterMCP = amamakeName + " is a player structure, so its market can only be read through a character with docking access: pass characterId, or run validate_trade_hub with one so neat remembers it"
-	needsCharacterCLI = amamakeName + " is a player structure, so its market can only be read through a character with docking access: pass --character, or run neat market hub validate with one so neat remembers it"
+	needsCharacterCLI = amamakeName + " is a player structure, so its market can only be read through a character with docking access: pass --character, or characterId in the --json input, or run neat market hub validate with one so neat remembers it"
 
 	notAStationMCP = "1049345291823 isn't an NPC station, so it's read as a player structure, which needs characterId: a logged-in character with docking access"
-	notAStationCLI = "1049345291823 isn't an NPC station, so it's read as a player structure, which needs --character: a logged-in character with docking access"
+	notAStationCLI = "1049345291823 isn't an NPC station, so it's read as a player structure, which needs --character, or characterId in the --json input: a logged-in character with docking access"
 
 	amarrJSON   = `"id":60008494,"name":"Amarr VIII (Oris) - Emperor Family Academy","kind":"npc_station","tier":"major","system":{"id":30002187,"name":"Amarr"},"region":{"id":10000043,"name":"Domain"},"traits":["the clear second hub"]`
 	dodixieJSON = `"id":60011866,"name":"Dodixie IX - Moon 20 - Federation Navy Assembly Plant","kind":"npc_station","tier":"major","system":{"id":30002659,"name":"Dodixie"},"region":{"id":10000032,"name":"Sinq Laison"}`
@@ -791,6 +791,15 @@ func TestDeleteHub(t *testing.T) {
 		_, err := svc.DeleteHub(context.Background(), trade.DeleteHubInput{Hub: hub})
 		wantBadInput(t, err, want)
 	}
+}
+
+// A default hub is still found by name after it was deleted, so deleting it
+// again reaches the saved list and finds nothing there.
+func TestDeleteHub_DefaultHubAlreadyDeleted(t *testing.T) {
+	store, svc := hubEnv(t, &hubWorld{}, amarrHub)
+	_, err := svc.DeleteHub(context.Background(), trade.DeleteHubInput{Hub: "Jita 4-4"})
+	wantBadInput(t, err, `no hub named "60003760"`)
+	savedHub(t, store, amarrHub)
 }
 
 // --- quote_market_purchase ---

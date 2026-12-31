@@ -33,17 +33,6 @@ const priciestContractsToOpen = 15
 // shipCategoryID is the SDE category of ships.
 const shipCategoryID = 6
 
-// wordedError is an error whose text names an operation or an input, so each
-// adapter words it with its own names. Its Error() is the text as MCP words
-// it.
-type wordedError struct {
-	text func(n operation.Names) string
-}
-
-func (e wordedError) Error() string { return e.text(operation.NamesFrom(context.Background())) }
-
-func (e wordedError) ErrorFor(n operation.Names) string { return e.text(n) }
-
 // --- pricing: what the hub operations and the planners share ---
 
 // itemSDE is the SDE calls Pricer makes. *sde.Store satisfies it.
@@ -199,10 +188,10 @@ func (p *Pricer) hubCharacter(hub config.HubProfile) (int32, error) {
 	if p.fallbackMarketCharacter != 0 {
 		return p.fallbackMarketCharacter, nil
 	}
-	return 0, operation.BadInput(wordedError{text: func(n operation.Names) string {
+	return 0, operation.BadInput(operation.NewWorded(func(n operation.Names) string {
 		return fmt.Sprintf("%s is a player structure, so its market can only be read through a character with docking access: pass %s, or run %s with one so neat remembers it",
-			hub.Name, n.Input("validate_trade_hub", "characterId"), n.Op("validate_trade_hub"))
-	}})
+			hub.Name, operation.InputAnyForm(n, "validate_trade_hub", "characterId"), n.Op("validate_trade_hub"))
+	}))
 }
 
 // structureOrders reads every order in a structure's market.
@@ -401,9 +390,9 @@ func (s *Service) hubFacts(ctx context.Context, systems systemLookup, op string,
 		h.Name, h.Kind, systemID = st.Name, config.HubNPCStation, st.SystemID
 	} else {
 		if characterID == 0 {
-			return h, operation.BadInput(wordedError{text: func(n operation.Names) string {
-				return fmt.Sprintf("%d isn't an NPC station, so it's read as a player structure, which needs %s: a logged-in character with docking access", id, n.Input(op, "characterId"))
-			}})
+			return h, operation.BadInput(operation.NewWorded(func(n operation.Names) string {
+				return fmt.Sprintf("%d isn't an NPC station, so it's read as a player structure, which needs %s: a logged-in character with docking access", id, operation.InputAnyForm(n, op, "characterId"))
+			}))
 		}
 		client, err := s.openCharacter(ctx, characterID)
 		if err != nil {
