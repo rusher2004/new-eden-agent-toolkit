@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -39,6 +40,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
+	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 )
 
@@ -323,6 +325,21 @@ func (fakeMemberESI) CharacterFittings(context.Context) ([]esiapi.CharactersChar
 	}}, nil
 }
 
+func (fakeMemberESI) CharacterSkills(context.Context) (*esiapi.CharactersSkills, error) {
+	unallocated := int64(1000)
+	return &esiapi.CharactersSkills{TotalSp: 5000000, UnallocatedSp: &unallocated,
+		Skills: []esiapi.CharactersSkillsSkill{{SkillId: 3300, ActiveSkillLevel: 4, TrainedSkillLevel: 5, SkillpointsInSkill: 256000}}}, nil
+}
+
+func (fakeMemberESI) CharacterAttributes(context.Context) (*esiapi.CharactersCharacterIdAttributesGet, error) {
+	return &esiapi.CharactersCharacterIdAttributesGet{Charisma: 20, Intelligence: 21, Memory: 22, Perception: 23, Willpower: 24}, nil
+}
+
+func (fakeMemberESI) CharacterSkillQueue(context.Context) ([]esiapi.CharactersSkillqueueSkill, error) {
+	finish := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
+	return []esiapi.CharactersSkillqueueSkill{{SkillId: 3300, FinishedLevel: 5, QueuePosition: 0, FinishDate: &finish}}, nil
+}
+
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
 	name := "Director"
 	return []esiapi.CharactersCharacterIdTitlesGetInner{{Name: &name}}, nil
@@ -451,6 +468,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		contact.New(member, onePilot{}).Operations(),
 		fitting.New(member, onePilot{}, numberedNames{}).Operations(),
 		project.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		skill.New(member, onePilot{}).Operations(),
 	)
 
 	for _, tc := range []struct {
@@ -503,6 +521,9 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc", "before": "b", "limit": 3}, `"name":"Contributor abc"`},
 		{"project contribution --corporation 2 --character 7 --project abc --target-character 9", "get_corporation_project_contribution",
 			map[string]any{"corporationId": 2, "characterId": 7, "projectId": "abc", "targetCharacterId": 9}, `"contributed":9`},
+		{"skill list --character 7", "list_character_skills", map[string]any{"characterId": 7}, `"totalSp":5000000`},
+		{"skill attributes --character 7", "get_character_attributes", map[string]any{"characterId": 7}, `"willpower":24`},
+		{"skill queue --character 7", "list_character_skill_queue", map[string]any{"characterId": 7}, `"finishedLevel":5`},
 		{"contact list --character 7", "list_character_contacts", map[string]any{"characterId": 7}, `"contactId":101,`},
 		{"contact list --corporation 2 --character 7 --page 3", "list_corporation_contacts",
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"contactType":"corporation"`},

@@ -125,6 +125,10 @@ func DefaultTable() Table {
 
 			"search_character": {Path: []string{"search", "find"}},
 
+			"get_character_attributes":   {Path: []string{"skill", "attributes"}},
+			"list_character_skill_queue": {Path: []string{"skill", "queue"}},
+			"list_character_skills":      {Path: []string{"skill", "list"}},
+
 			"list_sovereignty_campaigns": {Path: []string{"sovereignty", "campaigns"}},
 			"list_sovereignty_systems":   {Path: []string{"sovereignty", "systems"}},
 		},
@@ -146,6 +150,7 @@ func DefaultTable() Table {
 			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
 			"project":                "a corporation's projects, their details, contributors and one character's contribution",
 			"search":                 "find characters, corporations, systems, items and more by name",
+			"skill":                  "a character's trained skills, neural attributes and skill training queue",
 			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",
 		},
 	}

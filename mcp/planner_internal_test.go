@@ -386,3 +386,15 @@ func (f fakeAllianceContactsESI) AllianceContacts(ctx context.Context, allianceI
 	}
 	return f.allianceContacts(ctx, allianceID, page)
 }
+
+// fakeCharacterSkillsESI fakes characterSkillsESI; a nil characterSkills fails as an unfaked call.
+type fakeCharacterSkillsESI struct {
+	characterSkills func(ctx context.Context) (*esiapi.CharactersSkills, error)
+}
+
+func (f fakeCharacterSkillsESI) CharacterSkills(ctx context.Context) (*esiapi.CharactersSkills, error) {
+	if f.characterSkills == nil {
+		return nil, errNotFaked
+	}
+	return f.characterSkills(ctx)
+}

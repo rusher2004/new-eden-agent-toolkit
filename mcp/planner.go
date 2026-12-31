@@ -16,6 +16,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 )
 
 // plannerContactsESI is the contact calls route planning reads standings
@@ -24,6 +25,12 @@ type plannerContactsESI interface {
 	CharacterContacts(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error)
 	CorporationContacts(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error)
 	AllianceContacts(ctx context.Context, allianceID int64, page int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error)
+}
+
+// characterSkillsESI is the ESI call the planner reads a character's skills
+// with; skill.ListCharacter takes it.
+type characterSkillsESI interface {
+	CharacterSkills(ctx context.Context) (*esiapi.CharactersSkills, error)
 }
 
 // plannerClient is the authenticated ESI calls the planner's reads make:
@@ -293,7 +300,7 @@ func (p *planner) skills(ctx context.Context, characterID int32) (map[int64]int,
 		// The opener's error already names the character.
 		return nil, fmt.Errorf("read skills: %w", err)
 	}
-	raw, _, _, err := listCharacterSkills(ctx, client)
+	raw, _, _, err := skill.ListCharacter(ctx, client)
 	if err != nil {
 		return nil, fmt.Errorf("skills of %d: %w", characterID, err)
 	}

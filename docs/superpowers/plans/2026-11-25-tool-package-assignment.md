@@ -167,9 +167,9 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_skills` | `neat skill list` |  | --character | read | tree |  |
-| `get_character_attributes` | `neat skill attributes` |  | --character | read | tree |  |
-| `list_character_skill_queue` | `neat skill queue` |  | --character | read | tree |  |
+| `list_character_skills` | `neat skill list` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_attributes` | `neat skill attributes` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_skill_queue` | `neat skill queue` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `clone` (3)
 

@@ -15,6 +15,7 @@ import (
 
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde/sdetest"
+	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 )
 
 const (
@@ -39,7 +40,7 @@ func readinessEnv(t *testing.T) (*config.Store, *planner) {
 
 // requirementsOf gives a character exactly the skills the listed types
 // require, read from the fixture, plus extra.
-func requirementsOf(t *testing.T, p *planner, extra map[int64]int64, typeIDs ...int64) []CharacterSkill {
+func requirementsOf(t *testing.T, p *planner, extra map[int64]int64, typeIDs ...int64) []skill.CharacterSkill {
 	t.Helper()
 	levels := map[int64]int64{}
 	for _, id := range typeIDs {
@@ -52,16 +53,16 @@ func requirementsOf(t *testing.T, p *planner, extra map[int64]int64, typeIDs ...
 		}
 	}
 	maps.Copy(levels, extra)
-	var out []CharacterSkill
+	var out []skill.CharacterSkill
 	for id, l := range levels {
-		out = append(out, CharacterSkill{SkillID: id, ActiveSkillLevel: l, TrainedSkillLevel: l})
+		out = append(out, skill.CharacterSkill{SkillID: id, ActiveSkillLevel: l, TrainedSkillLevel: l})
 	}
 	return out
 }
 
 // stubSkills gives each character in by its skills; any other character's
 // skills can't be read.
-func stubSkills(p *planner, by map[int32][]CharacterSkill) {
+func stubSkills(p *planner, by map[int32][]skill.CharacterSkill) {
 	addESILayer(p, func(id int32, f *fakeESI) {
 		f.characterSkills = func(context.Context) (*esiapi.CharactersSkills, error) {
 			s, ok := by[id]
@@ -79,7 +80,7 @@ func stubSkills(p *planner, by map[int32][]CharacterSkill) {
 
 func TestListCharacterCapabilities_FromSDERequirements(t *testing.T) {
 	store, p := readinessEnv(t)
-	stubSkills(p, map[int32][]CharacterSkill{
+	stubSkills(p, map[int32][]skill.CharacterSkill{
 		reconPilot:   requirementsOf(t, p, map[int64]int64{21603: 4}, 11957, 21096), // Falcon and the standard cyno, CFT IV
 		carrierPilot: requirementsOf(t, p, map[int64]int64{83094: 1}, 23757),        // Archon, Capital Jump Portal Generation I
 	})
@@ -130,7 +131,7 @@ func TestListCharacterCapabilities_FromSDERequirements(t *testing.T) {
 
 func TestListCharacterCapabilities_UnreadableSkillsAreAWarning(t *testing.T) {
 	store, p := readinessEnv(t)
-	stubSkills(p, map[int32][]CharacterSkill{reconPilot: nil})
+	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: nil})
 	_, out, err := listCharacterCapabilitiesHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, ListCharacterCapabilitiesInput{})
 	if err != nil || len(out.Characters) != 1 || len(out.Warnings) != 1 || !strings.Contains(out.Warnings[0], "Carrier Pilot") {
 		t.Errorf("out = %+v, %v", out, err)
@@ -147,7 +148,7 @@ func TestListJumpClones_CooldownCapacityAndNames(t *testing.T) {
 	if err := store.Save(cfg); err != nil {
 		t.Fatal(err)
 	}
-	stubSkills(p, map[int32][]CharacterSkill{
+	stubSkills(p, map[int32][]skill.CharacterSkill{
 		reconPilot: {{SkillID: 33399, ActiveSkillLevel: 4}, {SkillID: 24242, ActiveSkillLevel: 5}, {SkillID: 33407, ActiveSkillLevel: 2}},
 	})
 	origN := now
@@ -191,7 +192,7 @@ func TestListJumpClones_CooldownCapacityAndNames(t *testing.T) {
 // read are left out, so neither is mistaken for the other.
 func TestListJumpClones_NoImplantsIsNotUnknownImplants(t *testing.T) {
 	store, p := readinessEnv(t)
-	stubSkills(p, map[int32][]CharacterSkill{reconPilot: nil, carrierPilot: nil})
+	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: nil, carrierPilot: nil})
 	stubLocations(p, map[int32]int64{})
 	stubClones(p, func(characterID int32) (GetCharacterClonesOutput, error) {
 		return GetCharacterClonesOutput{CharacterID: characterID}, nil
@@ -267,7 +268,7 @@ func TestListJumpClones_ReadyNowNeedsACloneBayHere(t *testing.T) {
 			if err := store.Save(cfg); err != nil {
 				t.Fatal(err)
 			}
-			stubSkills(p, map[int32][]CharacterSkill{reconPilot: nil, carrierPilot: nil})
+			stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: nil, carrierPilot: nil})
 			stubLocations(p, tt.docked)
 			stubImplants(p, func(int32) ([]int64, error) { return nil, nil })
 			stubClones(p, func(id int32) (GetCharacterClonesOutput, error) {
@@ -294,7 +295,7 @@ func TestListJumpClones_ReadyNowNeedsACloneBayHere(t *testing.T) {
 func TestListJumpClones_UnaskedCharacterProvesCloneBay(t *testing.T) {
 	const provenBay = int64(60003760)
 	store, p := readinessEnv(t)
-	stubSkills(p, map[int32][]CharacterSkill{reconPilot: nil, carrierPilot: nil})
+	stubSkills(p, map[int32][]skill.CharacterSkill{reconPilot: nil, carrierPilot: nil})
 	stubLocations(p, map[int32]int64{reconPilot: provenBay})
 	stubImplants(p, func(int32) ([]int64, error) { return nil, nil })
 	stubClones(p, func(id int32) (GetCharacterClonesOutput, error) {

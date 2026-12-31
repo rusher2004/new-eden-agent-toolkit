@@ -24,7 +24,6 @@ func addCharacterStatusTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetCharacterClones(s, d.openESI, d.store)
 	mcp.AddListCharacterImplants(s, d.openESI, d.store)
 	mcp.AddGetCharacterFatigue(s, d.openESI, d.store)
-	mcp.AddListCharacterSkills(s, d.openESI, d.store)
 }
 
 // addBlueprintAndJobTools registers the blueprint and industry job tools.
