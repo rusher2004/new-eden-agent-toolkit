@@ -531,8 +531,8 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			},
 			// The planets list, with its moons and belts, survives both paths; the
 			// displayed security is derived either way.
-			wantHit:   `"planets":[{"moonIds":[40009078],"planetId":40009077}]`,
-			wantMiss:  `"planets":[{"asteroidBeltIds":[40009079],"moonIds":[40009078],"planetId":40009077}]`,
+			wantHit:   `{"constellationId":20000020,"name":"Jita","planets":[{"moonIds":[40009078],"planetId":40009077}],"position":{"x":0,"y":0,"z":0},"securityColor":"#399AEB","securityDisplay":"0.9","securityStatus":0.9459,"systemId":30000142}`,
+			wantMiss:  `{"constellationId":20000020,"name":"Jita","planets":[{"asteroidBeltIds":[40009079],"moonIds":[40009078],"planetId":40009077}],"position":{"x":0,"y":0,"z":0},"securityColor":"#399AEB","securityDisplay":"0.9","securityStatus":0.9459,"stargateIds":[50001248],"stationIds":[60003760],"systemId":30000142}`,
 			errPrefix: "get universe system: ", warning: "sde: failed to write read-through system into cache",
 			wantPut: sde.System{
 				ID: 30000142, ConstellationID: 20000020, Name: "Jita", SecurityStatus: 0.9459,
@@ -574,8 +574,8 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			esi: func(e *fakeESI) {
 				e.planetDetail = &esiapi.UniversePlanetsPlanetIdGet{PlanetId: 40009077, Name: "Planet (ESI)", TypeId: 11, SystemId: 30000142}
 			},
-			wantHit:   `"name":"Planet (SDE)"`,
-			wantMiss:  `"name":"Planet (ESI)","planetId":40009077,"position":{"x":0,"y":0,"z":0},"systemId":30000142,"typeId":11`,
+			wantHit:   `{"name":"Planet (SDE)","planetId":40009077,"position":{"x":0,"y":0,"z":0},"systemId":30000142,"typeId":2015}`,
+			wantMiss:  `{"name":"Planet (ESI)","planetId":40009077,"position":{"x":0,"y":0,"z":0},"systemId":30000142,"typeId":11}`,
 			errPrefix: "get universe planet: ", warning: "sde: failed to write read-through planet into cache",
 			wantPut: sde.Planet{ID: 40009077, Name: "Planet (ESI)", TypeID: 11, SystemID: 30000142},
 		},
@@ -590,8 +590,8 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 					Destination: esiapi.UniverseStargatesStargateIdGetDestination{StargateId: 50001250, SystemId: 30000145},
 				}
 			},
-			wantHit:   `"destinationStargateId":50001249,"destinationSystemId":30000144,"name":"Gate (SDE)"`,
-			wantMiss:  `"destinationStargateId":50001250,"destinationSystemId":30000145,"name":"Gate (ESI)"`,
+			wantHit:   `{"destinationStargateId":50001249,"destinationSystemId":30000144,"name":"Gate (SDE)","position":{"x":0,"y":0,"z":0},"stargateId":50001248,"systemId":30000142,"typeId":16}`,
+			wantMiss:  `{"destinationStargateId":50001250,"destinationSystemId":30000145,"name":"Gate (ESI)","position":{"x":0,"y":0,"z":0},"stargateId":50001248,"systemId":30000142,"typeId":16}`,
 			errPrefix: "get universe stargate: ", warning: "sde: failed to write read-through stargate into cache",
 			wantPut: sde.Stargate{ID: 50001248, Name: "Gate (ESI)", TypeID: 16, SystemID: 30000142, DestinationStargateID: 50001250, DestinationSystemID: 30000145},
 		},
@@ -603,7 +603,7 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			esi: func(e *fakeESI) {
 				e.starDetail = &esiapi.UniverseStarsStarIdGet{Name: "Star (ESI)", SpectralClass: "G5 V", SolarSystemId: 30000142, Age: 5, Luminosity: 1.5, Radius: 7, Temperature: 3000, TypeId: 45041}
 			},
-			wantHit:   `"name":"Star (SDE)"`,
+			wantHit:   `{"age":0,"luminosity":0,"name":"Star (SDE)","radius":0,"solarSystemId":30000142,"spectralClass":"K2 V","starId":40009076,"temperature":0,"typeId":0}`,
 			wantMiss:  `{"age":5,"luminosity":1.5,"name":"Star (ESI)","radius":7,"solarSystemId":30000142,"spectralClass":"G5 V","starId":40009076,"temperature":3000,"typeId":45041}`,
 			errPrefix: "get universe star: ", warning: "sde: failed to write read-through star into cache",
 			wantPut: sde.Star{ID: 40009076, Age: 5, Luminosity: 1.5, Name: "Star (ESI)", Radius: 7, SolarSystemID: 30000142, SpectralClass: "G5 V", Temperature: 3000, TypeID: 45041},
@@ -621,8 +621,8 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 				}
 			},
 			// The services come only fresh off ESI.
-			wantHit:   `"name":"Station (SDE)"`,
-			wantMiss:  `"owner":1000035,"position":{"x":0,"y":0,"z":0},"reprocessingEfficiency":0,"reprocessingStationsTake":0,"services":["market"]`,
+			wantHit:   `{"maxDockableShipVolume":0,"name":"Station (SDE)","officeRentalCost":0,"position":{"x":0,"y":0,"z":0},"reprocessingEfficiency":0,"reprocessingStationsTake":0,"stationId":60003760,"systemId":30000142,"typeId":52678}`,
+			wantMiss:  `{"maxDockableShipVolume":1000000000,"name":"Station (ESI)","officeRentalCost":0,"owner":1000035,"position":{"x":0,"y":0,"z":0},"reprocessingEfficiency":0,"reprocessingStationsTake":0,"services":["market"],"stationId":60003760,"systemId":30000142,"typeId":52678}`,
 			errPrefix: "get universe station: ", warning: "sde: failed to write read-through station into cache",
 			wantPut: sde.Station{
 				ID: 60003760, Name: "Station (ESI)", SystemID: 30000142, TypeID: 52678, Owner: &stationOwner,
@@ -660,7 +660,10 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			if len(cache.puts) != 1 || cache.puts[0] != tc.kind {
 				t.Errorf("write-backs = %v, want [%s]", cache.puts, tc.kind)
 			}
-			if len(cache.written) == 1 && !reflect.DeepEqual(cache.written[0], tc.wantPut) {
+			if len(cache.written) != 1 {
+				t.Fatalf("records written back = %d, want 1", len(cache.written))
+			}
+			if !reflect.DeepEqual(cache.written[0], tc.wantPut) {
 				t.Errorf("record written back = %+v, want %+v", cache.written[0], tc.wantPut)
 			}
 		})
