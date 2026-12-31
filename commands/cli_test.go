@@ -25,6 +25,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/asset"
+	"github.com/rusher2004/new-eden-agent-toolkit/calendar"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
@@ -42,6 +43,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
+	"github.com/rusher2004/new-eden-agent-toolkit/mail"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/militarycampaign"
@@ -335,6 +337,43 @@ func (fakePublicESI) InsurancePrices(context.Context) ([]esiapi.InsurancePricesG
 }
 
 type fakeMemberESI struct{ *esi.Client }
+
+func (fakeMemberESI) CalendarEvents(context.Context) ([]esiapi.CharactersCharacterIdCalendarGetInner, error) {
+	id, title := int64(456), "Fleet Op"
+	return []esiapi.CharactersCharacterIdCalendarGetInner{{EventId: &id, Title: &title}}, nil
+}
+
+func (fakeMemberESI) CalendarEventDetail(_ context.Context, eventID int64) (*esiapi.CharactersCharacterIdCalendarEventIdGet, error) {
+	return &esiapi.CharactersCharacterIdCalendarEventIdGet{OwnerName: "Test Corp", Title: "Event " + strconv.FormatInt(eventID, 10)}, nil
+}
+
+func (fakeMemberESI) CalendarEventAttendees(context.Context, int64) ([]esiapi.CharactersCharacterIdCalendarEventIdAttendeesGetInner, error) {
+	id := int64(998877)
+	return []esiapi.CharactersCharacterIdCalendarEventIdAttendeesGetInner{{CharacterId: &id}}, nil
+}
+
+func (fakeMemberESI) CharacterMailHeaders(context.Context, []int64, int64) ([]esiapi.CharactersCharacterIdMailGetInner, error) {
+	id1, id2 := int64(200), int64(100)
+	return []esiapi.CharactersCharacterIdMailGetInner{{MailId: &id1}, {MailId: &id2}}, nil
+}
+
+func (fakeMemberESI) CharacterMailLabels(context.Context) (*esiapi.CharactersCharacterIdMailLabelsGet, error) {
+	total := int64(9)
+	return &esiapi.CharactersCharacterIdMailLabelsGet{TotalUnreadCount: &total}, nil
+}
+
+func (fakeMemberESI) CharacterMailLists(context.Context) ([]esiapi.CharactersCharacterIdMailListsGetInner, error) {
+	return []esiapi.CharactersCharacterIdMailListsGetInner{{MailingListId: 1, Name: "Test List"}}, nil
+}
+
+func (fakeMemberESI) CharacterMail(context.Context, int64) (*esiapi.CharactersCharacterIdMailMailIdGet, error) {
+	body := "Hello there"
+	return &esiapi.CharactersCharacterIdMailMailIdGet{Body: &body}, nil
+}
+
+func (fakeMemberESI) CharacterCSPACost(context.Context, []int64) (float64, error) {
+	return 1000000, nil
+}
 
 func (fakeMemberESI) AccessLists(context.Context) ([]esiapi.CharactersAccessListsListingAccesslist, error) {
 	return []esiapi.CharactersAccessListsListingAccesslist{{Id: 31}, {Id: 32}}, nil
@@ -1039,6 +1078,8 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			func() *esi.Client { return nil }, onePilot{}, numberedNames{}).Operations(),
 		contact.New(member, onePilot{}).Operations(),
 		fitting.New(member, onePilot{}, numberedNames{}).Operations(),
+		calendar.New(member, onePilot{}).Operations(),
+		mail.New(member, onePilot{}).Operations(),
 		project.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		skill.New(member, onePilot{}).Operations(),
 		clone.New(member, onePilot{}).Operations(),
@@ -1155,6 +1196,17 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"killmail get --killmail 5 --killmail-hash abc", "get_killmail",
 			map[string]any{"killmailId": 5, "killmailHash": "abc"}, `"moonName":"moon 40000001"`},
 		{"fitting list --character 7", "list_character_fittings", map[string]any{"characterId": 7}, `"typeName":"type 588"`},
+		{"calendar list --character 7", "list_calendar_events", map[string]any{"characterId": 7}, `"title":"Fleet Op"`},
+		{"calendar get --character 7 --event 456", "get_calendar_event", map[string]any{"characterId": 7, "eventId": 456}, `"ownerName":"Test Corp"`},
+		{"calendar attendees --character 7 --event 456", "list_calendar_event_attendees", map[string]any{"characterId": 7, "eventId": 456}, `"characterId":998877`},
+		{"mail list --character 7", "list_character_mail", map[string]any{"characterId": 7}, `"nextLastMailId":100`},
+		{"mail list --character 7 --label-ids 1 --label-ids 2 --last-mail 300", "list_character_mail",
+			map[string]any{"characterId": 7, "labelIds": []int64{1, 2}, "lastMailId": 300}, `"nextLastMailId":100`},
+		{"mail get --character 7 --mail 123", "get_character_mail", map[string]any{"characterId": 7, "mailId": 123}, `"body":"Hello there"`},
+		{"mail label list --character 7", "get_character_mail_labels", map[string]any{"characterId": 7}, `"totalUnreadCount":9`},
+		{"mail mailing-lists --character 7", "list_character_mail_lists", map[string]any{"characterId": 7}, `"mailingListId":1`},
+		{"mail cspa-cost --character 7 --target-character-ids 998878", "get_character_cspa_cost",
+			map[string]any{"characterId": 7, "targetCharacterIds": []int64{998878}}, `"cost":1000000`},
 		{"project list --corporation 2 --character 7 --state Closed --after a --limit 5", "list_corporation_projects",
 			map[string]any{"corporationId": 2, "characterId": 7, "state": "Closed", "after": "a", "limit": 5}, `"nextAfter":"next-a"`},
 		{"project get --corporation 2 --character 7 --project abc", "get_corporation_project_detail",
@@ -4492,5 +4544,392 @@ func TestCLI_SkinrCommandsNeedTheirInputs(t *testing.T) {
 		if len(*calls) != 0 || len(*opened) != 0 {
 			t.Errorf("%v: made calls %v and opened %v, want none", args, *calls, *opened)
 		}
+	}
+}
+
+// echoIn has every kind of optional input the plan's ruling 6 is about: a
+// pointer to a number, a pointer to a boolean, a list and plain scalars.
+type echoIn struct {
+	Name  string  `json:"name,omitempty" jsonschema:"a name"`
+	Count int64   `json:"count,omitempty" jsonschema:"a count"`
+	Cost  *int64  `json:"cost,omitempty" jsonschema:"a cost"`
+	Read  *bool   `json:"read,omitempty" jsonschema:"a flag"`
+	Ids   []int64 `json:"ids,omitempty" jsonschema:"some IDs"`
+}
+
+// The CLI builds the input from the flags the user set and nothing else, so
+// an optional input left out reaches the operation absent, not as 0 or false,
+// and one set to 0 or false reaches it as given. Plan 3c's ruling 6 relies on
+// it for mail's approved cost and read flag and the fleet writes' IDs.
+func TestCLI_UnsetFlagsAreAbsentFromTheInput(t *testing.T) {
+	table := cli.Table{
+		Commands: map[string]cli.Command{"echo_input": {Path: []string{"echo", "input"}}},
+		Groups:   map[string]string{"echo": "echo the input"},
+	}
+	ops := []operation.Operation{operation.New("echo_input", "Echo the input it was given.", operation.Read,
+		func(_ context.Context, in echoIn) (echoIn, error) { return in, nil })}
+	for _, tc := range []struct{ args, want string }{
+		{"echo input", `{}`},
+		{"echo input --name x", `{"name":"x"}`},
+		{"echo input --cost 0", `{"cost":0}`},
+		{"echo input --cost 5", `{"cost":5}`},
+		{"echo input --read=false", `{"read":false}`},
+		{"echo input --read", `{"read":true}`},
+		{"echo input --ids 1 --ids 2", `{"ids":[1,2]}`},
+		{"echo input --name x --cost 0 --read=false", `{"cost":0,"name":"x","read":false}`},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			if got := throughCLI(t, table, ops, strings.Fields(tc.args)...); got != tc.want {
+				t.Errorf("output %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// recordingMailESI answers the mail and calendar calls and records every call,
+// with its arguments, in order.
+type recordingMailESI struct{ calls []string }
+
+func (r *recordingMailESI) record(call string, args ...any) {
+	parts := make([]string, len(args))
+	for i, a := range args {
+		switch v := a.(type) {
+		case *int64:
+			parts[i] = "nil"
+			if v != nil {
+				parts[i] = "&" + strconv.FormatInt(*v, 10)
+			}
+		case *bool:
+			parts[i] = "nil"
+			if v != nil {
+				parts[i] = "&" + strconv.FormatBool(*v)
+			}
+		case *string:
+			parts[i] = "nil"
+			if v != nil {
+				parts[i] = "&" + *v
+			}
+		default:
+			parts[i] = fmt.Sprintf("%v", a)
+		}
+	}
+	r.calls = append(r.calls, call+"("+strings.Join(parts, "|")+")")
+}
+
+func (r *recordingMailESI) CharacterMailHeaders(_ context.Context, labelIDs []int64, lastMailID int64) ([]esiapi.CharactersCharacterIdMailGetInner, error) {
+	r.record("CharacterMailHeaders", labelIDs, lastMailID)
+	return nil, nil
+}
+
+func (r *recordingMailESI) CharacterMailLabels(context.Context) (*esiapi.CharactersCharacterIdMailLabelsGet, error) {
+	r.record("CharacterMailLabels")
+	return &esiapi.CharactersCharacterIdMailLabelsGet{}, nil
+}
+
+func (r *recordingMailESI) CharacterMailLists(context.Context) ([]esiapi.CharactersCharacterIdMailListsGetInner, error) {
+	r.record("CharacterMailLists")
+	return nil, nil
+}
+
+func (r *recordingMailESI) CharacterMail(_ context.Context, mailID int64) (*esiapi.CharactersCharacterIdMailMailIdGet, error) {
+	r.record("CharacterMail", mailID)
+	return &esiapi.CharactersCharacterIdMailMailIdGet{}, nil
+}
+
+func (r *recordingMailESI) SendCharacterMail(_ context.Context, subject, body string, recipients []esiapi.PostCharactersCharacterIdMailRequestRecipientsInner, approvedCost *int64) (int64, error) {
+	r.record("SendCharacterMail", subject, body, recipients, approvedCost)
+	return 789, nil
+}
+
+func (r *recordingMailESI) CreateCharacterMailLabel(_ context.Context, name string, color *string) (int64, error) {
+	r.record("CreateCharacterMailLabel", name, color)
+	return 42, nil
+}
+
+func (r *recordingMailESI) UpdateCharacterMail(_ context.Context, mailID int64, labels []int64, read *bool) error {
+	r.record("UpdateCharacterMail", mailID, labels, read)
+	return nil
+}
+
+func (r *recordingMailESI) DeleteCharacterMail(_ context.Context, mailID int64) error {
+	r.record("DeleteCharacterMail", mailID)
+	return nil
+}
+
+func (r *recordingMailESI) DeleteCharacterMailLabel(_ context.Context, labelID int64) error {
+	r.record("DeleteCharacterMailLabel", labelID)
+	return nil
+}
+
+func (r *recordingMailESI) CharacterCSPACost(_ context.Context, targets []int64) (float64, error) {
+	r.record("CharacterCSPACost", targets)
+	return 1, nil
+}
+
+func (r *recordingMailESI) CalendarEvents(context.Context) ([]esiapi.CharactersCharacterIdCalendarGetInner, error) {
+	r.record("CalendarEvents")
+	return nil, nil
+}
+
+func (r *recordingMailESI) CalendarEventDetail(_ context.Context, eventID int64) (*esiapi.CharactersCharacterIdCalendarEventIdGet, error) {
+	r.record("CalendarEventDetail", eventID)
+	return &esiapi.CharactersCharacterIdCalendarEventIdGet{}, nil
+}
+
+func (r *recordingMailESI) CalendarEventAttendees(_ context.Context, eventID int64) ([]esiapi.CharactersCharacterIdCalendarEventIdAttendeesGetInner, error) {
+	r.record("CalendarEventAttendees", eventID)
+	return nil, nil
+}
+
+func (r *recordingMailESI) RespondToCalendarEvent(_ context.Context, eventID int64, response string) error {
+	r.record("RespondToCalendarEvent", eventID, response)
+	return nil
+}
+
+// mailOps builds the mail and calendar operations over r; opened records the
+// characters whose client was built.
+func mailOps(r *recordingMailESI, opened *[]int32) []operation.Operation {
+	open := func(_ context.Context, id int32) (*recordingMailESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}
+	return slices.Concat(mail.New(open, onePilot{}).Operations(), calendar.New(open, onePilot{}).Operations())
+}
+
+// Each write, through the CLI and through MCP over the same recording fake,
+// answers the same JSON and makes the same ESI calls with the same arguments.
+func TestCLIAndMCPMailAndCalendarWritesTheSame(t *testing.T) {
+	const recipients = `[{"recipientId":90000002,"recipientType":"character"},{"recipientId":5,"recipientType":"mailing_list"}]`
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		tool  string
+		input map[string]any
+		want  []string
+	}{
+		{"send, no approved cost", []string{"mail", "send", "--json", `{"characterId":7,"subject":"Hi","body":"Hello","recipients":` + recipients + `}`},
+			"send_character_mail", map[string]any{"characterId": 7, "subject": "Hi", "body": "Hello", "recipients": []any{
+				map[string]any{"recipientId": 90000002, "recipientType": "character"}, map[string]any{"recipientId": 5, "recipientType": "mailing_list"}}},
+			[]string{"SendCharacterMail(Hi|Hello|[{90000002 character} {5 mailing_list}]|nil)"}},
+		{"send, approved cost 0", []string{"mail", "send", "--json", `{"characterId":7,"subject":"Hi","body":"Hello","recipients":` + recipients + `,"approvedCost":0}`},
+			"send_character_mail", map[string]any{"characterId": 7, "subject": "Hi", "body": "Hello", "approvedCost": 0, "recipients": []any{
+				map[string]any{"recipientId": 90000002, "recipientType": "character"}, map[string]any{"recipientId": 5, "recipientType": "mailing_list"}}},
+			[]string{"SendCharacterMail(Hi|Hello|[{90000002 character} {5 mailing_list}]|&0)"}},
+		{"update, read false and labels", []string{"mail", "update", "--character", "7", "--mail", "123", "--read=false", "--labels", "1", "--labels", "2"},
+			"update_character_mail", map[string]any{"characterId": 7, "mailId": 123, "read": false, "labels": []int64{1, 2}},
+			[]string{"UpdateCharacterMail(123|[1 2]|&false)"}},
+		{"update, labels only", []string{"mail", "update", "--character", "7", "--mail", "123", "--labels", "3"},
+			"update_character_mail", map[string]any{"characterId": 7, "mailId": 123, "labels": []int64{3}},
+			[]string{"UpdateCharacterMail(123|[3]|nil)"}},
+		{"update, read only", []string{"mail", "update", "--character", "7", "--mail", "123", "--read"},
+			"update_character_mail", map[string]any{"characterId": 7, "mailId": 123, "read": true},
+			[]string{"UpdateCharacterMail(123|[]|&true)"}},
+		{"update, nothing to change", []string{"mail", "update", "--character", "7", "--mail", "123"},
+			"update_character_mail", map[string]any{"characterId": 7, "mailId": 123},
+			[]string{"UpdateCharacterMail(123|[]|nil)"}},
+		{"delete", []string{"mail", "delete", "--character", "7", "--mail", "123"},
+			"delete_character_mail", map[string]any{"characterId": 7, "mailId": 123}, []string{"DeleteCharacterMail(123)"}},
+		{"label create with color", []string{"mail", "label", "create", "--character", "7", "--name", "Important", "--color", "#ffffff"},
+			"create_character_mail_label", map[string]any{"characterId": 7, "name": "Important", "color": "#ffffff"},
+			[]string{"CreateCharacterMailLabel(Important|&#ffffff)"}},
+		{"label create without color", []string{"mail", "label", "create", "--character", "7", "--name", "Important"},
+			"create_character_mail_label", map[string]any{"characterId": 7, "name": "Important"},
+			[]string{"CreateCharacterMailLabel(Important|nil)"}},
+		{"label delete", []string{"mail", "label", "delete", "--character", "7", "--label", "55"},
+			"delete_character_mail_label", map[string]any{"characterId": 7, "labelId": 55}, []string{"DeleteCharacterMailLabel(55)"}},
+		{"calendar respond", []string{"calendar", "respond", "--character", "7", "--event", "456", "--response", "declined"},
+			"respond_calendar_event", map[string]any{"characterId": 7, "eventId": 456, "response": "declined"},
+			[]string{"RespondToCalendarEvent(456|declined)"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingMailESI
+			var openedCLI, openedMCP []int32
+			fromCLI := throughCLI(t, cli.DefaultTable(), mailOps(&viaCLI, &openedCLI), tc.args...)
+			fromMCP := throughMCP(t, mailOps(&viaMCP, &openedMCP), tc.tool, tc.input)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+			}
+			if !slices.Equal(viaCLI.calls, tc.want) || !slices.Equal(viaMCP.calls, tc.want) {
+				t.Errorf("ESI calls: CLI %v, MCP %v, want %v", viaCLI.calls, viaMCP.calls, tc.want)
+			}
+			if !slices.Equal(openedCLI, []int32{7}) || !slices.Equal(openedMCP, []int32{7}) {
+				t.Errorf("clients opened: CLI %v, MCP %v, want character 7 once each", openedCLI, openedMCP)
+			}
+		})
+	}
+}
+
+// The reads keep their paging: labels and the cursor reach ESI as given, and
+// the next cursor is the lowest mail ID.
+func TestCLI_MailListPassesLabelsAndCursor(t *testing.T) {
+	var opened []int32
+	r := &recordingMailESI{}
+	got := throughCLI(t, cli.DefaultTable(), mailOps(r, &opened), "mail", "list", "--character", "7", "--label-ids", "1", "--label-ids", "2", "--last-mail", "300")
+	if want := `{"characterId":7,"mail":[]}`; got != want {
+		t.Errorf("output %s, want %s", got, want)
+	}
+	if want := []string{"CharacterMailHeaders([1 2]|300)"}; !slices.Equal(r.calls, want) {
+		t.Errorf("ESI calls %v, want %v", r.calls, want)
+	}
+}
+
+// An invalid calendar response is the caller's mistake: exit 2, a JSON error
+// saying what it always said, and no client opened or ESI call made.
+func TestCLI_CalendarRespondInvalidResponseIsExit2(t *testing.T) {
+	var opened []int32
+	r := &recordingMailESI{}
+	stdout, stderr, code := exitOf(t, mailOps(r, &opened), "calendar", "respond", "--character", "7", "--event", "456", "--response", "maybe")
+	if code != 2 || stdout != "" {
+		t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+	}
+	lines := jsonLines(t, stderr)
+	if want := `respond to calendar event: invalid response "maybe", must be one of accepted, declined, tentative`; len(lines) != 1 || lines[0]["error"] != want {
+		t.Errorf("stderr = %q, want one error %q", stderr, want)
+	}
+	if len(opened) != 0 || len(r.calls) != 0 {
+		t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+	}
+}
+
+// Required inputs left out are usage errors before anything is opened or
+// sent, for the writes and the reads alike.
+func TestCLI_MailWritesNeedTheirRequiredInputs(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"mail", "send", "--character", "7", "--subject", "Hi", "--body", "Hello"}, "recipients"},
+		{[]string{"mail", "delete", "--character", "7"}, "--mail"},
+		{[]string{"mail", "update", "--character", "7"}, "--mail"},
+		{[]string{"mail", "label", "create", "--character", "7"}, "--name"},
+		{[]string{"mail", "label", "delete", "--character", "7"}, "--label"},
+		{[]string{"calendar", "respond", "--character", "7", "--event", "456"}, "--response"},
+		{[]string{"calendar", "respond", "--character", "7", "--response", "accepted"}, "--event"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var opened []int32
+			r := &recordingMailESI{}
+			stdout, stderr, code := exitOf(t, mailOps(r, &opened), tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d stdout %q stderr %q, want 2, nothing and %q named", code, stdout, stderr, tc.want)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// An unknown character fails every mail and calendar command with the
+// character-not-found error, and no client is opened.
+func TestCLI_MailAndCalendarUnknownCharacter(t *testing.T) {
+	for _, args := range [][]string{
+		{"calendar", "list"},
+		{"calendar", "get", "--event", "1"},
+		{"calendar", "attendees", "--event", "1"},
+		{"calendar", "respond", "--event", "1", "--response", "accepted"},
+		{"mail", "list"},
+		{"mail", "get", "--mail", "1"},
+		{"mail", "send", "--json", `{"characterId":999,"subject":"s","body":"b","recipients":[]}`},
+		{"mail", "update", "--mail", "1"},
+		{"mail", "delete", "--mail", "1"},
+		{"mail", "label", "list"},
+		{"mail", "label", "create", "--name", "n"},
+		{"mail", "label", "delete", "--label", "1"},
+		{"mail", "mailing-lists"},
+		{"mail", "cspa-cost", "--target-character-ids", "1"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			if args[len(args)-2] != "--json" {
+				args = append(slices.Clone(args), "--character", "999")
+			}
+			var opened []int32
+			r := &recordingMailESI{}
+			stdout, stderr, code := exitOf(t, mailOps(r, &opened), args...)
+			if code != 1 || stdout != "" || !strings.Contains(stderr, "for character 999: "+character.ErrNotFound.Error()) {
+				t.Errorf("exit %d stdout %q stderr %q, want 1, nothing and a character-not-found error", code, stdout, stderr)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// Help of the mail and calendar writes shows what they change on EVE's server
+// and opens nothing: HOME is a file, so touching ~/.neat would fail. Texts
+// that named another tool name its command, and none shows a placeholder.
+func TestCLI_MailAndCalendarHelp(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.WriteFile(home, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("write HOME file: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"mail", "send"}, "This changes state on EVE's server."},
+		{[]string{"mail", "send"}, "(see neat mail cspa-cost)"},
+		{[]string{"mail", "send"}, "the only way to give recipients"},
+		{[]string{"mail", "update"}, "This changes state on EVE's server."},
+		{[]string{"mail", "delete"}, "This changes state on EVE's server."},
+		{[]string{"mail", "label", "create"}, "This changes state on EVE's server."},
+		{[]string{"mail", "label", "delete"}, "This changes state on EVE's server."},
+		{[]string{"mail", "get"}, "from a neat mail list result"},
+		{[]string{"calendar", "respond"}, "changes your RSVP status on EVE's server"},
+		{[]string{"calendar", "get"}, "from neat calendar list"},
+		{[]string{"calendar", "attendees"}, "from neat calendar list"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, append(slices.Clone(tc.args), "--help")...)
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if !strings.Contains(stdout, tc.want) {
+				t.Errorf("help lacks %q:\n%s", tc.want, stdout)
+			}
+			if strings.Contains(stdout, "{{") || strings.Contains(stdout, "confirm") {
+				t.Errorf("help shows a placeholder or mentions a confirmation:\n%s", stdout)
+			}
+		})
+	}
+}
+
+// The mail and calendar writes keep the MCP texts and the Write kind they had
+// as tools, and the reads stay reads.
+func TestMCP_MailAndCalendarDescriptionsAndKinds(t *testing.T) {
+	var opened []int32
+	write := map[string]string{
+		"send_character_mail":         "Send a new mail as a logged-in EVE Online character. This changes state on EVE's server.",
+		"create_character_mail_label": "Create a new mail label for a logged-in EVE Online character. This changes state on EVE's server.",
+		"update_character_mail":       "Update the read status and/or labels of one of a logged-in EVE Online character's mails. This changes state on EVE's server.",
+		"delete_character_mail":       "Delete one of a logged-in EVE Online character's mails. This changes state on EVE's server.",
+		"delete_character_mail_label": "Delete one of a logged-in EVE Online character's mail labels. This changes state on EVE's server.",
+		"respond_calendar_event":      "Respond to a calendar event invite (accepted/declined/tentative) — this changes your RSVP status on EVE's server.",
+	}
+	reads := map[string]bool{"list_character_mail": true, "get_character_mail": true, "get_character_mail_labels": true,
+		"list_character_mail_lists": true, "get_character_cspa_cost": true, "list_calendar_events": true,
+		"get_calendar_event": true, "list_calendar_event_attendees": true}
+	for _, op := range mailOps(&recordingMailESI{}, &opened) {
+		if text, ok := write[op.Name]; ok {
+			if op.Description != text || op.Kind != operation.Write {
+				t.Errorf("%s: description %q kind %v, want %q and Write", op.Name, op.Description, op.Kind, text)
+			}
+			delete(write, op.Name)
+			continue
+		}
+		if !reads[op.Name] || op.Kind != operation.Read {
+			t.Errorf("%s: kind %v, want a known read", op.Name, op.Kind)
+		}
+		delete(reads, op.Name)
+	}
+	for name := range write {
+		t.Errorf("no operation %s", name)
+	}
+	for name := range reads {
+		t.Errorf("no operation %s", name)
 	}
 }

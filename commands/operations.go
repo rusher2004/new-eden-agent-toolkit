@@ -7,6 +7,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/asset"
+	"github.com/rusher2004/new-eden-agent-toolkit/calendar"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/contact"
@@ -21,6 +22,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/loyalty"
+	"github.com/rusher2004/new-eden-agent-toolkit/mail"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/militarycampaign"
@@ -58,6 +60,7 @@ func Operations(d toolDeps) []operation.Operation {
 	return slices.Concat(
 		accesslist.New(d.openESI, d.store).Operations(),
 		alliance.New(d.openPublicESI, names).Operations(),
+		calendar.New(d.openESI, d.store).Operations(),
 		character.NewAccounts(login, d.store, sso.RemoveCharacter).Operations(),
 		character.NewInfo(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		clone.New(d.openESI, d.store).Operations(),
@@ -73,6 +76,7 @@ func Operations(d toolDeps) []operation.Operation {
 		killmail.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		location.New(d.openESI, d.store, types, names).Operations(),
 		loyalty.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
+		mail.New(d.openESI, d.store).Operations(),
 		project.New(d.openESI, d.store, types, names).Operations(),
 		search.New(d.openESI, d.store, types).Operations(),
 		server.New(d.openPublicESI).Operations(),

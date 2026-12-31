@@ -97,38 +97,6 @@ func TestListCharacterBlueprintsHandler_UnknownCharacter_ReturnsErrCharacterNotF
 	}
 }
 
-func TestGetCharacterCSPACostHandler_ReturnsCost(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
-		t.Fatalf("store.Save: %v", err)
-	}
-
-	fake := fakeCharacterCSPACostESI{characterCSPACost: func(ctx context.Context, targetCharacterIDs []int64) (float64, error) {
-		return 1000000.0, nil
-	}}
-
-	handler := getCharacterCSPACostHandler(openNarrow[characterCSPACostESI](fake), store)
-	_, out, err := handler(context.Background(), nil, GetCharacterCSPACostInput{CharacterID: 7, TargetCharacterIDs: []int64{998878}})
-	if err != nil {
-		t.Fatalf("handler returned error: %v", err)
-	}
-	if out.Cost != 1000000.0 {
-		t.Errorf("out = %+v, want Cost=1000000.0", out)
-	}
-}
-
-func TestGetCharacterCSPACostHandler_UnknownCharacter_ReturnsErrCharacterNotFound(t *testing.T) {
-	keyring.MockInit()
-	store := config.NewStoreAt(t.TempDir() + "/config.json")
-
-	handler := getCharacterCSPACostHandler(noNarrow[characterCSPACostESI](t), store)
-	_, _, err := handler(context.Background(), nil, GetCharacterCSPACostInput{CharacterID: 999, TargetCharacterIDs: []int64{998878}})
-	if !errors.Is(err, ErrCharacterNotFound) {
-		t.Errorf("err = %v, want wrapping ErrCharacterNotFound", err)
-	}
-}
-
 func TestListCharacterBlueprintsHandler_ResolvesTypeName(t *testing.T) {
 	keyring.MockInit()
 	store := config.NewStoreAt(t.TempDir() + "/config.json")
@@ -171,62 +139,4 @@ func (f fakeCharacterBlueprintsESI) CharacterBlueprints(ctx context.Context, pag
 		return nil, 0, errNotFaked
 	}
 	return f.characterBlueprints(ctx, page)
-}
-
-// fakeCharacterCSPACostESI fakes characterCSPACostESI; a nil characterCSPACost fails as an unfaked call.
-type fakeCharacterCSPACostESI struct {
-	characterCSPACost func(ctx context.Context, targetCharacterIDs []int64) (float64, error)
-}
-
-func (f fakeCharacterCSPACostESI) CharacterCSPACost(ctx context.Context, targetCharacterIDs []int64) (float64, error) {
-	if f.characterCSPACost == nil {
-		return 0, errNotFaked
-	}
-	return f.characterCSPACost(ctx, targetCharacterIDs)
-}
-
-// openOrESIFailure calls a handler once with an opener that fails and once with
-// a client whose ESI call is unfaked, returning both errors.
-type openOrESIFailure func(failOpen bool) error
-
-// Each private character handler reports a client that can't be opened, and an
-// ESI call that fails, wrapping the cause.
-func TestCharacterHandlers_PropagateOpenAndESIErrors(t *testing.T) {
-	store := characterStore(t, config.Character{ID: 7, Name: "Test Pilot"})
-	ctx := context.Background()
-	openErr := errors.New("no refresh token")
-	for name, call := range map[string]openOrESIFailure{
-		"get_character_cspa_cost": func(failOpen bool) error {
-			open := openNarrow[characterCSPACostESI](fakeCharacterCSPACostESI{})
-			if failOpen {
-				open = failNarrow[characterCSPACostESI](openErr)
-			}
-			_, _, err := getCharacterCSPACostHandler(open, store)(ctx, nil, GetCharacterCSPACostInput{CharacterID: 7})
-			return err
-		},
-	} {
-		if err := call(true); !errors.Is(err, openErr) {
-			t.Errorf("%s: open err = %v, want wrapping %v", name, err, openErr)
-		}
-		if err := call(false); !errors.Is(err, errNotFaked) {
-			t.Errorf("%s: ESI err = %v, want wrapping errNotFaked", name, err)
-		}
-	}
-}
-
-// get_character_cspa_cost passes the target characters to ESI.
-func TestGetCharacterCSPACostHandler_PassesTargets(t *testing.T) {
-	store := characterStore(t, config.Character{ID: 7, Name: "Test Pilot"})
-	var got []int64
-	fake := fakeCharacterCSPACostESI{characterCSPACost: func(_ context.Context, targets []int64) (float64, error) {
-		got = targets
-		return 1, nil
-	}}
-	_, _, err := getCharacterCSPACostHandler(openNarrow[characterCSPACostESI](fake), store)(context.Background(), nil, GetCharacterCSPACostInput{CharacterID: 7, TargetCharacterIDs: []int64{1, 2}})
-	if err != nil {
-		t.Fatalf("handler returned error: %v", err)
-	}
-	if len(got) != 2 || got[0] != 1 || got[1] != 2 {
-		t.Errorf("ESI got targets = %v, want [1 2]", got)
-	}
 }

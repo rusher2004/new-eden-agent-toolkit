@@ -24,19 +24,6 @@ func addFleetTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddDeleteFleetSquad(s, d.openESI, d.store)
 }
 
-// addMailTools registers the mail tools.
-func addMailTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListCharacterMail(s, d.openESI, d.store)
-	mcp.AddGetCharacterMailLabels(s, d.openESI, d.store)
-	mcp.AddListCharacterMailLists(s, d.openESI, d.store)
-	mcp.AddGetCharacterMail(s, d.openESI, d.store)
-	mcp.AddSendCharacterMail(s, d.openESI, d.store)
-	mcp.AddCreateCharacterMailLabel(s, d.openESI, d.store)
-	mcp.AddUpdateCharacterMail(s, d.openESI, d.store)
-	mcp.AddDeleteCharacterMail(s, d.openESI, d.store)
-	mcp.AddDeleteCharacterMailLabel(s, d.openESI, d.store)
-}
-
 // addUserInterfaceTools registers the in-game user interface tools.
 func addUserInterfaceTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddSetAutopilotWaypoint(s, d.openESI, d.store)
