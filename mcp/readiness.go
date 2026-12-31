@@ -15,6 +15,9 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 )
 
+// now is overridable in tests.
+var now = time.Now
+
 // hullClassGroups are the ship groups list_character_capabilities and
 // get_logistics_overview report flyable hulls for, and compare_haul_hulls
 // compares by default: the ones that matter when moving cargo, capitals and

@@ -950,16 +950,6 @@ func (s *Service) UniverseStructure(ctx context.Context, in GetInput) (UniverseS
 
 // --- saved structures ---
 
-// wordedError is an error whose text names an input, so each adapter words it
-// with its own name for the input. Its Error() is the text as MCP words it.
-type wordedError struct {
-	text func(n operation.Names) string
-}
-
-func (e wordedError) Error() string { return e.text(operation.NamesFrom(context.Background())) }
-
-func (e wordedError) ErrorFor(n operation.Names) string { return e.text(n) }
-
 // SaveInput is save_structure's input.
 type SaveInput struct {
 	ID              int64    `json:"id" jsonschema:"the NPC station or Upwell structure ID"`
@@ -989,9 +979,9 @@ func (s *Service) facts(ctx context.Context, id int64, characterID int32) (confi
 		return out, nil
 	}
 	if characterID == 0 {
-		return config.Structure{}, operation.BadInput(wordedError{text: func(n operation.Names) string {
+		return config.Structure{}, operation.BadInput(operation.NewWorded(func(n operation.Names) string {
 			return fmt.Sprintf("%d isn't an NPC station, so it's read as an Upwell structure, which needs %s: a logged-in character with docking access", id, n.Input("save_structure", "characterId"))
-		}})
+		}))
 	}
 	client, err := s.openCharacter(ctx, characterID)
 	if err != nil {
@@ -1056,9 +1046,9 @@ func (s *Service) Save(ctx context.Context, in SaveInput) (SaveOutput, error) {
 		return SaveOutput{}, operation.BadInput(errors.New("save structure: id is required"))
 	}
 	if in.CloneBay != "" && !config.ValidCloneBayStatus(in.CloneBay) {
-		return SaveOutput{}, operation.BadInput(wordedError{text: func(n operation.Names) string {
+		return SaveOutput{}, operation.BadInput(operation.NewWorded(func(n operation.Names) string {
 			return fmt.Sprintf("save structure: %s must be yes, no or unknown, not %q", n.Input("save_structure", "cloneBay"), in.CloneBay)
-		}})
+		}))
 	}
 	cfg, err := s.store.Load()
 	if err != nil {
@@ -1078,6 +1068,11 @@ func (s *Service) Save(ctx context.Context, in SaveInput) (SaveOutput, error) {
 	facts, factsErr := s.facts(ctx, in.ID, in.CharacterID)
 	if factsErr == nil {
 		s.name(ctx, &facts)
+	}
+	// A cancelled call saves nothing: its failed lookups say nothing about
+	// the structure, so they are no reason to keep the saved facts.
+	if err := ctx.Err(); err != nil {
+		return SaveOutput{}, fmt.Errorf("save structure %d: %w", in.ID, err)
 	}
 	// The lookups above go over the network, so the entry is merged into
 	// whatever is saved now, under Update's lock, rather than saved over
@@ -1207,6 +1202,10 @@ func (s *Service) ListSaved(ctx context.Context, in ListSavedInput) (ListSavedOu
 			}
 		}
 	}
+	// A cancelled call records nothing and isn't a result.
+	if err := ctx.Err(); err != nil {
+		return ListSavedOutput{}, fmt.Errorf("list structures: read jump clones: %w", err)
+	}
 	// The clone lookups above go over the network, so proved clone bays are
 	// recorded on whatever is saved now, under Update's lock, rather than
 	// saved over anything written meanwhile.
@@ -1242,6 +1241,10 @@ func (s *Service) ListSaved(ctx context.Context, in ListSavedInput) (ListSavedOu
 				if refused >= maxDockingRefusals {
 					check.Access, check.Detail = "not_checked", fmt.Sprintf("not checked: ESI had already refused %d docking lookups in this call", maxDockingRefusals)
 				} else if err := s.lookUp(ctx, id, st.ID); err != nil {
+					// A cancelled lookup isn't a refusal by ESI.
+					if ctx.Err() != nil {
+						return ListSavedOutput{}, fmt.Errorf("check docking for character %d at structure %d: %w", id, st.ID, ctx.Err())
+					}
 					check.Access, check.Detail = "unknown", operation.ErrorText(err, names)
 					// A missing scope is the character's, not a refusal by ESI,
 					// and a request that was never sent doesn't count against
@@ -1277,7 +1280,8 @@ func (s *Service) Delete(_ context.Context, in DeleteInput) (DeletedOutput, erro
 	if _, err := s.store.Update(func(cfg *config.Config) error {
 		st, _ := cfg.Structure(in.ID)
 		name = st.Name
-		return cfg.DeleteStructure(in.ID)
+		// Fails only for an ID that isn't saved.
+		return operation.BadInput(cfg.DeleteStructure(in.ID))
 	}); err != nil {
 		return DeletedOutput{}, err
 	}

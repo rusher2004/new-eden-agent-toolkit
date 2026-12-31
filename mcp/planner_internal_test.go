@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/industry"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
 
 // errNotFaked is what a fake ESI call no test set up returns, the way a
@@ -47,12 +50,9 @@ type fakeESI struct {
 	fakeIndustrySystemsESI
 	fakeMarketOrdersESI
 	fakeMarketPricesESI
-	fakePublicContractItemsESI
-	fakePublicContractsESI
 	fakeSovereigntySystemsESI
 	fakeStructureMarketOrdersESI
 	fakeUniverseNamesESI
-	fakeUniverseStructureESI
 	fakeUniverseSystemKillsESI
 }
 
@@ -139,16 +139,6 @@ func addESILayer(p *planner, layer func(characterID int32, f *fakeESI)) {
 		f := c.(fakeESI)
 		layer(characterID, &f)
 		return f, nil
-	}
-}
-
-// addPublicESILayer does the same for p's public client.
-func addPublicESILayer(p *planner, layer func(f *fakeESI)) {
-	prev := p.openPublicESI
-	p.openPublicESI = func() plannerPublicClient {
-		f := prev().(fakeESI)
-		layer(&f)
-		return f
 	}
 }
 
@@ -258,6 +248,7 @@ func TestPlannerReads_ReportUnopenableClients(t *testing.T) {
 	wantErr := errors.New("no refresh token")
 	p.openESI = failOpenESI(wantErr)
 	ctx := context.Background()
+	structureHub := config.HubProfile{StationID: 1049345291823, Kind: config.HubStructure, ReadVia: &config.NamedID{ID: int64(testPilot)}}
 	for name, tt := range map[string]struct {
 		read func() error
 		want string
@@ -269,14 +260,68 @@ func TestPlannerReads_ReportUnopenableClients(t *testing.T) {
 		"corporation jobs":       {func() error { _, err := p.findJob(ctx, testPilot, testCorp, 1); return err }, "corporation jobs"},
 		"implants":               {func() error { _, _, err := p.implantRefiningBonus(ctx, testPilot); return err }, "implants"},
 		"contacts":               {func() error { _, err := p.badStandingAlliances(ctx, testPilot); return err }, "character contacts"},
-		"structure market":       {func() error { _, err := p.structureOrders(ctx, testPilot, 1049345291823); return err }, "read structure 1049345291823's market through character"},
-		"structure":              {func() error { _, err := p.hubFacts(ctx, 1049345291823, testPilot); return err }, "read structure 1049345291823 through character"},
+		"structure market":       {func() error { _, err := p.prices.HubBooks(ctx, structureHub, []int64{34}); return err }, "read structure 1049345291823's market through character"},
 	} {
 		err := tt.read()
 		if !errors.Is(err, wantErr) || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: err = %v, want %q wrapping %v", name, err, tt.want, wantErr)
 		}
 	}
+}
+
+// The planners read a structure hub's market through the character the call
+// names for another job (refiner, builder), unless the hub remembers its own.
+func TestPlanners_ReadStructureHubsThroughTheirCharacterOrReadVia(t *testing.T) {
+	const remembered = testPilot + 1
+	store, p := industryTestEnv(t)
+	var asked []int32
+	p.openPublicESI = openFakePublicESI(fakeIndustryESI())
+	p.openESI = openFakeESIFor(func(id int32) fakeESI {
+		f := fakeIndustryESI()
+		f.structureMarketOrders = func(context.Context, int64, int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error) {
+			asked = append(asked, id)
+			return nil, 0, errors.New("403 Forbidden")
+		}
+		return f
+	})
+	if _, err := store.Update(func(cfg *config.Config) error {
+		cfg.UpsertFacilityProfile(config.FacilityProfile{Name: "Home Sotiyo", Kind: industry.KindUpwell, StructureType: 35827, SystemID: 30001324, Services: []string{"manufacturing", "capital_shipyard"}})
+		cfg.UpsertFacilityProfile(config.FacilityProfile{Name: "Home Tatara", Kind: industry.KindUpwell, StructureType: 35836, SystemID: 30001324, Services: []string{"reprocessing"}})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	calls := map[string]func() error{
+		"solve_ore_mix": func() error {
+			_, _, err := solveOreMixHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil,
+				SolveOreMixInput{Minerals: []trade.ItemInput{{TypeID: 34, Quantity: 1}}, RefinerID: testPilot, Facility: "Home Tatara", Hub: "Amamake"})
+			return err
+		},
+		"plan_build": func() error {
+			_, _, err := planBuildHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil,
+				PlanBuildInput{CharacterID: testPilot, CorporationID: testCorp, Product: "Capital Siege Array", Facility: "Home Sotiyo", IgnoreStock: true, Hub: "Amamake"})
+			return err
+		},
+	}
+	check := func(want int32) {
+		t.Helper()
+		for name, call := range calls {
+			asked = nil
+			if err := call(); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("market through character %d ", want)) || !slices.Equal(asked, []int32{want}) {
+				t.Errorf("%s: err = %v, asked %v, want one refused read through %d", name, err, asked, want)
+			}
+		}
+	}
+	check(testPilot)
+	if _, err := store.Update(func(cfg *config.Config) error {
+		hub, _ := cfg.HubProfile("Amamake")
+		hub.ReadVia = &config.NamedID{ID: int64(remembered), Name: "Remembered"}
+		cfg.UpsertHubProfile(hub)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check(remembered)
 }
 
 // A contact list that can't be read leaves the hostile alliances of the
@@ -373,32 +418,6 @@ func (f fakeCharacterAffiliationsESI) CharacterAffiliations(ctx context.Context,
 		return nil, errNotFaked
 	}
 	return f.characterAffiliations(ctx, characterIDs)
-}
-
-// fakePublicContractsESI fakes the call contract.ListPublic makes; a nil
-// publicContracts fails as an unfaked call.
-type fakePublicContractsESI struct {
-	publicContracts func(ctx context.Context, regionID int64, page int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error)
-}
-
-func (f fakePublicContractsESI) PublicContracts(ctx context.Context, regionID int64, page int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error) {
-	if f.publicContracts == nil {
-		return nil, 0, errNotFaked
-	}
-	return f.publicContracts(ctx, regionID, page)
-}
-
-// fakePublicContractItemsESI fakes the call contract.PublicItems makes; a nil
-// publicContractItems fails as an unfaked call.
-type fakePublicContractItemsESI struct {
-	publicContractItems func(ctx context.Context, contractID int64, page int32) ([]esiapi.ContractsPublicItemsContractIdGetInner, int32, error)
-}
-
-func (f fakePublicContractItemsESI) PublicContractItems(ctx context.Context, contractID int64, page int32) ([]esiapi.ContractsPublicItemsContractIdGetInner, int32, error) {
-	if f.publicContractItems == nil {
-		return nil, 0, errNotFaked
-	}
-	return f.publicContractItems(ctx, contractID, page)
 }
 
 // fakeSovereigntySystemsESI fakes the sovereignty map call route planning
@@ -571,18 +590,6 @@ func (f fakeCorporationAssetNamesESI) CorporationAssetNames(ctx context.Context,
 	return f.corporationAssetNames(ctx, corporationID, itemIDs)
 }
 
-// fakeUniverseStructureESI fakes universeStructureESI; a nil universeStructureDetail fails as an unfaked call.
-type fakeUniverseStructureESI struct {
-	universeStructureDetail func(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error)
-}
-
-func (f fakeUniverseStructureESI) UniverseStructureDetail(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error) {
-	if f.universeStructureDetail == nil {
-		return nil, errNotFaked
-	}
-	return f.universeStructureDetail(ctx, structureID)
-}
-
 // fakeUniverseSystemKillsESI fakes the UniverseSystemKills call universe.ListSystemKills makes; a nil universeSystemKills fails as an unfaked call.
 type fakeUniverseSystemKillsESI struct {
 	universeSystemKills func(ctx context.Context) ([]esiapi.UniverseSystemKillsGetInner, error)
@@ -605,4 +612,40 @@ func (f fakeUniverseNamesESI) UniverseNamesByID(ctx context.Context, ids []int64
 		return nil, errNotFaked
 	}
 	return f.universeNamesByID(ctx, ids)
+}
+
+// fakeMarketPricesESI fakes plannerPricesESI; a nil marketPrices fails as an unfaked call.
+type fakeMarketPricesESI struct {
+	marketPrices func(ctx context.Context) ([]esiapi.MarketsPricesGetInner, error)
+}
+
+func (f fakeMarketPricesESI) MarketPrices(ctx context.Context) ([]esiapi.MarketsPricesGetInner, error) {
+	if f.marketPrices == nil {
+		return nil, errNotFaked
+	}
+	return f.marketPrices(ctx)
+}
+
+// fakeMarketOrdersESI fakes plannerOrdersESI; a nil marketOrders fails as an unfaked call.
+type fakeMarketOrdersESI struct {
+	marketOrders func(ctx context.Context, regionID int64, orderType string, typeID int64, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error)
+}
+
+func (f fakeMarketOrdersESI) MarketOrders(ctx context.Context, regionID int64, orderType string, typeID int64, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error) {
+	if f.marketOrders == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.marketOrders(ctx, regionID, orderType, typeID, page)
+}
+
+// fakeStructureMarketOrdersESI fakes plannerStructureOrdersESI; a nil structureMarketOrders fails as an unfaked call.
+type fakeStructureMarketOrdersESI struct {
+	structureMarketOrders func(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error)
+}
+
+func (f fakeStructureMarketOrdersESI) StructureMarketOrders(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error) {
+	if f.structureMarketOrders == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.structureMarketOrders(ctx, structureID, page)
 }

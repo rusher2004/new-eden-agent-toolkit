@@ -176,3 +176,35 @@ func TestErrorText_RewordsWrappedError(t *testing.T) {
 		t.Errorf("plain = %q, want boom", got)
 	}
 }
+
+// flagNames words an input as the CLI does, with a flag.
+type flagNames struct{ fakeNames }
+
+func (flagNames) Input(_, _ string) string { return "--character" }
+
+func TestNewWorded_WordsForEachAdapter(t *testing.T) {
+	w := operation.NewWorded(func(n operation.Names) string { return "run " + n.Op("add_character") + " first" })
+	if got, want := w.Error(), "run add_character first"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	// BadInput and wrapping keep it rewordable.
+	err := fmt.Errorf("save: %w", operation.BadInput(w))
+	if got, want := err.Error(), "save: run add_character first"; got != want {
+		t.Errorf("wrapped Error() = %q, want %q", got, want)
+	}
+	if got, want := operation.ErrorText(err, fakeNames{}), "save: run <add_character> first"; got != want {
+		t.Errorf("ErrorText = %q, want %q", got, want)
+	}
+	if !errors.Is(err, operation.ErrInvalidInput) {
+		t.Error("the bad input mark is lost")
+	}
+}
+
+func TestInputAnyForm(t *testing.T) {
+	if got, want := operation.InputAnyForm(operation.NamesFrom(context.Background()), "save", "characterId"), "characterId"; got != want {
+		t.Errorf("field name = %q, want %q", got, want)
+	}
+	if got, want := operation.InputAnyForm(flagNames{}, "save", "characterId"), "--character, or characterId in the --json input"; got != want {
+		t.Errorf("flag = %q, want %q", got, want)
+	}
+}

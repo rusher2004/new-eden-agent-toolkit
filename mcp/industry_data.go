@@ -8,6 +8,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
 
 // Skill type IDs used by the planning tools (verified against the SDE
@@ -116,7 +117,7 @@ func modifierSources(raw []sde.IndustryModifierSource) []industry.ModifierSource
 // facility resolves a saved profile into an industry.Facility using SDE
 // structure and rig data.
 func (p *planner) facility(ctx context.Context, prof config.FacilityProfile) (industry.Facility, error) {
-	sys, err := p.system(ctx, prof.SystemID)
+	sys, err := p.System(ctx, prof.SystemID)
 	if err != nil {
 		return industry.Facility{}, fmt.Errorf("facility %q: %w", prof.Name, err)
 	}
@@ -191,14 +192,14 @@ func (p *planner) adjustedPrices(ctx context.Context) (map[int64]float64, error)
 	if p.adjusted != nil {
 		return p.adjusted, nil
 	}
-	raw, err := listMarketPrices(ctx, p.openPublicESI())
+	raw, err := trade.Prices(ctx, p.openPublicESI())
 	if err != nil {
 		return nil, fmt.Errorf("adjusted prices: %w", err)
 	}
 	p.adjusted = make(map[int64]float64, len(raw))
 	for _, r := range raw {
 		if r.AdjustedPrice != nil {
-			p.adjusted[r.TypeId] = *r.AdjustedPrice
+			p.adjusted[r.TypeID] = *r.AdjustedPrice
 		}
 	}
 	return p.adjusted, nil

@@ -16,6 +16,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 )
 
@@ -41,27 +42,6 @@ func (p *planner) jumpDrive(ctx context.Context, shipTypeID int64) (nav.JumpDriv
 		FuelTypeID: int64(attrs[sde.AttrJumpDriveConsumptionType]), SkillBonusPerLevel: attrs[sde.AttrJumpFreighterFuelBonus],
 		FatigueMultiplier: attrs[sde.AttrJumpFatigueMultiplier],
 	}, nil
-}
-
-func (p *planner) routeGraph(ctx context.Context) (*nav.RouteGraph, error) {
-	if p.graph != nil {
-		return p.graph, nil
-	}
-	sys, err := p.sde.RoutingSystems(ctx, p.ua())
-	if err != nil {
-		return nil, err
-	}
-	gates, err := p.sde.StargateConnections(ctx, p.ua())
-	if err != nil {
-		return nil, err
-	}
-	rs := make([]nav.RouteSystem, len(sys))
-	for i, s := range sys {
-		rs[i] = nav.RouteSystem{ID: s.ID, Name: s.Name, ConstellationID: s.ConstellationID, RegionID: s.RegionID, RegionName: s.RegionName,
-			Security: s.Security, Pos: nav.Position{X: s.X, Y: s.Y, Z: s.Z}, HasNPCStation: s.HasNPCStation}
-	}
-	p.graph = nav.NewRouteGraph(rs, gates)
-	return p.graph, nil
 }
 
 // routePrefs resolves saved preferences into system sets, fetching
@@ -230,10 +210,10 @@ func (p *planner) resolvePrefs(ctx context.Context, in RoutePrefsInput) (config.
 		return out, fmt.Errorf("maxGates must be 0 (no gates) or more, or omitted for no limit, not %d", *in.MaxGates)
 	}
 	var err error
-	if out.AvoidSystems, err = p.systemIDs(ctx, in.AvoidSystems); err != nil {
+	if out.AvoidSystems, err = p.SystemIDs(ctx, in.AvoidSystems); err != nil {
 		return out, err
 	}
-	if out.Midpoints, err = p.systemIDs(ctx, in.Midpoints); err != nil {
+	if out.Midpoints, err = p.SystemIDs(ctx, in.Midpoints); err != nil {
 		return out, err
 	}
 	cons, regs := map[string]int64{}, map[string]int64{}
@@ -448,7 +428,7 @@ func (p *planner) planRoute(ctx context.Context, prof config.HaulProfile, from, 
 	if err != nil {
 		return PlanJumpRouteOutput{}, nil, nav.RouteRequest{}, err
 	}
-	g, err := p.routeGraph(ctx)
+	g, err := p.RouteGraph(ctx)
 	if err != nil {
 		return PlanJumpRouteOutput{}, nil, nav.RouteRequest{}, err
 	}
@@ -521,11 +501,11 @@ func planJumpRouteHandler[C plannerClient, P plannerPublicClient](userAgent stri
 		if !ok {
 			return nil, PlanJumpRouteOutput{}, fmt.Errorf("no haul profile named %q", in.HaulProfile)
 		}
-		ends, err := p.systemIDs(ctx, []string{in.From, in.To})
+		ends, err := p.SystemIDs(ctx, []string{in.From, in.To})
 		if err != nil {
 			return nil, PlanJumpRouteOutput{}, err
 		}
-		pinned, err := p.systemIDs(ctx, in.Waypoints)
+		pinned, err := p.SystemIDs(ctx, in.Waypoints)
 		if err != nil {
 			return nil, PlanJumpRouteOutput{}, err
 		}
@@ -729,7 +709,7 @@ func (p *planner) haulPlanWith(ctx context.Context, profs []config.HaulProfile, 
 			if out.ReturnRoute != nil {
 				back := oreq
 				back.From, back.To = to, from
-				og, err := p.routeGraph(ctx)
+				og, err := p.RouteGraph(ctx)
 				if err != nil {
 					return out, err
 				}
@@ -833,13 +813,13 @@ func planHaulHandler[C plannerClient, P plannerPublicClient](userAgent string, o
 		if err != nil {
 			return nil, PlanHaulOutput{}, err
 		}
-		ends, err := p.systemIDs(ctx, []string{in.From, in.To})
+		ends, err := p.SystemIDs(ctx, []string{in.From, in.To})
 		if err != nil {
 			return nil, PlanHaulOutput{}, err
 		}
-		var items []ItemInput
+		var items []trade.ItemInput
 		for _, it := range in.Items {
-			items = append(items, ItemInput{Name: it.Name, Quantity: it.Quantity})
+			items = append(items, trade.ItemInput{Name: it.Name, Quantity: it.Quantity})
 		}
 		tq, err := p.resolveItems(ctx, items)
 		if err != nil {
@@ -887,7 +867,7 @@ func portionFor(b sde.TypeBasic) int64 {
 
 // namedRoute builds a saved route from system names, in order.
 func (p *planner) namedRoute(ctx context.Context, name string, systems []string) (config.Route, error) {
-	ids, err := p.systemIDs(ctx, systems)
+	ids, err := p.SystemIDs(ctx, systems)
 	if err != nil {
 		return config.Route{}, err
 	}

@@ -49,6 +49,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
 )
@@ -367,6 +368,43 @@ func (fakeMemberESI) UniverseStructureDetail(_ context.Context, id int64) (*esia
 	}, nil
 }
 
+func marketIssued() time.Time { return time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC) }
+
+func (fakeMemberESI) CharacterMarketOrders(context.Context) ([]esiapi.CharactersCharacterIdOrdersGetInner, error) {
+	return []esiapi.CharactersCharacterIdOrdersGetInner{{
+		Duration: 90, Issued: marketIssued(), LocationId: 60003760, OrderId: 101, Price: 5.5, Range: "region",
+		RegionId: 10000002, TypeId: 34, VolumeRemain: 5, VolumeTotal: 10,
+	}}, nil
+}
+
+func (fakeMemberESI) CharacterMarketOrderHistory(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdOrdersHistoryGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdOrdersHistoryGetInner{{
+		Duration: 90, Issued: marketIssued(), LocationId: 60003760, OrderId: 102, Price: 5.5, Range: "region",
+		RegionId: 10000002, State: "expired", TypeId: 34, VolumeTotal: 10,
+	}}, 3, nil
+}
+
+func (fakeMemberESI) CorporationMarketOrders(_ context.Context, _ int64, page int32) ([]esiapi.CorporationsCorporationIdOrdersGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdOrdersGetInner{{
+		Duration: 90, Issued: marketIssued(), IssuedBy: 9, LocationId: 60003760, OrderId: 103, Price: 5.5, Range: "region",
+		RegionId: 10000002, TypeId: 34, VolumeRemain: 5, VolumeTotal: 10, WalletDivision: 1,
+	}}, 2, nil
+}
+
+func (fakeMemberESI) CorporationMarketOrderHistory(_ context.Context, _ int64, page int32) ([]esiapi.CorporationsCorporationIdOrdersHistoryGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdOrdersHistoryGetInner{{
+		Duration: 90, Issued: marketIssued(), LocationId: 60003760, OrderId: 104, Price: 5.5, Range: "region",
+		RegionId: 10000002, State: "cancelled", TypeId: 34, VolumeTotal: 10, WalletDivision: 2,
+	}}, 1, nil
+}
+
+func (fakeMemberESI) StructureMarketOrders(_ context.Context, _ int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error) {
+	return []esiapi.MarketsStructuresStructureIdGetInner{{
+		Duration: 90, Issued: marketIssued(), LocationId: 1000000000001, MinVolume: 1, OrderId: 105, Price: 12.5, Range: "station",
+		TypeId: 34, VolumeRemain: 250, VolumeTotal: 1000,
+	}}, 2, nil
+}
+
 func (fakeMemberESI) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
 	home := int64(60003760)
 	return &esiapi.CharactersCharacterIdClonesGet{
@@ -632,6 +670,101 @@ func (onePilot) Update(func(*config.Config) error) ([]config.Change, error) {
 	return nil, errors.New("this test saves nothing")
 }
 
+// marketOps builds the trade operations over fakes that record which client
+// each call opened.
+func marketOps(t *testing.T) (ops []operation.Operation, opened *[]int32) {
+	t.Helper()
+	opened = new([]int32)
+	open := func(_ context.Context, id int32) (fakeMemberESI, error) {
+		*opened = append(*opened, id)
+		return fakeMemberESI{}, nil
+	}
+	return trade.New(open, func() fakePublicESI { return fakePublicESI{} }, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(), opened
+}
+
+// market orders is one command for four operations: --region reads a
+// region's order book (public), --character the character's own orders, and
+// --corporation the corporation's, as the acting --character.
+func TestCLI_MarketOrdersOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		want       string
+		wantOpened []int32
+	}{
+		{"region", []string{"--region", "10000002", "--order-type", "buy"}, `"orderId":106`, nil},
+		{"character", []string{"--character", "7"}, `"orderId":101`, []int32{7}},
+		{"corporation", []string{"--corporation", "2", "--character", "7"}, `"orderId":103`, []int32{7}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, opened := marketOps(t)
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"market", "orders"}, tc.args...)...)
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("output %s lacks %s", got, tc.want)
+			}
+			if !slices.Equal(*opened, tc.wantOpened) {
+				t.Errorf("opened clients for %v, want %v", *opened, tc.wantOpened)
+			}
+		})
+	}
+}
+
+// Two owners, or none, is a usage error naming the flags, before any client
+// is opened.
+func TestCLI_MarketOrdersWithTwoOwnersOrNoneIsUsageError(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		names []string
+	}{
+		{"region and corporation", []string{"--region", "10000002", "--order-type", "buy", "--corporation", "2", "--character", "7"}, []string{"--region"}},
+		{"no owner", nil, []string{"--character", "--corporation", "--region"}},
+		{"no owner, a page", []string{"--page", "2"}, []string{"--character", "--corporation", "--region"}},
+		{"corporation without the acting character", []string{"--corporation", "2"}, []string{"--character"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, opened := marketOps(t)
+			stdout, stderr, code := exitOf(t, ops, append([]string{"market", "orders"}, tc.args...)...)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d, stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			for _, want := range tc.names {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %s", stderr, want)
+				}
+			}
+			if len(*opened) != 0 {
+				t.Errorf("opened clients for %v, want none", *opened)
+			}
+		})
+	}
+}
+
+// market order-history is one command for two operations, --character or
+// --corporation with the acting --character.
+func TestCLI_MarketOrderHistoryOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"character", []string{"--character", "7"}, `"orderId":102`},
+		{"corporation", []string{"--corporation", "2", "--character", "7"}, `"orderId":104`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, _ := marketOps(t)
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"market", "order-history"}, tc.args...)...)
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("output %s lacks %s", got, tc.want)
+			}
+		})
+	}
+	ops, _ := marketOps(t)
+	if _, stderr, code := exitOf(t, ops, "market", "order-history"); code != 2 || !strings.Contains(stderr, "--character") || !strings.Contains(stderr, "--corporation") {
+		t.Errorf("no owner: exit %d, stderr %q, want 2 naming both flags", code, stderr)
+	}
+}
+
 // Operations of every migrated area, through the real command table and
 // mcp.Register over the same fakes, return byte-for-byte the same JSON.
 // Results whose text is worded per adapter (list_characters' account
@@ -663,6 +796,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
+		trade.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 
@@ -813,6 +947,22 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"structure public --filter market", "list_universe_structures", map[string]any{"filter": "market"}, `"ids":[1000000000002]`},
 		{"structure get --structure 1000000000001 --character 7", "get_universe_structure",
 			map[string]any{"structureId": 1000000000001, "characterId": 7}, `"name":"Structure 1000000000001"`},
+		{"market orders --character 7", "list_character_market_orders", map[string]any{"characterId": 7},
+			`"orders":[{"duration":90,"isCorporation":false,"issued":"2026-07-01T12:00:00Z","locationId":60003760,"orderId":101,`},
+		{"market orders --corporation 2 --character 7 --page 2", "list_corporation_market_orders",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 2}, `"issuedBy":9`},
+		{"market orders --region 10000002 --order-type buy --type 34", "list_market_orders",
+			map[string]any{"regionId": 10000002, "orderType": "buy", "typeId": 34}, `"systemName":"system 30000142"`},
+		{"market structure --structure 1000000000001 --character 7", "list_structure_market_orders",
+			map[string]any{"structureId": 1000000000001, "characterId": 7}, `"orderId":105`},
+		{"market order-history --character 7", "list_character_market_order_history", map[string]any{"characterId": 7}, `"state":"expired"`},
+		{"market order-history --corporation 2 --character 7", "list_corporation_market_order_history",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"walletDivision":2`},
+		{"market history --region 10000002 --type 34", "get_market_history", map[string]any{"regionId": 10000002, "typeId": 34}, `"date":"2026-07-20"`},
+		{"market prices", "list_market_prices", map[string]any{}, `"typeName":"type 34"`},
+		{"market groups", "list_market_groups", map[string]any{}, `"marketGroupIds":[1,2,3]`},
+		{"market group --market-group 9", "get_market_group", map[string]any{"marketGroupId": 9}, `"name":"Ammo \u0026 Charges"`},
+		{"market types --region 10000002", "list_market_types", map[string]any{"regionId": 10000002}, `"typeNames":["type 34","type 35"]`},
 		{"universe station get --station 1", "get_universe_station", map[string]any{"stationId": 1}, `"name":"Station (SDE)"`},
 		{"universe station get --station 2", "get_universe_station", map[string]any{"stationId": 2}, `"services":["market"]`},
 		{"universe ancestry list", "list_universe_ancestries", map[string]any{}, `"name":"Liberal Holders"`},
@@ -1008,6 +1158,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
+		trade.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
 	)
 	for _, tc := range []struct {
@@ -1024,6 +1175,12 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"incursion list", `"stagingSolarSystemId":30000001`},
 		{"insurance prices", `"name":"Standard"`},
 		{"killmail get --killmail 5 --killmail-hash abc", `"killmailId":5`},
+		{"market prices", `"typeName":"type 34"`},
+		{"market history --region 10000002 --type 34", `"volume":1000`},
+		{"market groups", `"marketGroupIds":[1,2,3]`},
+		{"market group --market-group 9", `"parentGroupId":1`},
+		{"market types --region 10000002", `"totalPages":7`},
+		{"market orders --region 10000002 --order-type sell", `"orderId":106`},
 		{"structure public", `"ids":[1000000000001,1000000000002]`},
 		{"structure public --filter manufacturing_basic", `"ids":[1000000000001,1000000000002]`},
 		{"universe region list", `"ids":[10000002,10000043]`},
@@ -3036,6 +3193,33 @@ func (fakePublicESI) UniverseIDsByName(_ context.Context, names []string) (*esia
 	id, name := int64(30000142), names[0]
 	return &esiapi.UniverseIdsPost{Systems: []esiapi.UniverseIdsPostSystemsInner{{Id: &id, Name: &name}}}, nil
 }
+func (fakePublicESI) MarketGroups(context.Context) ([]int64, error) { return []int64{1, 2, 3}, nil }
+
+func (fakePublicESI) MarketGroup(_ context.Context, id int64) (*esiapi.MarketsGroupsMarketGroupIdGet, error) {
+	parent := int64(1)
+	return &esiapi.MarketsGroupsMarketGroupIdGet{MarketGroupId: id, Name: "Ammo & Charges", Description: "Things that go bang", ParentGroupId: &parent, Types: []int64{10, 11}}, nil
+}
+
+func (fakePublicESI) MarketPrices(context.Context) ([]esiapi.MarketsPricesGetInner, error) {
+	adjusted, average := 306.11, 306.29
+	return []esiapi.MarketsPricesGetInner{{AdjustedPrice: &adjusted, AveragePrice: &average, TypeId: 34}}, nil
+}
+
+func (fakePublicESI) MarketHistory(context.Context, int64, int64) ([]esiapi.MarketsRegionIdHistoryGetInner, error) {
+	return []esiapi.MarketsRegionIdHistoryGetInner{{Average: 5.5, Date: "2026-07-20", Highest: 6, Lowest: 5, OrderCount: 10, Volume: 1000}}, nil
+}
+
+func (fakePublicESI) MarketOrders(_ context.Context, _ int64, _ string, _ int64, _ int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error) {
+	return []esiapi.MarketsRegionIdOrdersGetInner{{
+		Duration: 90, IsBuyOrder: true, Issued: marketIssued(), LocationId: 60003760, MinVolume: 1, OrderId: 106, Price: 5.55,
+		Range: "region", SystemId: 30000142, TypeId: 34, VolumeRemain: 500, VolumeTotal: 1000,
+	}}, 5, nil
+}
+
+func (fakePublicESI) MarketTypes(context.Context, int64, int32) ([]int64, int32, error) {
+	return []int64{34, 35}, 7, nil
+}
+
 func (fakePublicESI) UniverseStructures(_ context.Context, filter string) ([]int64, error) {
 	if filter == "market" {
 		return []int64{1000000000002}, nil
@@ -3093,14 +3277,28 @@ func (fakeStructureSDE) TypeBasics(_ context.Context, _ string, ids []int64) (ma
 }
 
 func (fakeStructureSDE) RoutingSystems(context.Context, string) ([]sde.RoutingSystem, error) {
-	return []sde.RoutingSystem{{ID: 30000142, Name: "Jita"}, {ID: 30002187, Name: "Amarr"}}, nil
+	return []sde.RoutingSystem{{ID: 30000142, Name: "Jita", RegionID: 10000002, RegionName: "The Forge", Security: 0.945913}, {ID: 30002187, Name: "Amarr", RegionID: 10000043, RegionName: "Domain", Security: 1}}, nil
 }
+
+func (fakeStructureSDE) TypesByName(_ context.Context, _ string, names []string) (map[string]int64, error) {
+	out := map[string]int64{}
+	if slices.Contains(names, "Tritanium") {
+		out["Tritanium"] = 34
+	}
+	return out, nil
+}
+
+func (fakeStructureSDE) StargateConnections(context.Context, string) ([][2]int64, error) {
+	return [][2]int64{{30000142, 30002187}}, nil
+}
+
+// fakeRouting is the planners' own routing over fakeStructureSDE.
+func fakeRouting() *mcp.Routing { return mcp.NewRouting("test-agent", fakeStructureSDE{}) }
 
 // The saved-structure commands and tools write the same records: through both
 // adapters, over separate config directories, every result is byte-for-byte
 // the same and so is the structures.yaml they leave.
 func TestCLIAndMCPWriteTheSameStructureRecords(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
 	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
 	public := func() fakePublicESI { return fakePublicESI{} }
 	clock := func() time.Time { return time.Date(2026, 11, 20, 15, 4, 5, 0, time.UTC) }
@@ -3142,6 +3340,14 @@ func TestCLIAndMCPWriteTheSameStructureRecords(t *testing.T) {
 			}
 		})
 	}
+	// An ID that isn't saved is a usage error (exit 2), in the same words.
+	const gone = "no saved structure with ID 60003760"
+	if got := errorThroughCLIWithExit(t, cliOps, 2, "structure", "saved", "delete", "--id", "60003760"); got != gone {
+		t.Errorf("CLI error %q, want %q", got, gone)
+	}
+	if got := errorThroughMCP(t, mcpOps, "delete_structure", map[string]any{"id": 60003760}); got != gone {
+		t.Errorf("MCP error %q, want %q", got, gone)
+	}
 	fromCLI, err := os.ReadFile(filepath.Join(cliDir, "structures.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -3155,5 +3361,165 @@ func TestCLIAndMCPWriteTheSameStructureRecords(t *testing.T) {
 	}
 	if !strings.Contains(string(fromCLI), "60008494") || strings.Contains(string(fromCLI), "60003760") {
 		t.Errorf("structures.yaml = %s, want only the station that wasn't deleted", fromCLI)
+	}
+}
+
+// hubMarketESI answers a region's order book with one sell order at the
+// region's hub for every type, and has one public contract at Jita 4-4.
+type hubMarketESI struct{ fakePublicESI }
+
+func (hubMarketESI) MarketOrders(_ context.Context, regionID int64, orderType string, typeID int64, _ int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error) {
+	station, ok := map[int64]int64{10000002: 60003760, 10000043: 60008494}[regionID]
+	if !ok || orderType == "buy" {
+		return nil, 1, nil
+	}
+	return []esiapi.MarketsRegionIdOrdersGetInner{{TypeId: typeID, Price: float64(typeID), VolumeRemain: 100, LocationId: station}}, 1, nil
+}
+
+func (hubMarketESI) PublicContracts(context.Context, int64, int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error) {
+	price, station := 2e9, int64(60003760)
+	return []esiapi.ContractsPublicRegionIdGetInner{{ContractId: 1, Type: "item_exchange", Price: &price, StartLocationId: &station}}, 1, nil
+}
+
+func (hubMarketESI) PublicContractItems(context.Context, int64, int32) ([]esiapi.ContractsPublicItemsContractIdGetInner, int32, error) {
+	return []esiapi.ContractsPublicItemsContractIdGetInner{{TypeId: 28846, Quantity: 1, IsIncluded: true}}, 1, nil
+}
+
+// hubOps builds the trade operations over a real config store in a new
+// directory, with character 7 logged in, and returns the directory.
+func hubOps(t *testing.T) ([]operation.Operation, string) {
+	t.Helper()
+	dir := t.TempDir()
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}); err != nil {
+		t.Fatal(err)
+	}
+	clock := func() time.Time { return time.Date(2026, 11, 20, 15, 4, 5, 0, time.UTC) }
+	return trade.New(func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil },
+		func() hubMarketESI { return hubMarketESI{} }, store, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", clock).Operations(), dir
+}
+
+// The trade hub commands and tools answer the same and leave the same
+// hubs.yaml: through both adapters, over separate config directories, every
+// result and then the file are byte-for-byte the same.
+func TestCLIAndMCPUseTheSameTradeHubs(t *testing.T) {
+	cliOps, cliDir := hubOps(t)
+	mcpOps, mcpDir := hubOps(t)
+	for _, tc := range []struct {
+		args []string
+		tool string
+		in   string
+		want string
+	}{
+		{[]string{"market", "hub", "list"}, "list_hub_profiles", `{}`, `"validationStale":true`},
+		// With no basket the 24 everyday goods are checked, from flags alone.
+		{[]string{"market", "hub", "validate", "--hub", "Jita", "--contracts"}, "validate_trade_hub", `{"hub":"Jita","contracts":true}`,
+			`"validation":{"basket":{"buyOrders":0,"of":24,"sellOrders":24,"stocked":24},"contracts":{"over10b":0,"over1b":1,"public":1},"date":"2026-11-20"}`},
+		{[]string{"market", "hub", "validate", "--json", `{"hub":"Amarr","basket":[{"name":"Tritanium","quantity":0},{"typeId":35,"quantity":0}]}`}, "validate_trade_hub",
+			`{"hub":"Amarr","basket":[{"name":"Tritanium","quantity":0},{"typeId":35,"quantity":0}]}`, `"of":2,"sellOrders":2,"stocked":2`},
+		{[]string{"market", "hub", "validate", "--hub", "1022167642188", "--character", "7"}, "validate_trade_hub",
+			`{"hub":"1022167642188","characterId":7}`, `"readVia":{"id":7,"name":"Test Pilot"}`},
+		{[]string{"market", "hub", "save", "--id", "60003760", "--name", "Jita 4-4", "--traits", "busy", "--notes", "my default"}, "save_hub_profile",
+			`{"id":60003760,"name":"Jita 4-4","traits":["busy"],"notes":"my default"}`, `"name":"Jita 4-4","notes":"my default"`},
+		{[]string{"market", "hub", "save", "--id", "1000000000001", "--character", "7", "--tier", "lowsec"}, "save_hub_profile",
+			`{"id":1000000000001,"characterId":7,"tier":"lowsec"}`, `"name":"Structure 1000000000001"`},
+		{[]string{"market", "hub", "compare", "--json", `{"items":[{"typeId":34,"quantity":10}],"hubs":["Jita 4-4","Amarr"],"from":"Amarr"}`}, "compare_trade_hubs",
+			`{"items":[{"typeId":34,"quantity":10}],"hubs":["Jita 4-4","Amarr"],"from":"Amarr"}`, `"jumps":1`},
+		{[]string{"market", "quote", "--json", `{"items":[{"name":"Tritanium","quantity":10},{"typeId":35,"quantity":200}]}`}, "quote_market_purchase",
+			`{"items":[{"name":"Tritanium","quantity":10},{"typeId":35,"quantity":200}]}`, `"shortfall":100`},
+		{[]string{"market", "hub", "delete", "--hub", "Amarr"}, "delete_hub_profile", `{"hub":"Amarr"}`, `"deleted":"Amarr VIII (Oris) - Emperor Family Academy"`},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var in map[string]any
+			if err := json.Unmarshal([]byte(tc.in), &in); err != nil {
+				t.Fatal(err)
+			}
+			fromCLI := throughCLI(t, cli.DefaultTable(), cliOps, tc.args...)
+			fromMCP := throughMCP(t, mcpOps, tc.tool, in)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+			// The writes so far left both files the same.
+			if cliFile, mcpFile := readHubs(t, cliDir), readHubs(t, mcpDir); cliFile != mcpFile {
+				t.Errorf("hubs.yaml differs:\nCLI:\n%s\nMCP:\n%s", cliFile, mcpFile)
+			}
+		})
+	}
+	file := readHubs(t, cliDir)
+	for _, want := range []string{"name: Jita 4-4", "date: \"2026-11-20\"", "Structure 1000000000001"} {
+		if !strings.Contains(file, want) {
+			t.Errorf("hubs.yaml lacks %q:\n%s", want, file)
+		}
+	}
+	if strings.Contains(file, "60008494") {
+		t.Errorf("hubs.yaml still has the deleted hub:\n%s", file)
+	}
+}
+
+func readHubs(t *testing.T, dir string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "hubs.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// quote and compare take their shopping list through --json: without it they
+// are usage errors naming items, and their help says how to give each item.
+func TestCLI_QuoteAndCompareNeedItemsThroughJSON(t *testing.T) {
+	ops, _ := hubOps(t)
+	for _, args := range [][]string{{"market", "quote", "--hub", "Jita"}, {"market", "hub", "compare", "--from", "Jita"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			stdout, stderr, code := exitOf(t, ops, args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, "items") {
+				t.Errorf("exit %d stdout %q stderr %q, want 2, nothing and items named", code, stdout, stderr)
+			}
+			help, _, _ := exitOf(t, ops, append(args[:len(args)-2:len(args)-2], "--help")...)
+			for _, want := range []string{"--json", "items", "name", "typeId", "quantity"} {
+				if !strings.Contains(help, want) {
+					t.Errorf("help lacks %q:\n%s", want, help)
+				}
+			}
+		})
+	}
+}
+
+// A hub the CLI can't use is a usage error (exit 2) in the CLI's own words;
+// MCP clients read tool and input names.
+func TestCLIAndMCPWordHubErrorsTheirOwnWay(t *testing.T) {
+	ops, _ := hubOps(t)
+	const needs = "Amamake - 5 times nearly AT winners is a player structure, so its market can only be read through a character with docking access: "
+	const notStation = "1000000000009 isn't an NPC station, so it's read as a player structure, which needs %s: a logged-in character with docking access"
+	for _, tc := range []struct {
+		args     []string
+		tool     string
+		in       map[string]any
+		cli, mcp string
+	}{
+		{[]string{"market", "quote", "--json", `{"hub":"Amamake","items":[{"typeId":34,"quantity":1}]}`}, "quote_market_purchase",
+			map[string]any{"hub": "Amamake", "items": []map[string]any{{"typeId": 34, "quantity": 1}}},
+			needs + "pass --character, or characterId in the --json input, or run neat market hub validate with one so neat remembers it",
+			needs + "pass characterId, or run validate_trade_hub with one so neat remembers it"},
+		{[]string{"market", "hub", "save", "--id", "1000000000009"}, "save_hub_profile", map[string]any{"id": 1000000000009},
+			"save hub profile: " + fmt.Sprintf(notStation, "--character, or characterId in the --json input"), "save hub profile: " + fmt.Sprintf(notStation, "characterId")},
+		{[]string{"market", "hub", "validate", "--hub", "1000000000009"}, "validate_trade_hub", map[string]any{"hub": "1000000000009"},
+			"validate trade hub: " + fmt.Sprintf(notStation, "--character, or characterId in the --json input"), "validate trade hub: " + fmt.Sprintf(notStation, "characterId")},
+		{[]string{"market", "hub", "delete", "--hub", "Nowhere"}, "delete_hub_profile", map[string]any{"hub": "Nowhere"},
+			`no hub named "Nowhere"`, `no hub named "Nowhere"`},
+		{[]string{"market", "hub", "compare", "--json", `{"from":"Jitta","items":[{"typeId":34,"quantity":1}]}`}, "compare_trade_hubs",
+			map[string]any{"from": "Jitta", "items": []map[string]any{{"typeId": 34, "quantity": 1}}}, `unknown system "Jitta"`, `unknown system "Jitta"`},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			if got := errorThroughCLIWithExit(t, ops, 2, tc.args...); got != tc.cli {
+				t.Errorf("CLI error %q, want %q", got, tc.cli)
+			}
+			if got := errorThroughMCP(t, ops, tc.tool, tc.in); got != tc.mcp {
+				t.Errorf("MCP error %q, want %q", got, tc.mcp)
+			}
+		})
 	}
 }

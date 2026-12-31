@@ -16,6 +16,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
 
 // OwnedBlueprint is a blueprint a character or corporation owns.
@@ -332,11 +333,11 @@ func (o ownership) inFlag(a asset.AssetItem, flag string) bool {
 }
 
 type CheckMaterialStockInput struct {
-	CharacterID   int32       `json:"characterId"`
-	CorporationID int64       `json:"corporationId,omitempty"`
-	LocationID    int64       `json:"locationId" jsonschema:"station or structure ID the stock must be in"`
-	Division      string      `json:"division,omitempty" jsonschema:"only this hangar flag, e.g. CorpSAG3 for corp hangar division 3"`
-	Materials     []ItemInput `json:"materials"`
+	CharacterID   int32             `json:"characterId"`
+	CorporationID int64             `json:"corporationId,omitempty"`
+	LocationID    int64             `json:"locationId" jsonschema:"station or structure ID the stock must be in"`
+	Division      string            `json:"division,omitempty" jsonschema:"only this hangar flag, e.g. CorpSAG3 for corp hangar division 3"`
+	Materials     []trade.ItemInput `json:"materials"`
 }
 
 type StockLine struct {
@@ -897,7 +898,7 @@ func (p *planner) reprocessYield(ctx context.Context, characterID int32, prof co
 		}
 		return func(skill int64) float64 { return industry.NPCYield(st.ReprocessingEfficiency, rs, skills[skill]) }, implant, industry.NPCReprocessingTax(prof.Standing), nil
 	default:
-		sys, err := p.system(ctx, prof.SystemID)
+		sys, err := p.System(ctx, prof.SystemID)
 		if err != nil {
 			return nil, "", 0, err
 		}
@@ -964,13 +965,13 @@ func estimateReprocessingYieldHandler[C plannerClient, P plannerPublicClient](us
 const mineralGroupID int64 = 18
 
 type SolveOreMixInput struct {
-	Minerals     []ItemInput `json:"minerals" jsonschema:"minerals needed, by name and quantity"`
-	RefinerID    int32       `json:"refinerId" jsonschema:"character who will reprocess"`
-	Facility     string      `json:"facility" jsonschema:"facility profile where the ore will be reprocessed"`
-	Hub          string      `json:"hub,omitempty"`
-	FreightPerM3 float64     `json:"freightPerM3,omitempty" jsonschema:"ISK per m³ to haul; plan_build derives this from the haul profile"`
-	UseImplant   *bool       `json:"useImplant,omitempty"`
-	IncludeMoon  bool        `json:"includeMoonOre,omitempty"`
+	Minerals     []trade.ItemInput `json:"minerals" jsonschema:"minerals needed, by name and quantity"`
+	RefinerID    int32             `json:"refinerId" jsonschema:"character who will reprocess"`
+	Facility     string            `json:"facility" jsonschema:"facility profile where the ore will be reprocessed"`
+	Hub          string            `json:"hub,omitempty"`
+	FreightPerM3 float64           `json:"freightPerM3,omitempty" jsonschema:"ISK per m³ to haul; plan_build derives this from the haul profile"`
+	UseImplant   *bool             `json:"useImplant,omitempty"`
+	IncludeMoon  bool              `json:"includeMoonOre,omitempty"`
 }
 
 // TypeName pairs a type ID with its name.
@@ -1022,7 +1023,7 @@ func (p *planner) solveOreMix(ctx context.Context, needs map[int64]int64, refine
 	for t := range needs {
 		typeIDs = append(typeIDs, t)
 	}
-	books, err := p.hubBooks(ctx, hub, typeIDs)
+	books, err := p.prices.HubBooks(ctx, hub, typeIDs)
 	if err != nil {
 		return SolveOreMixOutput{}, err
 	}
@@ -1085,7 +1086,7 @@ func AddSolveOreMix[C plannerClient, P plannerPublicClient](s *mcpsdk.Server, us
 func solveOreMixHandler[C plannerClient, P plannerPublicClient](userAgent string, openESI func(ctx context.Context, characterID int32) (C, error), openPublicESI func() P, store plannerConfig, sdeStore plannerSDE) mcpsdk.ToolHandlerFor[SolveOreMixInput, SolveOreMixOutput] {
 	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in SolveOreMixInput) (*mcpsdk.CallToolResult, SolveOreMixOutput, error) {
 		p := newPlanner(userAgent, plannerOpener(openESI), plannerPublicOpener(openPublicESI), store, sdeStore)
-		p.fallbackMarketCharacter = in.RefinerID
+		p.prices.SetFallbackMarketCharacter(in.RefinerID)
 		items, err := p.resolveItems(ctx, in.Minerals)
 		if err != nil {
 			return nil, SolveOreMixOutput{}, err

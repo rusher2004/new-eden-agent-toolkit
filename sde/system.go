@@ -8,8 +8,8 @@ import (
 )
 
 // SystemPlanet is a minimal decode of one planet entry within a solar system
-// record, mirroring mcp.UniverseSystemPlanet's shape as its own sde-owned
-// type -- sde/ does not import mcp/. Computed via mapDenormalize's orbitID
+// record, mirroring universe.SystemPlanet's shape as its own sde-owned
+// type -- sde/ does not import universe/. Computed via mapDenormalize's orbitID
 // column (a moon/belt's orbitID is its parent planet's itemID) at read time,
 // not a stored relation.
 type SystemPlanet struct {

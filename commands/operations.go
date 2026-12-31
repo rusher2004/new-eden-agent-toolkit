@@ -18,6 +18,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/loyalty"
+	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
@@ -27,6 +28,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
+	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
 )
@@ -44,6 +46,7 @@ func Operations(d toolDeps) []operation.Operation {
 	types := universe.NewTypeNamer(d.sde, d.userAgent)
 	names := universe.NewNamer(d.sde, d.userAgent)
 	volumes := universe.NewTypeVolumer(d.sde, d.userAgent)
+	routing := func() *mcp.Routing { return mcp.NewRouting(d.userAgent, d.sde) }
 	login := ssoLogin{clientID: d.clientID, userAgent: d.userAgent}
 	return slices.Concat(
 		accesslist.New(d.openESI, d.store).Operations(),
@@ -69,6 +72,7 @@ func Operations(d toolDeps) []operation.Operation {
 		asset.New(d.openESI, d.store, types, volumes).Operations(),
 		mercenaryden.New(d.openESI, d.store, types, names).Operations(),
 		structure.New(d.openESI, d.openPublicESI, d.store, types, names, d.sde, d.userAgent, time.Now).Operations(),
+		trade.New(d.openESI, d.openPublicESI, d.store, types, names, d.sde, routing, d.userAgent, time.Now).Operations(),
 		universe.New(d.sde, d.openPublicESI, d.userAgent).Operations(),
 	)
 }

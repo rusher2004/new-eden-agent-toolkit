@@ -225,6 +225,30 @@ type Worded interface {
 	ErrorFor(n Names) string
 }
 
+// worded is the Worded NewWorded returns.
+type worded struct{ text func(n Names) string }
+
+func (w worded) Error() string { return w.text(plainNames{}) }
+
+func (w worded) ErrorFor(n Names) string { return w.text(n) }
+
+// NewWorded returns an error whose message text builds from the names of the
+// adapter reporting it. Its Error() uses operation and field names as they are,
+// which is also how MCP words it.
+func NewWorded(text func(n Names) string) Worded { return worded{text} }
+
+// InputAnyForm names an input of op for an error that may be reported whichever
+// way the input was given. An adapter with its own name for the field (the
+// CLI's --character) also takes the whole input as JSON, where flags can't be
+// added, so both names are given; one that uses the field name gives just that.
+func InputAnyForm(n Names, op, field string) string {
+	name := n.Input(op, field)
+	if name == field {
+		return name
+	}
+	return name + ", or " + field + " in the --json input"
+}
+
 // ErrorText is err's message with the first Worded error in it reworded for n.
 // Context wrapped around it ("list members: ...") is kept. An error with no
 // Worded in it gives err.Error().
