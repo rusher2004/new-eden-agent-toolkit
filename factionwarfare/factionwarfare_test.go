@@ -133,9 +133,6 @@ func jsonOf(t *testing.T, v any) string {
 	return string(b)
 }
 
-//go:fix inline
-func ptr[T any](v T) *T { return new(v) }
-
 func TestCharacterStats_MapsFieldsAndResolvesFaction(t *testing.T) {
 	c := &fakeCharacterESI{charStats: &esiapi.CharactersCharacterIdFwStatsGet{
 		CurrentRank: new(int64(5)), HighestRank: new(int64(3)), FactionId: new(int64(500001)),
