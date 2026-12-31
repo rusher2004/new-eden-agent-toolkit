@@ -21,7 +21,13 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 		names = append(names, op.Name)
 	}
 	slices.Sort(names)
-	want := []string{"list_character_loyalty_points", "list_loyalty_store_offers"}
+	want := []string{
+		"add_character", "get_character", "get_character_affiliations", "get_character_portrait", "get_character_roles",
+		"list_character_agents_research", "list_character_corporation_history", "list_character_loyalty_points",
+		"list_character_medals", "list_character_notification_contacts", "list_character_notifications",
+		"list_character_standings", "list_character_titles", "list_characters", "list_loyalty_store_offers",
+		"list_scope_groups", "remove_character", "update_character_details",
+	}
 	if !slices.Equal(names, want) {
 		t.Errorf("operation names = %v, want %v", names, want)
 	}

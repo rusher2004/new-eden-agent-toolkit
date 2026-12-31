@@ -88,7 +88,7 @@ func variantsCommand(name string, all []variant) (*urfave.Command, error) {
 		flags = append(flags, flagFor(m.name, m.usage(), m.typ))
 	}
 	usage, description := vs.help()
-	return newCommand(name, usage, description, all[0].op.Kind, flags, vs.choose), nil
+	return newCommand(name, usage, description, all[0].op.Kind, flags, jsonOnly(all), vs.choose), nil
 }
 
 // checkVariants fails when two variants have the same owner, or owners on the

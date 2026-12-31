@@ -219,7 +219,7 @@ func leafCommand(name string, specs []leafSpec, source Source, names operation.N
 		flags = append(flags, f.urfaveFlag())
 	}
 	text := operation.Render(l.op.Description, names)
-	return newCommand(name, firstSentence(text), text, l.op.Kind, flags, l.choose), nil
+	return newCommand(name, firstSentence(text), text, l.op.Kind, flags, jsonOnly(all), l.choose), nil
 }
 
 // chooser reads a command's input and says which operation it is for. Every
@@ -227,14 +227,18 @@ func leafCommand(name string, specs []leafSpec, source Source, names operation.N
 type chooser func(cmd *urfave.Command) (leaf, []byte, error)
 
 // newCommand returns the command that runs what choose picks, with flags and
-// the flags every leaf has.
-func newCommand(name, usage, description string, kind operation.Kind, flags []urfave.Flag, choose chooser) *urfave.Command {
+// the flags every leaf has. onlyJSON lists the inputs flags can't give.
+func newCommand(name, usage, description string, kind operation.Kind, flags []urfave.Flag, onlyJSON []string, choose chooser) *urfave.Command {
 	if kind == operation.Write {
 		usage += " (changes state)"
 		description += "\n\nThis command changes state."
 	}
+	jsonUsage := "the whole input as one JSON object, or - to read it from stdin; not combined with other input flags"
+	if len(onlyJSON) > 0 {
+		jsonUsage += "; the only way to give " + strings.Join(onlyJSON, ", ")
+	}
 	flags = append(flags,
-		&urfave.StringFlag{Name: jsonFlag, Usage: "the whole input as one JSON object, or - to read it from stdin; not combined with other input flags"},
+		&urfave.StringFlag{Name: jsonFlag, Usage: jsonUsage},
 		&urfave.BoolFlag{Name: prettyFlag, Usage: "indent the JSON output"},
 	)
 	return &urfave.Command{

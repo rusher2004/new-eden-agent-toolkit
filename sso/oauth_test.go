@@ -443,6 +443,65 @@ func TestAddCharacters_ContextCancelled_ReturnsAndFreesForRetry(t *testing.T) {
 	}
 }
 
+// OnReady tells the user where the login page is, so the page must answer by
+// the time it runs.
+func TestAddCharacters_OnReadyRunsAfterListening(t *testing.T) {
+	type visit struct {
+		url    string
+		status int
+		err    error
+	}
+	visits := make(chan visit, 2)
+	s := startSessionWith(t, context.Background(), pilots(), "test-agent", nil, func(o *sso.AddOptions) {
+		o.OnReady = func(pageURL string) {
+			v := visit{url: pageURL}
+			resp, err := http.Get(pageURL)
+			if err != nil {
+				v.err = err
+			} else {
+				v.status, v.err = resp.StatusCode, resp.Body.Close()
+			}
+			visits <- v
+		}
+	})
+	s.state() // the browser opens after OnReady returned
+
+	select {
+	case v := <-visits:
+		if v.err != nil || v.status != http.StatusOK || v.url != s.base+"/" {
+			t.Errorf("page at %q from OnReady = %d, %v; want 200 at %s/", v.url, v.status, v.err, s.base)
+		}
+	default:
+		t.Error("the browser opened before OnReady ran")
+	}
+
+	_, token := s.page()
+	s.post("/done", token)
+	s.wait()
+	if len(visits) != 0 {
+		t.Error("OnReady ran more than once")
+	}
+}
+
+func TestAddCharacters_CancelReleasesPort(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := startSession(t, ctx, pilots(), "test-agent")
+	s.state()
+	s.page() // leaves the browser's connection open
+
+	cancel()
+	if res := s.wait(); !errors.Is(res.err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", res.err)
+	}
+	l, err := net.Listen("tcp", strings.TrimPrefix(s.base, "http://"))
+	if err != nil {
+		t.Fatalf("callback address still taken after cancel: %v", err)
+	}
+	if err := l.Close(); err != nil {
+		t.Errorf("close listener: %v", err)
+	}
+}
+
 func TestAddCharacters_SecondCallWhileFirstOpen_Fails(t *testing.T) {
 	s := startSession(t, context.Background(), pilots(), "test-agent")
 	s.state()

@@ -6,21 +6,9 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 )
 
-// addCharacterInfoTools registers the character info tools: public lookups
-// (character, corporation history, portrait) and a logged-in character's
-// research agents, medals, notifications, roles, standings, titles and CSPA
-// cost.
+// addCharacterInfoTools registers the CSPA cost tool. The other character
+// lookups are operations of the character package (see Operations).
 func addCharacterInfoTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddGetCharacter(s, d.userAgent, d.openPublicESI, d.sde)
-	mcp.AddListCharacterCorporationHistory(s, d.openPublicESI)
-	mcp.AddGetCharacterPortrait(s, d.openPublicESI)
-	mcp.AddListCharacterAgentsResearch(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddListCharacterMedals(s, d.openESI, d.store)
-	mcp.AddListCharacterNotifications(s, d.openESI, d.store)
-	mcp.AddListCharacterNotificationContacts(s, d.openESI, d.store)
-	mcp.AddGetCharacterRoles(s, d.openESI, d.store)
-	mcp.AddListCharacterStandings(s, d.openESI, d.store)
-	mcp.AddListCharacterTitles(s, d.openESI, d.store)
 	mcp.AddGetCharacterCSPACost(s, d.openESI, d.store)
 }
 

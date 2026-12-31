@@ -30,6 +30,32 @@ func NewTypeNamer[C typeCache](cache C, userAgent string) *TypeNamer {
 	return n
 }
 
+// NameMap is the one lookup loop behind every name resolver: it deduplicates
+// ids, calls lookup once per distinct id and keeps the name of each hit.
+//
+// Best-effort exception (CLAUDE.md, additive enrichment): a miss or a lookup
+// error is dropped from the result rather than returned. It returns nil for
+// no ids.
+func NameMap[T any](ctx context.Context, ids []int64, lookup func(context.Context, int64) (T, bool, error), name func(T) string) map[int64]string {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[int64]struct{}, len(ids))
+	names := make(map[int64]string, len(ids))
+	for _, id := range ids {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		v, ok, err := lookup(ctx, id)
+		if err != nil || !ok {
+			continue
+		}
+		names[id] = name(v)
+	}
+	return names
+}
+
 // TypeNames looks up names for a set of type IDs, deduplicating so a value
 // repeated across many records (e.g. the same item type on hundreds of asset
 // rows) costs one lookup, not one per occurrence. It never falls back to a
@@ -41,21 +67,10 @@ func NewTypeNamer[C typeCache](cache C, userAgent string) *TypeNamer {
 // is additive, so one bad ID must not fail a call over data ESI already
 // returned successfully. It returns nil for no IDs or no cache.
 func (n *TypeNamer) TypeNames(ctx context.Context, ids []int64) map[int64]string {
-	if len(ids) == 0 || n == nil || n.cache == nil {
+	if n == nil || n.cache == nil {
 		return nil
 	}
-	seen := make(map[int64]struct{}, len(ids))
-	names := make(map[int64]string, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		t, ok, err := n.cache.Type(ctx, n.userAgent, id)
-		if err != nil || !ok {
-			continue
-		}
-		names[id] = t.Name
-	}
-	return names
+	return NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Type, bool, error) {
+		return n.cache.Type(ctx, n.userAgent, id)
+	}, func(t sde.Type) string { return t.Name })
 }

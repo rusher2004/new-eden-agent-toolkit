@@ -117,7 +117,9 @@ Some tools change things in EVE: sending mail, editing contacts, fittings and fl
 
 The [tool reference](docs/reference/tools.md) lists every tool.
 
-**Command line (preview):** a few tools also run straight from the terminal, with no Claude involved: `neat loyalty points --character <id>` and `neat loyalty store-offers --corporation <id>`. Results are JSON on stdout. More will follow; run `neat --help` to see what's there.
+**Command line (preview):** a few tools also run straight from the terminal, with no Claude involved. `neat character` logs characters in, lists, describes and removes them, and looks up their roles, medals, standings, notifications and more; `neat loyalty` shows loyalty points and what a loyalty store sells. Results are JSON on stdout. More will follow; run `neat --help` to see what's there, and add `--help` to any command for its options.
+
+For now, run `neat character add`, `update` and `remove` one at a time, and not while Claude is using neat: two copies of neat saving at once can lose one of the changes.
 
 ### Industry planning
 

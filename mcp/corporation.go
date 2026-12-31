@@ -849,8 +849,12 @@ func listCorporationShareholdersHandler[C corporationShareholdersESI](open func(
 }
 
 // --- list_corporation_standings (private, paginated) ---
-// Reuses the existing Standing type from mcp/character.go -- same shape (FromID, FromType,
-// Standing), same underlying ESI model (CharactersCharacterIdStandingsGetInner). Not redeclared.
+
+type Standing struct {
+	FromID   int64   `json:"fromId"`
+	FromType string  `json:"fromType"`
+	Standing float64 `json:"standing"`
+}
 
 // corporationStandingsESI is the ESI call list_corporation_standings makes.
 type corporationStandingsESI interface {

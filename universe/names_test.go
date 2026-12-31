@@ -66,3 +66,109 @@ func TestTypeNames_NilCacheReturnsNil(t *testing.T) {
 		t.Fatalf("names = %v, want nil", got)
 	}
 }
+
+// namerFake fakes every SDE lookup Namer uses, keyed by ID, for all kinds.
+type namerFake struct {
+	names map[int64]string
+	errs  map[int64]error
+	calls int
+}
+
+func (f *namerFake) get(id int64) (string, bool, error) {
+	f.calls++
+	if err := f.errs[id]; err != nil {
+		return "", false, err
+	}
+	n, ok := f.names[id]
+	return n, ok, nil
+}
+
+func (f *namerFake) Race(_ context.Context, _ string, id int64) (sde.Race, bool, error) {
+	n, ok, err := f.get(id)
+	return sde.Race{Name: n}, ok, err
+}
+
+func (f *namerFake) Bloodline(_ context.Context, _ string, id int64) (sde.Bloodline, bool, error) {
+	n, ok, err := f.get(id)
+	return sde.Bloodline{Name: n}, ok, err
+}
+
+func (f *namerFake) Faction(_ context.Context, _ string, id int64) (sde.Faction, bool, error) {
+	n, ok, err := f.get(id)
+	return sde.Faction{Name: n}, ok, err
+}
+
+func (f *namerFake) System(_ context.Context, _ string, id int64) (sde.System, bool, error) {
+	n, ok, err := f.get(id)
+	return sde.System{Name: n}, ok, err
+}
+
+func (f *namerFake) Station(_ context.Context, _ string, id int64) (sde.Station, bool, error) {
+	n, ok, err := f.get(id)
+	return sde.Station{Name: n}, ok, err
+}
+
+func (f *namerFake) Moon(_ context.Context, _ string, id int64) (sde.Moon, bool, error) {
+	n, ok, err := f.get(id)
+	return sde.Moon{Name: n}, ok, err
+}
+
+type namerLooker interface {
+	Race(ctx context.Context, userAgent string, id int64) (sde.Race, bool, error)
+	Bloodline(ctx context.Context, userAgent string, id int64) (sde.Bloodline, bool, error)
+	Faction(ctx context.Context, userAgent string, id int64) (sde.Faction, bool, error)
+	System(ctx context.Context, userAgent string, id int64) (sde.System, bool, error)
+	Station(ctx context.Context, userAgent string, id int64) (sde.Station, bool, error)
+	Moon(ctx context.Context, userAgent string, id int64) (sde.Moon, bool, error)
+}
+
+func TestNamer(t *testing.T) {
+	methods := []struct {
+		name string
+		call func(*universe.Namer, context.Context, []int64) map[int64]string
+	}{
+		{"RaceNames", (*universe.Namer).RaceNames},
+		{"BloodlineNames", (*universe.Namer).BloodlineNames},
+		{"FactionNames", (*universe.Namer).FactionNames},
+		{"SystemNames", (*universe.Namer).SystemNames},
+		{"StationNames", (*universe.Namer).StationNames},
+		{"MoonNames", (*universe.Namer).MoonNames},
+	}
+	for _, m := range methods {
+		t.Run(m.name+"/dedupes lookups", func(t *testing.T) {
+			c := &namerFake{names: map[int64]string{1: "One", 2: "Two"}}
+			got := m.call(universe.NewNamer(c, "ua"), context.Background(), []int64{1, 1, 2})
+			if c.calls != 2 {
+				t.Fatalf("lookups = %d, want 2", c.calls)
+			}
+			if got[1] != "One" || got[2] != "Two" || len(got) != 2 {
+				t.Fatalf("names = %v", got)
+			}
+		})
+		t.Run(m.name+"/drops misses and errors", func(t *testing.T) {
+			c := &namerFake{
+				names: map[int64]string{1: "One"},
+				errs:  map[int64]error{3: errors.New("boom")},
+			}
+			got := m.call(universe.NewNamer(c, "ua"), context.Background(), []int64{1, 2, 3})
+			if len(got) != 1 || got[1] != "One" {
+				t.Fatalf("names = %v, want only 1", got)
+			}
+		})
+		t.Run(m.name+"/no ids returns nil", func(t *testing.T) {
+			c := &namerFake{}
+			if got := m.call(universe.NewNamer(c, "ua"), context.Background(), nil); got != nil {
+				t.Fatalf("names = %v, want nil", got)
+			}
+			if c.calls != 0 {
+				t.Fatalf("lookups = %d, want 0", c.calls)
+			}
+		})
+		t.Run(m.name+"/nil cache returns nil", func(t *testing.T) {
+			var c namerLooker
+			if got := m.call(universe.NewNamer(c, "ua"), context.Background(), []int64{1}); got != nil {
+				t.Fatalf("names = %v, want nil", got)
+			}
+		})
+	}
+}

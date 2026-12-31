@@ -48,13 +48,14 @@ type plannerPublicClient interface {
 	sovereigntySystemsESI
 	incursionsESI
 	universeSystemKillsESI
-	characterAffiliationsESI
 	marketPricesESI
 	industrySystemsESI
 	marketOrdersESI
 	publicContractsESI
 	publicContractItemsESI
 	universeNamesESI
+	// CharacterAffiliations is what character.Affiliations calls.
+	CharacterAffiliations(ctx context.Context, characterIDs []int64) ([]esiapi.CharactersAffiliationPostInner, error)
 }
 
 // plannerConfig is the config calls the planner family makes.

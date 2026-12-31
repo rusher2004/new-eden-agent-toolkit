@@ -35,11 +35,30 @@ type Table struct {
 func DefaultTable() Table {
 	return Table{
 		Commands: map[string]Command{
+			"add_character":                        {Path: []string{"character", "add"}},
+			"get_character":                        {Path: []string{"character", "get"}},
+			"get_character_affiliations":           {Path: []string{"character", "affiliations", "lookup"}},
+			"get_character_portrait":               {Path: []string{"character", "portrait"}},
+			"get_character_roles":                  {Path: []string{"character", "roles"}},
+			"list_character_agents_research":       {Path: []string{"character", "agents-research"}},
+			"list_character_corporation_history":   {Path: []string{"character", "corporation-history"}},
+			"list_character_medals":                {Path: []string{"character", "medals"}},
+			"list_character_notification_contacts": {Path: []string{"character", "contact-notifications"}},
+			"list_character_notifications":         {Path: []string{"character", "notifications"}},
+			"list_character_standings":             {Path: []string{"character", "standings"}},
+			"list_character_titles":                {Path: []string{"character", "titles"}},
+			"list_characters":                      {Path: []string{"character", "list"}},
+			"list_scope_groups":                    {Path: []string{"character", "scope-groups"}},
+			"remove_character":                     {Path: []string{"character", "remove"}},
+			"update_character_details":             {Path: []string{"character", "update"}},
+
 			"list_character_loyalty_points": {Path: []string{"loyalty", "points"}},
 			"list_loyalty_store_offers":     {Path: []string{"loyalty", "store-offers"}},
 		},
 		Groups: map[string]string{
-			"loyalty": "loyalty point balances and loyalty stores",
+			"character":              "log characters in and out; their details, roles, titles, medals, standings and notifications",
+			"character affiliations": "which corporation, alliance and faction characters are in",
+			"loyalty":                "loyalty point balances and loyalty stores",
 		},
 	}
 }

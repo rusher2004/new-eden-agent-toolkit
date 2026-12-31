@@ -94,6 +94,10 @@ type oauthConfig interface {
 type AddOptions struct {
 	// Scopes are the ESI scopes requested for every character.
 	Scopes []string
+	// OnReady is called once the session's page is being served, before the
+	// browser is opened, with the page's address, so the caller can tell the
+	// user where to go if no browser tab opens. Optional.
+	OnReady func(url string)
 	// OnAdded is called after each character's refresh token is saved,
 	// before the browser is shown the result, so the caller can record the
 	// character (e.g. in config) while the session is still open. An error
@@ -179,7 +183,11 @@ func addCharacters(ctx context.Context, cfg oauthConfig, userAgent string, opts 
 		}
 		<-serveErr
 	}()
-	onListening("http://" + listener.Addr().String())
+	baseURL := "http://" + listener.Addr().String()
+	onListening(baseURL)
+	if opts.OnReady != nil {
+		opts.OnReady(baseURL + "/")
+	}
 
 	authURL, err := s.startLogin()
 	if err != nil {
@@ -189,7 +197,7 @@ func addCharacters(ctx context.Context, cfg oauthConfig, userAgent string, opts 
 		// Keep the session open: the user can still reach its page at the
 		// base URL by hand (the add_character docs tell them to), and the
 		// callback timeout ends it if nobody does.
-		slog.Default().WarnContext(ctx, "sso: failed to open the browser; the login page is still reachable by hand", "url", "http://"+listener.Addr().String()+"/", "error", err)
+		slog.Default().WarnContext(ctx, "sso: failed to open the browser; the login page is still reachable by hand", "url", baseURL+"/", "error", err)
 	}
 
 	waitErr := s.wait(ctx)
