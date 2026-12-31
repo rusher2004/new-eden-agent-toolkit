@@ -909,29 +909,53 @@ func TestCLI_MissingScopeErrorFlagsParse(t *testing.T) {
 	}
 }
 
-// An update that changes nothing is the caller's mistake: the CLI exits 2,
-// and an MCP client reads the same text it always has.
-func TestCLI_UpdateNothingToChangeExits2(t *testing.T) {
-	keyring.MockInit()
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+// Input the update operation alone can judge wrong is the caller's mistake:
+// the CLI exits 2 with the message worded in flags and prints nothing on
+// stdout, and an MCP client reads the same text it always has.
+func TestCLI_UpdateBadInputExits2(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"nothing to change", []string{"--character-ids", "7"},
+			"update character details: give --account, --notes or renameAccount"},
+		{"account without characters", []string{"--account", "Main"},
+			"update character details: --account and --notes need --character-ids"},
+		{"notes without characters", []string{"--notes", "x"},
+			"update character details: --account and --notes need --character-ids"},
+		{"notes for two characters", []string{"--notes", "x", "--character-ids", "7", "--character-ids", "8"},
+			"update character details: notes belong to one character, but 2 were given"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			keyring.MockInit()
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
 
-	_, stderr, code := runNeat(t, "character", "update", "--character-ids", "7")
-	if code != 2 {
-		t.Fatalf("exit %d, want 2 (stderr %q)", code, stderr)
+			stdout, stderr, code := runNeat(t, append([]string{"character", "update"}, tc.args...)...)
+			if code != 2 {
+				t.Fatalf("exit %d, want 2 (stderr %q)", code, stderr)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			var e struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimSpace(stderr)), &e); err != nil {
+				t.Fatalf("stderr %q is not one {\"error\"} line: %v", stderr, err)
+			}
+			if e.Error != tc.want {
+				t.Errorf("CLI error = %q, want %q", e.Error, tc.want)
+			}
+		})
 	}
-	var e struct {
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(stderr)), &e); err != nil {
-		t.Fatalf("stderr %q is not one {\"error\"} line: %v", stderr, err)
-	}
+}
 
-	if !strings.HasPrefix(e.Error, "update character details: give") {
-		t.Errorf("CLI error = %q, want the nothing-to-change message", e.Error)
-	}
-
+// The same nothing-to-change input through MCP keeps its text and stays an
+// error result.
+func TestMCP_UpdateNothingToChangeText(t *testing.T) {
 	ops := character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations()
 	ctx := context.Background()
 	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
