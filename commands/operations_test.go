@@ -35,7 +35,7 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 		"list_corporation_medals", "list_corporation_medals_issued", "list_corporation_member_titles",
 		"list_corporation_member_tracking", "list_corporation_members", "list_corporation_roles",
 		"list_corporation_roles_history", "list_corporation_shareholders", "list_corporation_standings",
-		"list_corporation_titles", "list_loyalty_store_offers", "list_npc_corporations",
+		"list_corporation_titles", "list_incursions", "list_loyalty_store_offers", "list_npc_corporations",
 		"list_public_contract_bids", "list_public_contract_items", "list_public_contracts", "list_scope_groups",
 		"list_sovereignty_campaigns", "list_sovereignty_systems", "remove_character", "update_character_details",
 	}

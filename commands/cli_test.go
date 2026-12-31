@@ -26,6 +26,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
@@ -205,6 +206,10 @@ func (fakePublicESI) SovereigntySystems(context.Context) ([]esiapi.SovereigntySy
 	}, nil
 }
 
+func (fakePublicESI) Incursions(context.Context) ([]esiapi.IncursionsGetInner, error) {
+	return []esiapi.IncursionsGetInner{{ConstellationId: 20000001, FactionId: 500001, InfestedSolarSystems: []int64{30000001, 30000002}, StagingSolarSystemId: 30000001}}, nil
+}
+
 type fakeMemberESI struct{ *esi.Client }
 
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
@@ -310,6 +315,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		alliance.New(public, numberedNames{}).Operations(),
 		planet.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		sovereignty.New(public, numberedNames{}).Operations(),
+		incursion.New(public, numberedNames{}).Operations(),
 		character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations(),
 		character.NewInfo(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -345,6 +351,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"planet schematic --schematic 90", "get_planetary_schematic", map[string]any{"schematicId": 90}, `"Schematic 90"`},
 		{"sovereignty campaigns", "list_sovereignty_campaigns", map[string]any{}, `"constellation 20000001"`},
 		{"sovereignty systems", "list_sovereignty_systems", map[string]any{}, `"faction 500001"`},
+		{"incursion list", "list_incursions", map[string]any{}, `"infestedSolarSystemNames":["system 30000001","system 30000002"]`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
@@ -377,6 +384,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		alliance.New(public, numberedNames{}).Operations(),
 		planet.New(noCharacter, public, emptyRegistry{}, numberedNames{}, numberedNames{}).Operations(),
 		sovereignty.New(public, numberedNames{}).Operations(),
+		incursion.New(public, numberedNames{}).Operations(),
 	)
 	for _, tc := range []struct {
 		command string
@@ -389,6 +397,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"planet schematic --schematic 90", `"Schematic 90"`},
 		{"sovereignty campaigns", `"campaignId":12345`},
 		{"sovereignty systems", `"kind":"faction"`},
+		{"incursion list", `"stagingSolarSystemId":30000001`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			got := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)

@@ -85,6 +85,8 @@ func DefaultTable() Table {
 			"list_corporation_titles":           {Path: []string{"corporation", "titles"}},
 			"list_npc_corporations":             {Path: []string{"corporation", "npc", "list"}},
 
+			"list_incursions": {Path: []string{"incursion", "list"}},
+
 			"list_character_loyalty_points": {Path: []string{"loyalty", "points"}},
 			"list_loyalty_store_offers":     {Path: []string{"loyalty", "store-offers"}},
 
@@ -104,6 +106,7 @@ func DefaultTable() Table {
 			"contract public":        "the public contracts in a region, their items and bids",
 			"corporation":            "a corporation's details, members, roles, titles, medals, standings, divisions, shareholders and facilities",
 			"corporation npc":        "NPC corporations",
+			"incursion":              "the incursions currently active",
 			"loyalty":                "loyalty point balances and loyalty stores",
 			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
 			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",

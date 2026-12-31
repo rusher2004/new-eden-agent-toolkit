@@ -108,13 +108,13 @@ func (p *planner) routePrefs(ctx context.Context, pilotID int32, prefs config.Ro
 		}
 	}
 	if prefs.AvoidIncursions {
-		inc, err := listIncursions(ctx, p.openPublicESI())
+		inc, err := p.openPublicESI().Incursions(ctx)
 		if err != nil {
 			return out, notes, fmt.Errorf("incursions: %w", err)
 		}
 		out.IncursionSystems = map[int64]bool{}
 		for _, i := range inc {
-			for _, s := range i.InfestedSolarSystemIDs {
+			for _, s := range i.InfestedSolarSystems {
 				out.IncursionSystems[s] = true
 			}
 		}

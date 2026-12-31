@@ -337,3 +337,16 @@ func (f fakeSovereigntySystemsESI) SovereigntySystems(ctx context.Context) ([]es
 	}
 	return f.sovereigntySystems(ctx)
 }
+
+// fakeIncursionsESI fakes the incursion list call route planning reads; a nil
+// incursions fails as an unfaked call.
+type fakeIncursionsESI struct {
+	incursions func(ctx context.Context) ([]esiapi.IncursionsGetInner, error)
+}
+
+func (f fakeIncursionsESI) Incursions(ctx context.Context) ([]esiapi.IncursionsGetInner, error) {
+	if f.incursions == nil {
+		return nil, errNotFaked
+	}
+	return f.incursions(ctx)
+}
