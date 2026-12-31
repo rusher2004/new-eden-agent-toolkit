@@ -997,7 +997,7 @@ func TestBuild_MissingInputWithoutFlagPointsAtJSON(t *testing.T) {
 		t.Errorf("help lacks %q:\n%s", want, help)
 	}
 	res := run(t, cmds, "", "demo", "lookup", "--character", "7")
-	if res.code != 2 || !strings.Contains(errorLine(t, res.stderr), `"items" (no flag: give it with --json)`) {
+	if res.code != 2 || !strings.Contains(errorLine(t, res.stderr), `"items" (no flag: give the whole input with --json instead of flags)`) {
 		t.Errorf("exit %d, stderr %q, want a usage error pointing at --json", res.code, res.stderr)
 	}
 	res = run(t, cmds, "", "demo", "lookup", "--json", `{"characterId":7}`)

@@ -352,7 +352,7 @@ func (l leaf) usageMessage(cmd *urfave.Command, err error, code int) error {
 	if schema := l.op.InputSchema(); schema != nil && strings.Contains(msg, "missing properties:") {
 		for _, name := range slices.Sorted(maps.Keys(schema.Properties)) {
 			if !slices.ContainsFunc(l.flags, func(f inputFlag) bool { return f.jsonName == name }) {
-				msg = strings.ReplaceAll(msg, strconv.Quote(name), strconv.Quote(name)+" (no flag: give it with --json)")
+				msg = strings.ReplaceAll(msg, strconv.Quote(name), strconv.Quote(name)+" (no flag: give the whole input with --json instead of flags)")
 			}
 		}
 	}
