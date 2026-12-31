@@ -57,8 +57,6 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addFleetTools(s, d)
 	addMailTools(s, d)
 	addUserInterfaceTools(s, d)
-	addCosmeticsTools(s, d)
-	addParagonHubTools(s, d)
 	addCalendarTools(s, d)
 	addRouteTools(s, d)
 	addAssetTools(s, d)

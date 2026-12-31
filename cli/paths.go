@@ -227,6 +227,15 @@ func DefaultTable() Table {
 			"get_character_freelance_job_participation":   {Path: []string{"freelance-job", "participation"}},
 			"list_corporation_freelance_job_participants": {Path: []string{"freelance-job", "participants"}},
 
+			"list_character_skinr_licenses":           {Path: []string{"skinr", "licenses"}},
+			"list_character_skinr_component_licenses": {Path: []string{"skinr", "component-licenses"}},
+			"get_skinr":                                       {Path: []string{"skinr", "get"}},
+			"list_paragon_hub_skinr_listings":                 {Path: []string{"skinr", "public-listings"}},
+			"list_character_paragon_hub_skinr_listings":       {Path: []string{"skinr", "posted-listings"}},
+			"list_paragon_hub_skinr_listings_for_character":   {Path: []string{"skinr", "listings"}, Owner: "characterId"},
+			"list_paragon_hub_skinr_listings_for_corporation": {Path: []string{"skinr", "listings"}, Owner: "corporationId"},
+			"list_paragon_hub_skinr_listings_for_alliance":    {Path: []string{"skinr", "listings"}, Owner: "allianceId"},
+
 			"list_sovereignty_campaigns": {Path: []string{"sovereignty", "campaigns"}},
 			"list_sovereignty_systems":   {Path: []string{"sovereignty", "systems"}},
 
@@ -295,6 +304,7 @@ func DefaultTable() Table {
 			"search":                      "find characters, corporations, systems, items and more by name",
 			"server":                      "whether the game server is up and how many pilots are online, and ESI's own status, changelog, names and compatibility dates",
 			"server esi":                  "ESI's own status, changelog, names and compatibility dates",
+			"skinr":                       "SKINRs (ship skins): a character's licenses, one SKINR's design and the Paragon Hub listings",
 			"skill":                       "a character's trained skills, neural attributes and skill training queue",
 			"sovereignty":                 "active sovereignty campaigns and every system's sovereignty claim",
 			"structure":                   "a corporation's structures, starbases, skyhooks and sovereignty hubs, the skyhooks open to raiding, public player structures, and the stations and structures you work from",

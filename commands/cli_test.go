@@ -52,6 +52,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/server"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
+	"github.com/rusher2004/new-eden-agent-toolkit/skinr"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
@@ -770,6 +771,64 @@ func (fakeMemberESI) CorporationFreelanceJobParticipants(_ context.Context, corp
 	return []esiapi.CorporationsFreelanceJobsParticipantsParticipant{{Id: 998879, Name: name, State: "committed", Contributed: 250}}, nextCursor(after), nil
 }
 
+// numberedSkinrSDE names every SKINR component and slot after its number.
+type numberedSkinrSDE struct{}
+
+func (numberedSkinrSDE) SkinrComponent(_ context.Context, _ string, id int64) (sde.SkinrComponent, bool, error) {
+	return sde.SkinrComponent{ID: id, Name: "component " + strconv.FormatInt(id, 10)}, true, nil
+}
+
+func (numberedSkinrSDE) SkinrSlot(_ context.Context, _ string, id int64) (sde.SkinrSlot, bool, error) {
+	return sde.SkinrSlot{ID: id, Name: "slot " + strconv.FormatInt(id, 10)}, true, nil
+}
+
+func (fakePublicESI) SkinrDetail(_ context.Context, skinrID string) (*esiapi.CosmeticsSkinr, error) {
+	return &esiapi.CosmeticsSkinr{
+		Id: skinrID, Name: "Skin " + skinrID, ShipTypeId: 587, Tier: esiapi.CosmeticsSkinrTier{Level: 3},
+		Layout: esiapi.CosmeticsSkinrLayout{PatternBlendMode: "normal", Slots: []esiapi.CosmeticsSkinrLayoutslot{
+			{Id: 1, Configuration: esiapi.CosmeticsSkinrLayoutslotConfiguration{Nanocoating: &esiapi.Nanocoating{Nanocoating: &esiapi.CosmeticsSkinrSlotnanocoating{Id: 1254}}}},
+		}},
+	}, nil
+}
+
+func (fakePublicESI) ParagonHubSkinrListings(_ context.Context, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("public/%s/%s/%d", after, before, limit)
+	return []esiapi.ParagonHubSkinrInternalItem{{Id: id, SkinrId: "s-1", Price: esiapi.CharactersParagonHubSkinrItemPrice{Plex: &esiapi.Plex{Plex: new(int64(100))}}}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) CharacterSkinrLicenses(context.Context) ([]esiapi.CharactersCosmeticsSkinrItem, error) {
+	return []esiapi.CharactersCosmeticsSkinrItem{{SkinrId: "skin-1", Activated: true, Unactivated: 2}}, nil
+}
+
+func (fakeMemberESI) CharacterSkinrComponentLicenses(context.Context) ([]esiapi.CharactersCosmeticsSkinrComponentsItem, error) {
+	return []esiapi.CharactersCosmeticsSkinrComponentsItem{
+		{ComponentId: 1254, Type: "material", Runs: esiapi.CharactersCosmeticsSkinrComponentsItemRuns{Remaining: &esiapi.Remaining{Remaining: new(int64(3))}}},
+	}, nil
+}
+
+func (fakeMemberESI) CharacterParagonHubSkinrListings(_ context.Context, after, before string, limit int64) ([]esiapi.CharactersParagonHubSkinrItem, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("posted/%s/%s/%d", after, before, limit)
+	return []esiapi.CharactersParagonHubSkinrItem{{
+		Id: id, Price: esiapi.CharactersParagonHubSkinrItemPrice{Isk: &esiapi.Isk{Isk: new(1000.0)}},
+		Target: esiapi.CharactersParagonHubSkinrItemTarget{Public: &esiapi.Public{Public: new(true)}},
+	}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) ParagonHubSkinrListingsForAlliance(_ context.Context, allianceID int64, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("alliance %d/%s/%s/%d", allianceID, after, before, limit)
+	return []esiapi.ParagonHubSkinrInternalItem{{Id: id}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) ParagonHubSkinrListingsForCorporation(_ context.Context, corporationID int64, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("corporation %d/%s/%s/%d", corporationID, after, before, limit)
+	return []esiapi.ParagonHubSkinrInternalItem{{Id: id}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) ParagonHubSkinrListingsForCharacter(_ context.Context, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("character/%s/%s/%d", after, before, limit)
+	return []esiapi.ParagonHubSkinrInternalItem{{Id: id}}, nextCursor(after), nil
+}
+
 // numberedNames names every ID after its number.
 type numberedNames struct{}
 
@@ -967,6 +1026,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		factionwarfare.New(member, public, onePilot{}, numberedNames{}).Operations(),
 		militarycampaign.New(member, public, onePilot{}).Operations(),
 		freelancejob.New(member, public, onePilot{}).Operations(),
+		skinr.New(member, public, onePilot{}, numberedNames{}, numberedSkinrSDE{}, "test-agent").Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -1067,6 +1127,18 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"characterId": 7, "jobId": "job-9"}, `"contributed":500`},
 		{"freelance-job participants --corporation 2 --character 7 --job job-9 --limit 10", "list_corporation_freelance_job_participants",
 			map[string]any{"corporationId": 2, "characterId": 7, "jobId": "job-9", "limit": 10}, `"name":"job-9///10"`},
+		{"skinr licenses --character 7", "list_character_skinr_licenses", map[string]any{"characterId": 7}, `"activated":true,"skinrId":"skin-1","unactivated":2`},
+		{"skinr component-licenses --character 7", "list_character_skinr_component_licenses", map[string]any{"characterId": 7}, `"componentName":"component 1254"`},
+		{"skinr get --skinr s9", "get_skinr", map[string]any{"skinrId": "s9"}, `"componentId":1254,"componentName":"component 1254","kind":"nanocoating","slotId":1,"slotName":"slot 1"`},
+		{"skinr public-listings --after a --limit 20", "list_paragon_hub_skinr_listings", map[string]any{"after": "a", "limit": 20},
+			`"listingId":"public/a//20"`},
+		{"skinr posted-listings --character 7 --before b", "list_character_paragon_hub_skinr_listings", map[string]any{"characterId": 7, "before": "b"},
+			`"listingId":"posted//b/0"`},
+		{"skinr listings --character 7", "list_paragon_hub_skinr_listings_for_character", map[string]any{"characterId": 7}, `"listingId":"character///0"`},
+		{"skinr listings --corporation 2 --character 7 --after a", "list_paragon_hub_skinr_listings_for_corporation",
+			map[string]any{"corporationId": 2, "characterId": 7, "after": "a"}, `"listingId":"corporation 2/a//0"`},
+		{"skinr listings --alliance 3 --character 7 --limit 5", "list_paragon_hub_skinr_listings_for_alliance",
+			map[string]any{"allianceId": 3, "characterId": 7, "limit": 5}, `"listingId":"alliance 3///5"`},
 		{"sovereignty campaigns", "list_sovereignty_campaigns", map[string]any{}, `"constellation 20000001"`},
 		{"sovereignty systems", "list_sovereignty_systems", map[string]any{}, `"faction 500001"`},
 		{"incursion list", "list_incursions", map[string]any{}, `"infestedSolarSystemNames":["system 30000001","system 30000002"]`},
@@ -1416,6 +1488,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		factionwarfare.New(noCharacter, public, emptyRegistry{t}, numberedNames{}).Operations(),
 		militarycampaign.New(noCharacter, public, emptyRegistry{t}).Operations(),
 		freelancejob.New(noCharacter, public, emptyRegistry{t}).Operations(),
+		skinr.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedSkinrSDE{}, "test-agent").Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
@@ -1458,6 +1531,8 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"freelance-job find", `"name":"board///0/0"`},
 		{"freelance-job find --corporation 98000001", `"name":"board///0/98000001"`},
 		{"freelance-job get --job job-9", `"name":"Detail job-9"`},
+		{"skinr get --skinr s9", `"componentName":"component 1254"`},
+		{"skinr public-listings", `"listingId":"public///0"`},
 		{"sovereignty campaigns", `"campaignId":12345`},
 		{"sovereignty systems", `"kind":"faction"`},
 		{"incursion list", `"stagingSolarSystemId":30000001`},
@@ -3882,7 +3957,7 @@ func TestCLI_WarCommandsNeedTheirIDs(t *testing.T) {
 }
 
 // areaESI is the character and public ESI client of the faction warfare,
-// military campaign and freelance job services. It records each call with the
+// military campaign, freelance job and SKINR services. It records each call with the
 // arguments that reached ESI, so a test sees which operation a command ran.
 type areaESI struct{ calls *[]string }
 
@@ -3935,6 +4010,46 @@ func (a areaESI) CorporationFreelanceJobParticipants(_ context.Context, corporat
 	return nil, nextCursor(after), nil
 }
 
+func (a areaESI) CharacterSkinrLicenses(context.Context) ([]esiapi.CharactersCosmeticsSkinrItem, error) {
+	a.rec("CharacterSkinrLicenses")
+	return nil, nil
+}
+
+func (a areaESI) CharacterSkinrComponentLicenses(context.Context) ([]esiapi.CharactersCosmeticsSkinrComponentsItem, error) {
+	a.rec("CharacterSkinrComponentLicenses")
+	return nil, nil
+}
+
+func (a areaESI) SkinrDetail(_ context.Context, skinrID string) (*esiapi.CosmeticsSkinr, error) {
+	a.rec("SkinrDetail %s", skinrID)
+	return &esiapi.CosmeticsSkinr{}, nil
+}
+
+func (a areaESI) ParagonHubSkinrListings(_ context.Context, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	a.rec("ParagonHubSkinrListings after=%q before=%q limit=%d", after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) CharacterParagonHubSkinrListings(_ context.Context, after, before string, limit int64) ([]esiapi.CharactersParagonHubSkinrItem, *esiapi.Cursor, error) {
+	a.rec("CharacterParagonHubSkinrListings after=%q before=%q limit=%d", after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) ParagonHubSkinrListingsForCharacter(_ context.Context, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	a.rec("ParagonHubSkinrListingsForCharacter after=%q before=%q limit=%d", after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) ParagonHubSkinrListingsForCorporation(_ context.Context, corporationID int64, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	a.rec("ParagonHubSkinrListingsForCorporation %d after=%q before=%q limit=%d", corporationID, after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) ParagonHubSkinrListingsForAlliance(_ context.Context, allianceID int64, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	a.rec("ParagonHubSkinrListingsForAlliance %d after=%q before=%q limit=%d", allianceID, after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
 func (a areaESI) FwLeaderboards(context.Context) (*esiapi.FwLeaderboardsGet, error) {
 	return &esiapi.FwLeaderboardsGet{}, nil
 }
@@ -3973,7 +4088,7 @@ func (a areaESI) FreelanceJobDetail(context.Context, string) (*esiapi.FreelanceJ
 	return &esiapi.FreelanceJobsDetail{}, nil
 }
 
-// areaOps builds the three services over a recording client, returning what
+// areaOps builds the four services over a recording client, returning what
 // each command did: the ESI calls it made and the characters it opened a
 // client for.
 func areaOps(t *testing.T) (ops []operation.Operation, calls *[]string, opened *[]int32) {
@@ -3989,6 +4104,7 @@ func areaOps(t *testing.T) (ops []operation.Operation, calls *[]string, opened *
 		factionwarfare.New(open, public, onePilot{}, numberedNames{}).Operations(),
 		militarycampaign.New(open, public, onePilot{}).Operations(),
 		freelancejob.New(open, public, onePilot{}).Operations(),
+		skinr.New(open, public, onePilot{}, numberedNames{}, numberedSkinrSDE{}, "test-agent").Operations(),
 	)
 	return ops, calls, opened
 }
@@ -4249,5 +4365,132 @@ func TestCLI_CampaignAndJobCommandsNeedTheirIDs(t *testing.T) {
 	}
 	if !slices.Equal(*opened, []int32{7}) {
 		t.Errorf("opened clients for %v, want [7]", *opened)
+	}
+}
+
+// skinr listings is one command for three operations: --character browses the
+// listings visible to the character, and --corporation or --alliance those
+// visible to that entity, as the acting --character. Cursor flags reach ESI
+// only when given, and an absent next cursor stays absent.
+func TestCLI_SkinrListingsOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		wantCalls  []string
+		wantOpened []int32
+		wantJSON   string
+		wantNext   bool
+	}{
+		{"character", []string{"--character", "7"},
+			[]string{`ParagonHubSkinrListingsForCharacter after="" before="" limit=0`}, []int32{7}, `{"characterId":7,"listings":[]}`, false},
+		{"corporation", []string{"--corporation", "2", "--character", "7"},
+			[]string{`ParagonHubSkinrListingsForCorporation 2 after="" before="" limit=0`}, []int32{7}, `{"characterId":7,"corporationId":2,"listings":[]}`, false},
+		{"alliance", []string{"--alliance", "3", "--character", "7"},
+			[]string{`ParagonHubSkinrListingsForAlliance 3 after="" before="" limit=0`}, []int32{7}, `{"allianceId":3,"characterId":7,"listings":[]}`, false},
+		{"character with every cursor flag", []string{"--character", "7", "--after", "a", "--before", "b", "--limit", "40"},
+			[]string{`ParagonHubSkinrListingsForCharacter after="a" before="b" limit=40`}, []int32{7}, `"nextAfter":"next-a"`, true},
+		{"corporation with every cursor flag", []string{"--corporation", "2", "--character", "7", "--after", "a", "--before", "b", "--limit", "40"},
+			[]string{`ParagonHubSkinrListingsForCorporation 2 after="a" before="b" limit=40`}, []int32{7}, `"nextAfter":"next-a"`, true},
+		{"alliance with every cursor flag", []string{"--alliance", "3", "--character", "7", "--after", "a", "--before", "b", "--limit", "40"},
+			[]string{`ParagonHubSkinrListingsForAlliance 3 after="a" before="b" limit=40`}, []int32{7}, `"nextAfter":"next-a"`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"skinr", "listings"}, tc.args...)...)
+			if !strings.Contains(got, tc.wantJSON) {
+				t.Errorf("output %s lacks %s", got, tc.wantJSON)
+			}
+			if has := strings.Contains(got, "nextAfter"); has != tc.wantNext {
+				t.Errorf("output %s: next cursor present = %v, want %v", got, has, tc.wantNext)
+			}
+			if strings.Contains(got, "null") {
+				t.Errorf("output %s has a null, want absent fields to stay absent", got)
+			}
+			if !slices.Equal(*calls, tc.wantCalls) {
+				t.Errorf("ESI calls %v, want %v", *calls, tc.wantCalls)
+			}
+			if !slices.Equal(*opened, tc.wantOpened) {
+				t.Errorf("opened clients for %v, want %v", *opened, tc.wantOpened)
+			}
+		})
+	}
+}
+
+func TestCLI_SkinrListingsWithTwoOwnersOrNoneIsUsageError(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		names []string
+	}{
+		{"no owner", nil, []string{"--character", "--corporation", "--alliance"}},
+		{"no owner, a cursor", []string{"--after", "a"}, []string{"--character", "--corporation", "--alliance"}},
+		{"corporation and alliance", []string{"--corporation", "2", "--alliance", "3", "--character", "7"}, []string{"--corporation", "--alliance"}},
+		{"corporation without the acting character", []string{"--corporation", "2"}, []string{"--character"}},
+		{"alliance without the acting character", []string{"--alliance", "3"}, []string{"--character"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			stdout, stderr, code := exitOf(t, ops, append([]string{"skinr", "listings"}, tc.args...)...)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d, stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			for _, want := range tc.names {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %s", stderr, want)
+				}
+			}
+			if len(*calls) != 0 || len(*opened) != 0 {
+				t.Errorf("made calls %v and opened %v, want none", *calls, *opened)
+			}
+		})
+	}
+}
+
+// The other skinr commands send cursor flags only when given, and the public
+// ones open no client.
+func TestCLI_SkinrCommandsForwardOnlyTheFlagsGiven(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		wantCalls  []string
+		wantOpened []int32
+	}{
+		{"public-listings", []string{"public-listings"}, []string{`ParagonHubSkinrListings after="" before="" limit=0`}, nil},
+		{"public-listings with every flag", []string{"public-listings", "--after", "a", "--before", "b", "--limit", "50"},
+			[]string{`ParagonHubSkinrListings after="a" before="b" limit=50`}, nil},
+		{"posted-listings", []string{"posted-listings", "--character", "7"}, []string{`CharacterParagonHubSkinrListings after="" before="" limit=0`}, []int32{7}},
+		{"posted-listings with a limit", []string{"posted-listings", "--character", "7", "--limit", "10"},
+			[]string{`CharacterParagonHubSkinrListings after="" before="" limit=10`}, []int32{7}},
+		{"get", []string{"get", "--skinr", "abc"}, []string{`SkinrDetail abc`}, nil},
+		{"licenses", []string{"licenses", "--character", "7"}, []string{`CharacterSkinrLicenses`}, []int32{7}},
+		{"component-licenses", []string{"component-licenses", "--character", "7"}, []string{`CharacterSkinrComponentLicenses`}, []int32{7}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			throughCLI(t, cli.DefaultTable(), ops, append([]string{"skinr"}, tc.args...)...)
+			if !slices.Equal(*calls, tc.wantCalls) {
+				t.Errorf("ESI calls %v, want %v", *calls, tc.wantCalls)
+			}
+			if !slices.Equal(*opened, tc.wantOpened) {
+				t.Errorf("opened clients for %v, want %v", *opened, tc.wantOpened)
+			}
+		})
+	}
+}
+
+func TestCLI_SkinrCommandsNeedTheirInputs(t *testing.T) {
+	for _, args := range [][]string{
+		{"skinr", "get"},
+		{"skinr", "licenses"},
+		{"skinr", "component-licenses"},
+		{"skinr", "posted-listings"},
+	} {
+		ops, calls, opened := areaOps(t)
+		if _, stderr, code := exitOf(t, ops, args...); code != 2 {
+			t.Errorf("%v: exit %d, stderr %q, want 2", args, code, stderr)
+		}
+		if len(*calls) != 0 || len(*opened) != 0 {
+			t.Errorf("%v: made calls %v and opened %v, want none", args, *calls, *opened)
+		}
 	}
 }

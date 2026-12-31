@@ -94,57 +94,6 @@ var resolveMoonNames = func(ctx context.Context, sdeStore moonNameCache, userAge
 	}, func(v sde.Moon) string { return v.Name })
 }
 
-// factionNameCache is the minimal read-only view of sde.Store.Faction() that
-// resolveFactionNames needs.
-type factionNameCache interface {
-	Faction(ctx context.Context, userAgent string, id int64) (sde.Faction, bool, error)
-}
-
-var resolveFactionNames = func(ctx context.Context, sdeStore factionNameCache, userAgent string, ids []int64) map[int64]string {
-	if sdeStore == nil {
-		return nil
-	}
-	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Faction, bool, error) {
-		return sdeStore.Faction(ctx, userAgent, id)
-	}, func(v sde.Faction) string { return v.Name })
-}
-
-// skinrComponentNameCache is the minimal read-only view of sde.Store.SkinrComponent() that
-// resolveSkinrComponentNames needs.
-type skinrComponentNameCache interface {
-	SkinrComponent(ctx context.Context, userAgent string, id int64) (sde.SkinrComponent, bool, error)
-}
-
-// resolveSkinrComponentNames looks up SKINR component (nanocoating/pattern) names for a set of
-// IDs, following resolveTypeNames's exact contract: dedup, drop a miss or error rather than
-// erroring. Unlike the other resolvers, a miss has no ESI resource to fall back to even in
-// principle -- SKINR components exist only in the SDE.
-var resolveSkinrComponentNames = func(ctx context.Context, sdeStore skinrComponentNameCache, userAgent string, ids []int64) map[int64]string {
-	if sdeStore == nil {
-		return nil
-	}
-	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.SkinrComponent, bool, error) {
-		return sdeStore.SkinrComponent(ctx, userAgent, id)
-	}, func(v sde.SkinrComponent) string { return v.Name })
-}
-
-// skinrSlotNameCache is the minimal read-only view of sde.Store.SkinrSlot() that
-// resolveSkinrSlotNames needs.
-type skinrSlotNameCache interface {
-	SkinrSlot(ctx context.Context, userAgent string, id int64) (sde.SkinrSlot, bool, error)
-}
-
-// resolveSkinrSlotNames looks up SKINR cosmetic slot names for a set of slot IDs, following
-// resolveTypeNames's exact contract.
-var resolveSkinrSlotNames = func(ctx context.Context, sdeStore skinrSlotNameCache, userAgent string, ids []int64) map[int64]string {
-	if sdeStore == nil {
-		return nil
-	}
-	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.SkinrSlot, bool, error) {
-		return sdeStore.SkinrSlot(ctx, userAgent, id)
-	}, func(v sde.SkinrSlot) string { return v.Name })
-}
-
 // typeBasicsCache is the minimal read-only view of sde.Store.TypeBasics()
 // that resolveTypeBasics needs.
 type typeBasicsCache interface {
