@@ -324,3 +324,16 @@ func (f fakePublicContractItemsESI) PublicContractItems(ctx context.Context, con
 	}
 	return f.publicContractItems(ctx, contractID, page)
 }
+
+// fakeSovereigntySystemsESI fakes the sovereignty map call route planning
+// reads; a nil sovereigntySystems fails as an unfaked call.
+type fakeSovereigntySystemsESI struct {
+	sovereigntySystems func(ctx context.Context) ([]esiapi.SovereigntySystemsSolarsystem, error)
+}
+
+func (f fakeSovereigntySystemsESI) SovereigntySystems(ctx context.Context) ([]esiapi.SovereigntySystemsSolarsystem, error) {
+	if f.sovereigntySystems == nil {
+		return nil, errNotFaked
+	}
+	return f.sovereigntySystems(ctx)
+}

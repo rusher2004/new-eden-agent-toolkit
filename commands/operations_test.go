@@ -37,7 +37,7 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 		"list_corporation_roles_history", "list_corporation_shareholders", "list_corporation_standings",
 		"list_corporation_titles", "list_loyalty_store_offers", "list_npc_corporations",
 		"list_public_contract_bids", "list_public_contract_items", "list_public_contracts", "list_scope_groups",
-		"remove_character", "update_character_details",
+		"list_sovereignty_campaigns", "list_sovereignty_systems", "remove_character", "update_character_details",
 	}
 	if !slices.Equal(names, want) {
 		t.Errorf("operation names = %v, want %v", names, want)

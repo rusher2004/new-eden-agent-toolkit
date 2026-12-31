@@ -45,7 +45,8 @@ type plannerClient interface {
 // sovereignty, incursions, kills, affiliations, prices, indices, order books,
 // public contracts and name lookups.
 type plannerPublicClient interface {
-	sovereigntySystemsESI
+	// SovereigntySystems is the sovereignty map route planning reads.
+	SovereigntySystems(ctx context.Context) ([]esiapi.SovereigntySystemsSolarsystem, error)
 	incursionsESI
 	universeSystemKillsESI
 	marketPricesESI

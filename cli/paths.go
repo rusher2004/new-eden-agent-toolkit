@@ -92,6 +92,9 @@ func DefaultTable() Table {
 			"get_planetary_schematic":          {Path: []string{"planet", "schematic"}},
 			"list_character_planets":           {Path: []string{"planet", "list"}},
 			"list_corporation_customs_offices": {Path: []string{"planet", "customs-offices"}},
+
+			"list_sovereignty_campaigns": {Path: []string{"sovereignty", "campaigns"}},
+			"list_sovereignty_systems":   {Path: []string{"sovereignty", "systems"}},
 		},
 		Groups: map[string]string{
 			"alliance":               "every alliance, one alliance's details, its corporations and its icons",
@@ -103,6 +106,7 @@ func DefaultTable() Table {
 			"corporation npc":        "NPC corporations",
 			"loyalty":                "loyalty point balances and loyalty stores",
 			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
+			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",
 		},
 	}
 }

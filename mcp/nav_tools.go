@@ -90,7 +90,7 @@ func (p *planner) routePrefs(ctx context.Context, pilotID int32, prefs config.Ro
 		}
 	}
 	if len(avoidAlliances) > 0 || len(preferAlliances) > 0 {
-		sov, err := listSovereigntySystems(ctx, p.openPublicESI())
+		sov, err := p.openPublicESI().SovereigntySystems(ctx)
 		if err != nil {
 			return out, notes, fmt.Errorf("sovereignty map: %w", err)
 		}
