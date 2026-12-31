@@ -753,6 +753,13 @@ func (m unlocatedMember) CharacterLocation(context.Context) (*esiapi.CharactersL
 // stderr, after checking that stdout is empty and the exit code is 1.
 func errorThroughCLI(t *testing.T, ops []operation.Operation, args ...string) string {
 	t.Helper()
+	return errorThroughCLIWithExit(t, ops, 1, args...)
+}
+
+// errorThroughCLIWithExit is errorThroughCLI for a command that must exit with
+// the given code (2 for the caller's bad input).
+func errorThroughCLIWithExit(t *testing.T, ops []operation.Operation, exit int, args ...string) string {
+	t.Helper()
 	cmds, err := cli.Build(cli.DefaultTable(), ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
 		return ops, func() error { return nil }, nil
 	})
@@ -764,8 +771,8 @@ func errorThroughCLI(t *testing.T, ops []operation.Operation, args ...string) st
 		ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
 	err = root.Run(context.Background(), append([]string{"neat"}, args...))
 	var ec urfave.ExitCoder
-	if !errors.As(err, &ec) || ec.ExitCode() != 1 {
-		t.Fatalf("cli run %v: err = %v, want exit 1", args, err)
+	if !errors.As(err, &ec) || ec.ExitCode() != exit {
+		t.Fatalf("cli run %v: err = %v, want exit %d", args, err, exit)
 	}
 	if stdout.Len() != 0 {
 		t.Errorf("cli run %v: stdout = %q, want empty", args, stdout.String())
@@ -2804,4 +2811,29 @@ func (fakePublicESI) UniverseIDsByName(_ context.Context, names []string) (*esia
 }
 func (fakePublicESI) UniverseNamesByID(_ context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error) {
 	return []esiapi.UniverseNamesPostInner{{Category: "solar_system", Id: ids[0], Name: "Jita"}}, nil
+}
+
+// An empty list for the two resolvers is bad input: the CLI exits 2 with the
+// text MCP clients read, and writes nothing to stdout.
+func TestCLI_UniverseResolversExitTwoOnAnEmptyList(t *testing.T) {
+	ops := universe.New(fakeUniverseSDE{}, func() fakePublicESI { return fakePublicESI{} }, "test-agent").Operations()
+	for _, tc := range []struct {
+		args []string
+		tool string
+		in   map[string]any
+		want string
+	}{
+		{[]string{"universe", "ids", "resolve", "--json", `{"names":[]}`}, "resolve_universe_ids",
+			map[string]any{"names": []string{}}, "resolve universe ids: names must not be empty"},
+		{[]string{"universe", "names", "resolve", "--json", `{"ids":[]}`}, "resolve_universe_names",
+			map[string]any{"ids": []int64{}}, "resolve universe names: ids must not be empty"},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			fromCLI := errorThroughCLIWithExit(t, ops, 2, tc.args...)
+			fromMCP := errorThroughMCP(t, ops, tc.tool, tc.in)
+			if fromCLI != tc.want || fromMCP != tc.want {
+				t.Errorf("CLI error %q, MCP error %q, want %q from both", fromCLI, fromMCP, tc.want)
+			}
+		})
+	}
 }
