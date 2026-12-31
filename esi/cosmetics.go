@@ -26,7 +26,7 @@ func (c *Client) CharacterSkinrLicenses(ctx context.Context) ([]esiapi.Character
 
 // CharacterSkinrComponentLicenses returns the SKINR component licenses (nanocoatings, patterns,
 // ...) the client's own character owns. Not paginated. Each license's Runs is a 2-variant oneOf
-// (remaining count, or unlimited) -- see mcp/cosmetics.go for the flattened shape.
+// (remaining count, or unlimited) -- see skinr/ for the flattened shape.
 func (c *Client) CharacterSkinrComponentLicenses(ctx context.Context) ([]esiapi.CharactersCosmeticsSkinrComponentsItem, error) {
 	result, resp, err := c.api.CosmeticsAPI.GetCharactersCosmeticsSkinrComponents(ctx, int64(c.characterID)).Execute()
 	if err != nil {

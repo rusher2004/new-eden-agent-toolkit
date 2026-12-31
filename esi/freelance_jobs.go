@@ -82,7 +82,7 @@ func (c *Client) CorporationFreelanceJobParticipants(ctx context.Context, corpor
 }
 
 // FreelanceJobDetail returns the full details of jobID, including its nested Configuration
-// (whose Parameters map values are a 4-variant oneOf -- see mcp/freelance_jobs.go's
+// (whose Parameters map values are a 4-variant oneOf -- see freelancejob/'s
 // ConfigParameter and toConfigParameter for the flattened shape). Public, no auth required.
 func (c *Client) FreelanceJobDetail(ctx context.Context, jobID string) (*esiapi.FreelanceJobsDetail, error) {
 	result, resp, err := c.api.FreelanceJobsAPI.GetFreelanceJobsDetail(ctx, jobID).Execute()
