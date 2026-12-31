@@ -373,14 +373,18 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 	}
 }
 
-// emptyRegistry is a character registry with no logged-in character.
-type emptyRegistry struct{}
+// emptyRegistry is a character registry that fails the test when it is read,
+// for operations that must never look at config.
+type emptyRegistry struct{ t *testing.T }
 
-func (emptyRegistry) Load() (config.Config, error) { return config.Config{}, nil }
+func (r emptyRegistry) Load() (config.Config, error) {
+	r.t.Error("a public command read the character registry")
+	return config.Config{}, errNoLogin
+}
 
 // Public commands answer with no character logged in and never open a
-// character's ESI client, whatever the service they belong to can also do
-// as a character.
+// character's ESI client or read the character registry, whatever the
+// service they belong to can also do as a character.
 func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 	public := func() fakePublicESI { return fakePublicESI{} }
 	noCharacter := func(context.Context, int32) (fakeMemberESI, error) {
@@ -389,7 +393,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 	}
 	ops := slices.Concat(
 		alliance.New(public, numberedNames{}).Operations(),
-		planet.New(noCharacter, public, emptyRegistry{}, numberedNames{}, numberedNames{}).Operations(),
+		planet.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		sovereignty.New(public, numberedNames{}).Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
