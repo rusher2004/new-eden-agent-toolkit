@@ -87,6 +87,8 @@ func DefaultTable() Table {
 
 			"list_incursions": {Path: []string{"incursion", "list"}},
 
+			"list_insurance_prices": {Path: []string{"insurance", "prices"}},
+
 			"list_character_loyalty_points": {Path: []string{"loyalty", "points"}},
 			"list_loyalty_store_offers":     {Path: []string{"loyalty", "store-offers"}},
 
@@ -107,6 +109,7 @@ func DefaultTable() Table {
 			"corporation":            "a corporation's details, members, roles, titles, medals, standings, divisions, shareholders and facilities",
 			"corporation npc":        "NPC corporations",
 			"incursion":              "the incursions currently active",
+			"insurance":              "insurance prices for every insurable ship",
 			"loyalty":                "loyalty point balances and loyalty stores",
 			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
 			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",

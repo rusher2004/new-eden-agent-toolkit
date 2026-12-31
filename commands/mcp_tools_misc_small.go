@@ -36,11 +36,6 @@ func addDogmaTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetDogmaEffect(s, d.openPublicESI)
 }
 
-// addInsuranceTools registers the insurance tool.
-func addInsuranceTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListInsurancePrices(s, d.userAgent, d.openPublicESI, d.sde)
-}
-
 // addKillmailTools registers the killmail tools.
 func addKillmailTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListCharacterKillmailsRecent(s, d.openESI, d.store)
