@@ -52,6 +52,12 @@ type corporationAssetNamesESI interface {
 	CorporationAssetNames(ctx context.Context, corporationID int64, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
 }
 
+// universeStructureESI is the ESI call the planner family reads a structure
+// with: the trade hub tools pass the client to structure.Get, which calls it.
+type universeStructureESI interface {
+	UniverseStructureDetail(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error)
+}
+
 // plannerClient is the authenticated ESI calls the planner's reads make:
 // skills, contacts for standings, structure markets and details, implants,
 // industry jobs, blueprints and assets, each interface declared beside the
