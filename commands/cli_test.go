@@ -132,8 +132,16 @@ func TestCLIAndMCPReturnTheSameJSON(t *testing.T) {
 // returns the JSON line it wrote. Anything on stderr fails the test.
 func throughCLI(t *testing.T, table cli.Table, ops []operation.Operation, args ...string) string {
 	t.Helper()
-	cmds, err := cli.Build(table, ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
-		return ops, func() error { return nil }, nil
+	return throughCLIOnly(t, table, ops, ops, args...)
+}
+
+// throughCLIOnly is throughCLI with the command text described from describe
+// (which must hold every operation the text refers to) and only run's
+// operations behind the commands.
+func throughCLIOnly(t *testing.T, table cli.Table, describe, run []operation.Operation, args ...string) string {
+	t.Helper()
+	cmds, err := cli.Build(table, describe, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
+		return run, func() error { return nil }, nil
 	})
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -1224,8 +1232,23 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"ids": []int64{30000142, 30000144}}, `"names":[{"category":"solar_system","id":30000142,"name":"Jita"}]`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
-			fromMCP := throughMCP(t, ops, tc.tool, tc.args)
+			// Run and register only this case's operations (and any owner
+			// variant sharing its command path): registering the whole list
+			// costs far more per case than it proves. The command text is
+			// still described from the whole list, which its references need.
+			table := cli.DefaultTable()
+			path := table.Commands[tc.tool].Path
+			var caseOps []operation.Operation
+			for _, op := range ops {
+				if op.Name == tc.tool || slices.Equal(table.Commands[op.Name].Path, path) {
+					caseOps = append(caseOps, op)
+				}
+			}
+			if !slices.ContainsFunc(caseOps, func(op operation.Operation) bool { return op.Name == tc.tool }) {
+				t.Fatalf("no operation named %s", tc.tool)
+			}
+			fromCLI := throughCLIOnly(t, table, ops, caseOps, strings.Fields(tc.command)...)
+			fromMCP := throughMCP(t, caseOps, tc.tool, tc.args)
 			if fromCLI != fromMCP {
 				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
 			}
@@ -1560,9 +1583,12 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 	}
 	// A tool name is a whole word: underscores are word characters, so
 	// get_character does not match inside get_character_ship.
-	patterns := map[string]*regexp.Regexp{}
+	names := map[string]bool{}
 	for _, tool := range tools {
-		patterns[tool.Name] = regexp.MustCompile(`\b` + regexp.QuoteMeta(tool.Name) + `\b`)
+		if !wholeWord.MatchString(tool.Name) {
+			t.Fatalf("tool name %q is not all word characters, so toolNamesIn cannot find it", tool.Name)
+		}
+		names[tool.Name] = true
 	}
 
 	var paths [][]string
@@ -1573,7 +1599,10 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 			walk(sub, append(slices.Clone(path), sub.Name))
 		}
 	}
-	walk(commands.Root("dev", "test-client-id", "", false), nil)
+	// One root serves every path's help: building a root per command
+	// dominates this test's time, and help leaves no state behind.
+	root := commands.Root("dev", "test-client-id", "", false)
+	walk(root, nil)
 
 	table := cli.DefaultTable()
 	seen := map[string]bool{}
@@ -1590,17 +1619,19 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 	for _, path := range paths {
 		command := strings.Join(append([]string{"neat"}, path...), " ")
 		t.Run(command, func(t *testing.T) {
-			stdout, stderr, code := runNeat(t, append(slices.Clone(path), "--help")...)
-			if code != 0 || stdout == "" {
-				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+			var out, errOut bytes.Buffer
+			root.Writer, root.ErrWriter, root.Reader = &out, &errOut, strings.NewReader("")
+			if err := root.Run(context.Background(), append([]string{"neat"}, append(slices.Clone(path), "--help")...)); err != nil {
+				t.Fatalf("help for %q: %v (stderr %q)", command, err, errOut.String())
+			}
+			stdout := out.String()
+			if stdout == "" {
+				t.Fatalf("help for %q is empty (stderr %q)", command, errOut.String())
 			}
 			if strings.Contains(stdout, "{{") {
 				t.Errorf("help shows an unrendered placeholder:\n%s", stdout)
 			}
-			for name, re := range patterns {
-				if !re.MatchString(stdout) {
-					continue
-				}
+			for _, name := range toolNamesIn(stdout, names) {
 				if want, ok := allowedUntilMigrated[name]; ok && want == command {
 					mentioned[name] = true
 					continue
@@ -1610,11 +1641,57 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 		})
 	}
 	for name, command := range allowedUntilMigrated {
-		if _, ok := patterns[name]; !ok {
+		if !names[name] {
 			t.Errorf("allowedUntilMigrated lists %s, which is not a tool", name)
 		} else if !mentioned[name] {
 			t.Errorf("allowedUntilMigrated lists %s for %q, whose help no longer names it: delete the entry", name, command)
 		}
+	}
+}
+
+// wholeWord matches a string made only of word characters, as every tool
+// name is.
+var wholeWord = regexp.MustCompile(`^\w+$`)
+
+// words matches each maximal run of word characters in a text.
+var words = regexp.MustCompile(`\w+`)
+
+// toolNamesIn returns the sorted, distinct tool names that appear in text as a
+// whole word. A name made only of word characters is found by `\bname\b` exactly
+// when it is one whole run of word characters, so one pass over the text's
+// words replaces a regular expression per tool.
+func toolNamesIn(text string, names map[string]bool) []string {
+	var found []string
+	for _, word := range words.FindAllString(text, -1) {
+		if names[word] && !slices.Contains(found, word) {
+			found = append(found, word)
+		}
+	}
+	slices.Sort(found)
+	return found
+}
+
+// toolNamesIn finds a tool name only as a whole word, so a longer name that
+// contains it, or a prefix of one, is not a match.
+func TestToolNamesIn(t *testing.T) {
+	names := map[string]bool{"get_character": true, "get_character_ship": true, "list_fleet_members": true}
+	for _, tc := range []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"nothing", "Usage: neat character get --character <id>", nil},
+		{"a name in prose", "see get_character for details", []string{"get_character"}},
+		{"a name in punctuation", "(list_fleet_members), or `get_character`.", []string{"get_character", "list_fleet_members"}},
+		{"only the longer name", "get_character_ship", []string{"get_character_ship"}},
+		{"a prefix of a longer word", "get_character_info get_characters xget_character", nil},
+		{"both, once each", "get_character get_character get_character_ship", []string{"get_character", "get_character_ship"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := toolNamesIn(tc.text, names); !slices.Equal(got, tc.want) {
+				t.Errorf("toolNamesIn(%q) = %v, want %v", tc.text, got, tc.want)
+			}
+		})
 	}
 }
 
