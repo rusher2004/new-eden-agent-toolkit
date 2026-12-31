@@ -1,6 +1,6 @@
 # Tool-to-package assignment
 
-Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 145 tools (`accesslist`, `alliance`, `asset`, `character`, `clone`, `contact`, `contract`, `corporation`, `fitting`, `incursion`, `insurance`, `killmail`, `location`, `loyalty`, `mercenaryden`, `planet`, `project`, `search`, `skill`, `sovereignty`, `structure`, `universe`, `wallet`), each marked in its row; 132 remain.
+Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 162 tools (`accesslist`, `alliance`, `asset`, `character`, `clone`, `contact`, `contract`, `corporation`, `fitting`, `incursion`, `insurance`, `killmail`, `location`, `loyalty`, `mercenaryden`, `planet`, `project`, `search`, `skill`, `sovereignty`, `structure`, `trade`, `universe`, `wallet`), each marked in its row; 115 remain.
 
 Every MCP tool, its target domain package, its CLI command path, the owner flag that selects it where a path serves several operations, and whether it reads or writes. Inputs: the design spec `docs/superpowers/specs/2026-11-25-cli-interface-design.md` ("Domain packages", "The command tree") and the tool list in `commands/testdata/tools.golden.json`. Tool names, schemas and behavior don't change; only where the code lives and how the CLI reaches it.
 
@@ -260,23 +260,23 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_market_orders` | `neat market orders` | `--character` |  | read | tree |  |
-| `list_corporation_market_orders` | `neat market orders` | `--corporation` | --character (acting), --page | read | tree |  |
-| `list_market_orders` | `neat market orders` | `--region` | --type, --order-type, --page | read | tree |  |
-| `list_structure_market_orders` | `neat market structure` |  | --structure, --character (acting: docking access), --page | read | tree |  |
-| `list_character_market_order_history` | `neat market order-history` | `--character` | --page | read | tree |  |
-| `list_corporation_market_order_history` | `neat market order-history` | `--corporation` | --character (acting), --page | read | tree |  |
-| `get_market_history` | `neat market history` |  | --region, --type | read | tree |  |
-| `list_market_prices` | `neat market prices` |  |  | read | tree |  |
-| `list_market_groups` | `neat market groups` |  |  | read | tree |  |
-| `get_market_group` | `neat market group` |  | --market-group | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). |
-| `list_market_types` | `neat market types` |  | --region, --page | read | tree |  |
-| `quote_market_purchase` | `neat market quote` |  | --hub, --character (optional, structure market), --json for items | read | tree |  |
-| `list_hub_profiles` | `neat market hub list` |  |  | read | tree | Loading hubs.yaml seeds built-in hubs once (config's documented seeding write); the operation itself is a read. |
-| `save_hub_profile` | `neat market hub save` |  | --id, --character, --name, --tier, --notes, --traits | write | tree |  |
-| `delete_hub_profile` | `neat market hub delete` |  | --hub | write | tree |  |
-| `validate_trade_hub` | `neat market hub validate` |  | --hub, --character, --contracts, --json for basket | write | tree | Write: records the dated validation on the hub in hubs.yaml. |
-| `compare_trade_hubs` | `neat market hub compare` |  | --hubs, --from, --character, --json for items | read | tree |  |
+| `list_character_market_orders` | `neat market orders` | `--character` |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_market_orders` | `neat market orders` | `--corporation` | --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_market_orders` | `neat market orders` | `--region` | --type, --order-type, --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_structure_market_orders` | `neat market structure` |  | --structure, --character (acting: docking access), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_market_order_history` | `neat market order-history` | `--character` | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_market_order_history` | `neat market order-history` | `--corporation` | --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_market_history` | `neat market history` |  | --region, --type | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_market_prices` | `neat market prices` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_market_groups` | `neat market groups` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_market_group` | `neat market group` |  | --market-group | read | decided | Decided 2026-12-30. A singular command beside the plural one (question 5). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_market_types` | `neat market types` |  | --region, --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `quote_market_purchase` | `neat market quote` |  | --hub, --character (optional, structure market), --json for items | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_hub_profiles` | `neat market hub list` |  |  | read | tree | Loading hubs.yaml seeds built-in hubs once (config's documented seeding write); the operation itself is a read. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `save_hub_profile` | `neat market hub save` |  | --id, --character, --name, --tier, --notes, --traits | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_hub_profile` | `neat market hub delete` |  | --hub | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `validate_trade_hub` | `neat market hub validate` |  | --hub, --character, --contracts, --json for basket | write | tree | Write: records the dated validation on the hub in hubs.yaml. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `compare_trade_hubs` | `neat market hub compare` |  | --hubs, --from, --character, --json for items | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `loyalty` (2)
 

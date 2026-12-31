@@ -1,5 +1,8 @@
 # neat plugin — changelog
 
+## 0.31.0
+- The command line preview gains `neat market`, printing the same JSON as the matching tools: `orders` (`--character`, `--corporation` or `--region`), `order-history` (`--character` or `--corporation`), `structure` for a player structure's order book, `history` for a type's daily prices, `prices`, `types`, `groups` and `group`, `quote` for pricing a shopping list at a trade hub, and `hub list`, `hub save`, `hub delete`, `hub validate` and `hub compare` for the hubs you buy and sell at. A list of items goes in `--json`. Run `neat market --help` for the list. The MCP tools are unchanged.
+
 ## 0.30.0
 - The command line preview gains `neat structure` and `neat mercenary-den`, printing the same JSON as the matching tools. `neat structure` has `list`, `starbases`, `starbase`, `skyhooks`, `skyhook`, `sovereignty-hubs` and `sovereignty-hub` for a corporation's structures (with `--corporation` plus `--character` for a member whose in-game roles allow it), `raidable-skyhooks`, `public` for every publicly-listed player structure ID (no login), `get` for one structure through a character with docking access, and `saved list`, `saved save` and `saved delete` for the stations and structures you work from (`saved list` records the clone bays your characters' jump clones prove). `neat mercenary-den` has `list` and `get` for a character's mercenary dens and `operations` and `operation` for their tactical operations. Run `neat structure --help` for the list. The MCP tools are unchanged.
 
