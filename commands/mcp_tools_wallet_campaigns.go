@@ -16,13 +16,6 @@ func addFreelanceJobTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListFreelanceJobs(s, d.openPublicESI)
 }
 
-// addWarTools registers the war tools.
-func addWarTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListWars(s, d.openPublicESI)
-	mcp.AddGetWar(s, d.openPublicESI)
-	mcp.AddListWarKillmails(s, d.openPublicESI)
-}
-
 // addMilitaryCampaignTools registers the military campaign tools.
 func addMilitaryCampaignTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListMilitaryCampaigns(s, d.openPublicESI)

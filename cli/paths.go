@@ -188,6 +188,22 @@ func DefaultTable() Table {
 			"list_character_skill_queue": {Path: []string{"skill", "queue"}},
 			"list_character_skills":      {Path: []string{"skill", "list"}},
 
+			"list_dogma_attributes":  {Path: []string{"dogma", "attribute", "list"}},
+			"get_dogma_attribute":    {Path: []string{"dogma", "attribute", "get"}},
+			"list_dogma_effects":     {Path: []string{"dogma", "effect", "list"}},
+			"get_dogma_effect":       {Path: []string{"dogma", "effect", "get"}},
+			"get_dogma_dynamic_item": {Path: []string{"dogma", "dynamic-item", "get"}},
+
+			"get_status":                   {Path: []string{"server", "status"}},
+			"get_esi_status":               {Path: []string{"server", "esi", "status"}},
+			"get_esi_changelog":            {Path: []string{"server", "esi", "changelog"}},
+			"get_esi_name":                 {Path: []string{"server", "esi", "name"}},
+			"list_esi_compatibility_dates": {Path: []string{"server", "esi", "compatibility-dates"}},
+
+			"list_wars":          {Path: []string{"war", "list"}},
+			"get_war":            {Path: []string{"war", "get"}},
+			"list_war_killmails": {Path: []string{"war", "killmails"}},
+
 			"list_sovereignty_campaigns": {Path: []string{"sovereignty", "campaigns"}},
 			"list_sovereignty_systems":   {Path: []string{"sovereignty", "systems"}},
 
@@ -234,6 +250,10 @@ func DefaultTable() Table {
 			"contract public":        "the public contracts in a region, their items and bids",
 			"corporation":            "a corporation's details, members, roles, titles, medals, standings, divisions, shareholders and facilities",
 			"corporation npc":        "NPC corporations",
+			"dogma":                  "the dogma attributes and effects that define what items do, and one mutated item's stats",
+			"dogma attribute":        "dogma attributes",
+			"dogma dynamic-item":     "mutated (abyssal) items",
+			"dogma effect":           "dogma effects",
 			"fitting":                "a character's saved ship fittings, saving a new one and deleting one",
 			"incursion":              "the incursions currently active",
 			"insurance":              "insurance prices for every insurable ship",
@@ -246,6 +266,8 @@ func DefaultTable() Table {
 			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
 			"project":                "a corporation's projects, their details, contributors and one character's contribution",
 			"search":                 "find characters, corporations, systems, items and more by name",
+			"server":                 "whether the game server is up and how many pilots are online, and ESI's own status, changelog, names and compatibility dates",
+			"server esi":             "ESI's own status, changelog, names and compatibility dates",
 			"skill":                  "a character's trained skills, neural attributes and skill training queue",
 			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",
 			"structure":              "a corporation's structures, starbases, skyhooks and sovereignty hubs, the skyhooks open to raiding, public player structures, and the stations and structures you work from",
@@ -270,6 +292,7 @@ func DefaultTable() Table {
 			"universe race":          "character races",
 			"universe system":        "solar systems, and ship jump and kill activity per system over the last hour",
 			"universe type":          "item types",
+			"war":                    "wars: their IDs, one war's parties and dates, and its killmails",
 			"wallet":                 "a character's or corporation's wallet balance, journal and market transactions",
 		},
 	}

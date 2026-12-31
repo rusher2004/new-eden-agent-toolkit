@@ -37,6 +37,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
+	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
@@ -46,12 +47,14 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
+	"github.com/rusher2004/new-eden-agent-toolkit/server"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
+	"github.com/rusher2004/new-eden-agent-toolkit/war"
 )
 
 func TestCLIPathsCoverOperations(t *testing.T) {
@@ -235,6 +238,70 @@ func (fakePublicESI) SovereigntySystems(context.Context) ([]esiapi.SovereigntySy
 			Faction: &esiapi.Faction{Faction: &esiapi.SovereigntySystemsFaction{FactionId: 500001}},
 		}},
 	}, nil
+}
+
+func (fakePublicESI) DogmaAttributes(context.Context) ([]int64, error) {
+	return []int64{1, 2, 3}, nil
+}
+
+func (fakePublicESI) DogmaAttributeDetail(_ context.Context, id int64) (*esiapi.DogmaAttributesAttributeIdGet, error) {
+	name := "Attribute " + strconv.FormatInt(id, 10)
+	return &esiapi.DogmaAttributesAttributeIdGet{AttributeId: id, Name: &name}, nil
+}
+
+func (fakePublicESI) DogmaEffects(context.Context) ([]int64, error) {
+	return []int64{10, 20}, nil
+}
+
+func (fakePublicESI) DogmaEffectDetail(_ context.Context, id int64) (*esiapi.DogmaEffectsEffectIdGet, error) {
+	name := "Effect " + strconv.FormatInt(id, 10)
+	return &esiapi.DogmaEffectsEffectIdGet{EffectId: id, Name: &name, Modifiers: []esiapi.DogmaEffectsEffectIdGetModifiersInner{{Func: "ItemModifier"}}}, nil
+}
+
+func (fakePublicESI) DogmaDynamicItemDetail(context.Context, int64, int64) (*esiapi.DogmaDynamicItemsTypeIdItemIdGet, error) {
+	return &esiapi.DogmaDynamicItemsTypeIdItemIdGet{
+		CreatedBy: 100, MutatorTypeId: 588, SourceTypeId: 587,
+		DogmaAttributes: []esiapi.DogmaDynamicItemsTypeIdItemIdGetDogmaAttributesInner{{AttributeId: 1, Value: 10.5}},
+		DogmaEffects:    []esiapi.DogmaDynamicItemsTypeIdItemIdGetDogmaEffectsInner{{EffectId: 5, IsDefault: true}},
+	}, nil
+}
+
+func (fakePublicESI) Status(context.Context) (*esiapi.Status, error) {
+	return &esiapi.Status{Players: 23456, ServerVersion: "1234567", StartTime: time.Date(2026, 7, 25, 11, 0, 0, 0, time.UTC), Vip: true}, nil
+}
+
+func (fakePublicESI) MetaChangelog(context.Context) (*esiapi.MetaChangelog, error) {
+	return &esiapi.MetaChangelog{Changelog: map[string][]esiapi.MetaChangelogEntry{
+		"2026-07-01": {{CompatibilityDate: "2026-07-01", Description: "Added a thing", Method: "GET", Path: "/foo", Type: "added"}},
+	}}, nil
+}
+
+func (fakePublicESI) MetaCompatibilityDates(context.Context) (*esiapi.MetaCompatibilityDates, error) {
+	return &esiapi.MetaCompatibilityDates{CompatibilityDates: []string{"2026-01-01", "2026-07-01"}}, nil
+}
+
+func (fakePublicESI) MetaName(context.Context) (*esiapi.MetaName, error) {
+	return &esiapi.MetaName{Current: "ESI", History: []esiapi.MetaNameEntry{{Date: "2016-01-01", Name: "CREST"}}}, nil
+}
+
+func (fakePublicESI) MetaStatus(context.Context) (*esiapi.MetaStatus, error) {
+	return &esiapi.MetaStatus{Routes: []esiapi.MetaStatusRoute{{Method: "GET", Path: "/status", Status: "green"}}}, nil
+}
+
+func (fakePublicESI) Wars(_ context.Context, maxWarID int64) ([]int64, error) {
+	return []int64{5000 + maxWarID, 5001}, nil
+}
+
+func (fakePublicESI) WarDetail(_ context.Context, id int64) (*esiapi.WarsWarIdGet, error) {
+	alliance := int64(99000001)
+	return &esiapi.WarsWarIdGet{
+		Id: id, Aggressor: esiapi.WarsWarIdGetAggressor{AllianceId: &alliance, IskDestroyed: 1000, ShipsKilled: 5},
+		Declared: time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC), OpenForAllies: true,
+	}, nil
+}
+
+func (fakePublicESI) WarKillmails(_ context.Context, id int64, page int32) ([]esiapi.CharactersCharacterIdKillmailsRecentGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdKillmailsRecentGetInner{{KillmailId: id, KillmailHash: "war-hash-" + strconv.Itoa(int(page))}}, 4, nil
 }
 
 func (fakePublicESI) Incursions(context.Context) ([]esiapi.IncursionsGetInner, error) {
@@ -776,6 +843,9 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		alliance.New(public, numberedNames{}).Operations(),
 		planet.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		sovereignty.New(public, numberedNames{}).Operations(),
+		itemstats.New(public, numberedNames{}).Operations(),
+		server.New(public).Operations(),
+		war.New(public).Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -826,6 +896,23 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"planet customs-offices --corporation 2 --character 7 --page 3", "list_corporation_customs_offices",
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"totalPages":4`},
 		{"planet schematic --schematic 90", "get_planetary_schematic", map[string]any{"schematicId": 90}, `"Schematic 90"`},
+		{"dogma attribute list", "list_dogma_attributes", map[string]any{}, `"attributeIds":[1,2,3]`},
+		{"dogma attribute get --attribute 9", "get_dogma_attribute", map[string]any{"attributeId": 9}, `"name":"Attribute 9"`},
+		{"dogma effect list", "list_dogma_effects", map[string]any{}, `"effectIds":[10,20]`},
+		{"dogma effect get --effect 50", "get_dogma_effect", map[string]any{"effectId": 50}, `"name":"Effect 50"`},
+		{"dogma dynamic-item get --type 587 --item 9", "get_dogma_dynamic_item", map[string]any{"typeId": 587, "itemId": 9},
+			`"mutatorTypeName":"type 588"`},
+		{"server status", "get_status", map[string]any{}, `"players":23456`},
+		{"server esi status", "get_esi_status", map[string]any{}, `"status":"green"`},
+		{"server esi changelog", "get_esi_changelog", map[string]any{}, `"description":"Added a thing"`},
+		{"server esi name", "get_esi_name", map[string]any{}, `"name":"CREST"`},
+		{"server esi compatibility-dates", "list_esi_compatibility_dates", map[string]any{}, `"compatibilityDates":["2026-01-01","2026-07-01"]`},
+		{"war list", "list_wars", map[string]any{}, `"warIds":[5000,5001]`},
+		{"war list --max-war 4000", "list_wars", map[string]any{"maxWarId": 4000}, `"warIds":[9000,5001]`},
+		{"war get --war 5000", "get_war", map[string]any{"warId": 5000}, `"openForAllies":true`},
+		{"war killmails --war 5000 --page 2", "list_war_killmails", map[string]any{"warId": 5000, "page": 2},
+			`"killmailHash":"war-hash-2"`},
+		{"war killmails --war 5000", "list_war_killmails", map[string]any{"warId": 5000}, `"page":1,"totalPages":4`},
 		{"sovereignty campaigns", "list_sovereignty_campaigns", map[string]any{}, `"constellation 20000001"`},
 		{"sovereignty systems", "list_sovereignty_systems", map[string]any{}, `"faction 500001"`},
 		{"incursion list", "list_incursions", map[string]any{}, `"infestedSolarSystemNames":["system 30000001","system 30000002"]`},
@@ -1154,6 +1241,9 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		alliance.New(public, numberedNames{}).Operations(),
 		planet.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		sovereignty.New(public, numberedNames{}).Operations(),
+		itemstats.New(public, numberedNames{}).Operations(),
+		server.New(public).Operations(),
+		war.New(public).Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
@@ -1170,6 +1260,19 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"alliance corporations --alliance 99000001", `[99000002,99000003]`},
 		{"alliance icons --alliance 99000001", `"px128x128"`},
 		{"planet schematic --schematic 90", `"Schematic 90"`},
+		{"dogma attribute list", `"attributeIds":[1,2,3]`},
+		{"dogma attribute get --attribute 9", `"name":"Attribute 9"`},
+		{"dogma effect list", `"effectIds":[10,20]`},
+		{"dogma effect get --effect 50", `"func":"ItemModifier"`},
+		{"dogma dynamic-item get --type 587 --item 9", `"dogmaEffects":[{"effectId":5,"isDefault":true}]`},
+		{"server status", `"serverVersion":"1234567"`},
+		{"server esi status", `"status":"green"`},
+		{"server esi changelog", `"compatibilityDate":"2026-07-01"`},
+		{"server esi name", `"current":"ESI"`},
+		{"server esi compatibility-dates", `"2026-07-01"`},
+		{"war list", `"warIds":[5000,5001]`},
+		{"war get --war 5000", `"shipsKilled":5`},
+		{"war killmails --war 5000", `"killmailId":5000`},
 		{"sovereignty campaigns", `"campaignId":12345`},
 		{"sovereignty systems", `"kind":"faction"`},
 		{"incursion list", `"stagingSolarSystemId":30000001`},
@@ -3521,5 +3624,20 @@ func TestCLIAndMCPWordHubErrorsTheirOwnWay(t *testing.T) {
 				t.Errorf("MCP error %q, want %q", got, tc.mcp)
 			}
 		})
+	}
+}
+
+// war commands need their IDs: without one the CLI exits 2 before any ESI
+// call, and an optional --max-war that isn't given stays out of the input.
+func TestCLI_WarCommandsNeedTheirIDs(t *testing.T) {
+	public := func() fakePublicESI { return fakePublicESI{} }
+	ops := war.New(public).Operations()
+	for _, args := range [][]string{{"war", "get"}, {"war", "killmails"}, {"war", "killmails", "--page", "2"}} {
+		if _, stderr, code := exitOf(t, ops, args...); code != 2 || !strings.Contains(stderr, "--war") {
+			t.Errorf("%v: exit %d, stderr %q, want 2 naming --war", args, code, stderr)
+		}
+	}
+	if got := throughCLI(t, cli.DefaultTable(), ops, "war", "list"); got != `{"warIds":[5000,5001]}` {
+		t.Errorf("war list = %s, want the recent wars (no max-war sent)", got)
 	}
 }
