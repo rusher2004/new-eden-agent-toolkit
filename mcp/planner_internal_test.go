@@ -583,7 +583,7 @@ func (f fakeUniverseStructureESI) UniverseStructureDetail(ctx context.Context, s
 	return f.universeStructureDetail(ctx, structureID)
 }
 
-// fakeUniverseSystemKillsESI fakes universeSystemKillsESI; a nil universeSystemKills fails as an unfaked call.
+// fakeUniverseSystemKillsESI fakes the UniverseSystemKills call universe.ListSystemKills makes; a nil universeSystemKills fails as an unfaked call.
 type fakeUniverseSystemKillsESI struct {
 	universeSystemKills func(ctx context.Context) ([]esiapi.UniverseSystemKillsGetInner, error)
 }
@@ -595,7 +595,7 @@ func (f fakeUniverseSystemKillsESI) UniverseSystemKills(ctx context.Context) ([]
 	return f.universeSystemKills(ctx)
 }
 
-// fakeUniverseNamesESI fakes universeNamesESI; a nil universeNamesByID fails as an unfaked call.
+// fakeUniverseNamesESI fakes the UniverseNamesByID call universe.ResolveNames makes; a nil universeNamesByID fails as an unfaked call.
 type fakeUniverseNamesESI struct {
 	universeNamesByID func(ctx context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error)
 }

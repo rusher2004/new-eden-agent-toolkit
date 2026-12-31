@@ -64,6 +64,7 @@ func Operations(d toolDeps) []operation.Operation {
 		planet.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		wallet.New(d.openESI, d.store, types).Operations(),
 		asset.New(d.openESI, d.store, types, volumes).Operations(),
+		universe.New(d.sde, d.openPublicESI, d.userAgent).Operations(),
 	)
 }
 

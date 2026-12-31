@@ -16,6 +16,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 )
 
 // cargoFuelBayAttr is a hull's fuel bay capacity (specialFuelBayCapacity).
@@ -121,7 +122,7 @@ func (p *planner) routePrefs(ctx context.Context, pilotID int32, prefs config.Ro
 			}
 		}
 	}
-	kills, err := listUniverseSystemKills(ctx, p.openPublicESI())
+	kills, err := universe.ListSystemKills(ctx, p.openPublicESI())
 	if err != nil {
 		notes = append(notes, "recent kills unavailable: "+err.Error())
 	} else {

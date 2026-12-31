@@ -28,6 +28,4 @@ func addMarketDataTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListMarketOrders(s, d.userAgent, d.openPublicESI, d.sde)
 	mcp.AddListStructureMarketOrders(s, d.userAgent, d.openESI, d.store, d.sde)
 	mcp.AddGetUniverseStructure(s, d.openESI, d.store)
-	mcp.AddListUniverseSystemKills(s, d.openPublicESI)
-	mcp.AddResolveUniverseNames(s, d.openPublicESI)
 }
