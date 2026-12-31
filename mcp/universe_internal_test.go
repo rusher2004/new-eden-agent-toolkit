@@ -937,42 +937,6 @@ func TestResolveUniverseNamesHandler_PropagatesError(t *testing.T) {
 	}
 }
 
-// fakeUniverseStructureESI fakes universeStructureESI; a nil universeStructureDetail fails as an unfaked call.
-type fakeUniverseStructureESI struct {
-	universeStructureDetail func(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error)
-}
-
-func (f fakeUniverseStructureESI) UniverseStructureDetail(ctx context.Context, structureID int64) (*esiapi.UniverseStructuresStructureIdGet, error) {
-	if f.universeStructureDetail == nil {
-		return nil, errNotFaked
-	}
-	return f.universeStructureDetail(ctx, structureID)
-}
-
-// fakeUniverseSystemKillsESI fakes universeSystemKillsESI; a nil universeSystemKills fails as an unfaked call.
-type fakeUniverseSystemKillsESI struct {
-	universeSystemKills func(ctx context.Context) ([]esiapi.UniverseSystemKillsGetInner, error)
-}
-
-func (f fakeUniverseSystemKillsESI) UniverseSystemKills(ctx context.Context) ([]esiapi.UniverseSystemKillsGetInner, error) {
-	if f.universeSystemKills == nil {
-		return nil, errNotFaked
-	}
-	return f.universeSystemKills(ctx)
-}
-
-// fakeUniverseNamesESI fakes universeNamesESI; a nil universeNamesByID fails as an unfaked call.
-type fakeUniverseNamesESI struct {
-	universeNamesByID func(ctx context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error)
-}
-
-func (f fakeUniverseNamesESI) UniverseNamesByID(ctx context.Context, ids []int64) ([]esiapi.UniverseNamesPostInner, error) {
-	if f.universeNamesByID == nil {
-		return nil, errNotFaked
-	}
-	return f.universeNamesByID(ctx, ids)
-}
-
 // Each handler reports a client that can't be opened, wrapping the cause.
 func TestUniverseStructureHandlers_PropagateOpenError(t *testing.T) {
 	store := characterStore(t, config.Character{ID: 7, Name: "Test Pilot"})
