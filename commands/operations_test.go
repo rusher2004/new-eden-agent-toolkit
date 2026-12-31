@@ -22,10 +22,10 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
-		"add_character", "get_alliance", "get_alliance_icons", "get_character", "get_character_affiliations",
+		"add_character", "get_access_list", "get_alliance", "get_alliance_icons", "get_character", "get_character_affiliations",
 		"get_character_planet", "get_character_portrait", "get_character_roles", "get_corporation",
 		"get_corporation_divisions", "get_corporation_icons", "get_corporation_members_limit",
-		"get_killmail", "get_planetary_schematic", "list_alliance_corporations", "list_alliances",
+		"get_killmail", "get_planetary_schematic", "list_access_lists", "list_alliance_corporations", "list_alliances",
 		"list_character_agents_research", "list_character_contract_bids", "list_character_contract_items",
 		"list_character_contracts", "list_character_corporation_history", "list_character_killmails_recent", "list_character_loyalty_points",
 		"list_character_medals", "list_character_notification_contacts", "list_character_notifications",

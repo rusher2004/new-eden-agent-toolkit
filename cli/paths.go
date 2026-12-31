@@ -35,6 +35,9 @@ type Table struct {
 func DefaultTable() Table {
 	return Table{
 		Commands: map[string]Command{
+			"get_access_list":   {Path: []string{"access-list", "get"}},
+			"list_access_lists": {Path: []string{"access-list", "list"}},
+
 			"get_alliance":               {Path: []string{"alliance", "get"}},
 			"get_alliance_icons":         {Path: []string{"alliance", "icons"}},
 			"list_alliance_corporations": {Path: []string{"alliance", "corporations"}},
@@ -107,6 +110,7 @@ func DefaultTable() Table {
 			"list_sovereignty_systems":   {Path: []string{"sovereignty", "systems"}},
 		},
 		Groups: map[string]string{
+			"access-list":            "a character's access lists and who each one lets in",
 			"alliance":               "every alliance, one alliance's details, its corporations and its icons",
 			"character":              "log characters in and out; their details, roles, titles, medals, standings and notifications",
 			"character affiliations": "which corporation, alliance and faction characters are in",

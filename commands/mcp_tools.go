@@ -64,7 +64,6 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addMilitaryCampaignTools(s, d)
 	addCosmeticsTools(s, d)
 	addParagonHubTools(s, d)
-	addAccessListTools(s, d)
 	addActivityTools(s, d)
 	addCalendarTools(s, d)
 	addDogmaTools(s, d)

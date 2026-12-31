@@ -3,6 +3,7 @@ package commands
 import (
 	"slices"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
@@ -33,6 +34,7 @@ func Operations(d toolDeps) []operation.Operation {
 	names := universe.NewNamer(d.sde, d.userAgent)
 	login := ssoLogin{clientID: d.clientID, userAgent: d.userAgent}
 	return slices.Concat(
+		accesslist.New(d.openESI, d.store).Operations(),
 		alliance.New(d.openPublicESI, names).Operations(),
 		character.NewAccounts(login, d.store, sso.RemoveCharacter).Operations(),
 		character.NewInfo(d.openESI, d.openPublicESI, d.store, types, names).Operations(),

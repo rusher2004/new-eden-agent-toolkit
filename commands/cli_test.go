@@ -18,6 +18,7 @@ import (
 	urfave "github.com/urfave/cli/v3"
 	"github.com/zalando/go-keyring"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
@@ -229,6 +230,19 @@ func (fakePublicESI) InsurancePrices(context.Context) ([]esiapi.InsurancePricesG
 
 type fakeMemberESI struct{ *esi.Client }
 
+func (fakeMemberESI) AccessLists(context.Context) ([]esiapi.CharactersAccessListsListingAccesslist, error) {
+	return []esiapi.CharactersAccessListsListingAccesslist{{Id: 31}, {Id: 32}}, nil
+}
+
+func (fakeMemberESI) AccessListDetail(_ context.Context, id int64) (*esiapi.CharactersAccessListsDetail, error) {
+	return &esiapi.CharactersAccessListsDetail{
+		Name: "List <&> " + strconv.FormatInt(id, 10),
+		Membership: esiapi.CharactersAccessListsDetailMembership{
+			Corporations: []esiapi.CharactersAccessListsDetailCorporationentry{{CorporationId: 98000001, Access: "read"}},
+		},
+	}, nil
+}
+
 func (fakeMemberESI) CharacterSearch(_ context.Context, categories []string, search string, strict bool) (*esiapi.CharactersCharacterIdSearchGet, error) {
 	return &esiapi.CharactersCharacterIdSearchGet{InventoryType: []int64{587}, Character: []int64{int64(len(categories)), int64(len(search))}}, nil
 }
@@ -352,6 +366,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		search.New(member, onePilot{}, numberedNames{}).Operations(),
+		accesslist.New(member, onePilot{}).Operations(),
 		character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations(),
 		character.NewInfo(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -392,6 +407,9 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"search find --character 7 --search wanted --categories character --categories inventory_type --strict", "search_character",
 			map[string]any{"characterId": 7, "search": "wanted", "categories": []string{"character", "inventory_type"}, "strict": true},
 			`"inventoryTypeNames":["type 587"]`},
+		{"access-list list --character 7", "list_access_lists", map[string]any{"characterId": 7}, `"accessListIds":[31,32]`},
+		{"access-list get --character 7 --access-list 31", "get_access_list",
+			map[string]any{"characterId": 7, "accessListId": 31}, `"entityId":98000001`},
 		{"killmail list --character 7", "list_character_killmails_recent", map[string]any{"characterId": 7}, `"killmailHash":"from-character"`},
 		{"killmail list --corporation 2 --character 7 --page 3", "list_corporation_killmails_recent",
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"killmailHash":"from-corporation"`},

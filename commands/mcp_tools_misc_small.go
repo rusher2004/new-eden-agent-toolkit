@@ -6,12 +6,6 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 )
 
-// addAccessListTools registers the access list tools.
-func addAccessListTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListAccessLists(s, d.openESI, d.store)
-	mcp.AddGetAccessList(s, d.openESI, d.store)
-}
-
 // addActivityTools registers the mercenary tactical operation and skyhook tools.
 func addActivityTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListMercenaryTacticalOperations(s, d.openESI, d.store)
