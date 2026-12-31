@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os/exec"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -201,11 +202,20 @@ func addCharacters(ctx context.Context, cfg oauthConfig, userAgent string, opts 
 	}
 
 	waitErr := s.wait(ctx)
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, ctxErr
-	}
-
 	added, lastErr := s.result()
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		if len(added) == 0 {
+			return nil, ctxErr
+		}
+		// Characters added before the cancel are already saved (OnAdded and
+		// the keychain ran at their login): say so, so the caller does not
+		// log them in again.
+		saved := make([]string, len(added))
+		for i, c := range added {
+			saved[i] = fmt.Sprintf("%s (%d)", c.Name, c.ID)
+		}
+		return nil, fmt.Errorf("login cancelled; already saved: %s: %w", strings.Join(saved, ", "), ctxErr)
+	}
 	switch {
 	case len(added) > 0:
 		return added, nil

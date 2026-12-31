@@ -443,6 +443,30 @@ func TestAddCharacters_ContextCancelled_ReturnsAndFreesForRetry(t *testing.T) {
 	}
 }
 
+// A login cancelled after a character was saved still reports the
+// cancellation, and says which characters are already saved, so the user does
+// not run it again for them.
+func TestAddCharacters_CancelAfterSavingNamesSavedCharacters(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := startSession(t, ctx, pilots(), "test-agent")
+	s.callback("char-998877", s.state())
+	<-s.added // saved
+	cancel()
+
+	res := s.wait()
+	if !errors.Is(res.err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", res.err)
+	}
+	if res.chars != nil {
+		t.Errorf("chars = %+v, want none on a cancelled login", res.chars)
+	}
+	for _, want := range []string{"Test Pilot", "998877", "already saved"} {
+		if !strings.Contains(res.err.Error(), want) {
+			t.Errorf("err = %q, want it to name %q", res.err, want)
+		}
+	}
+}
+
 // OnReady tells the user where the login page is, so the page must answer by
 // the time it runs.
 func TestAddCharacters_OnReadyRunsAfterListening(t *testing.T) {
