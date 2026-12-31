@@ -28,6 +28,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
+	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
@@ -211,11 +212,29 @@ func (fakePublicESI) Incursions(context.Context) ([]esiapi.IncursionsGetInner, e
 	return []esiapi.IncursionsGetInner{{ConstellationId: 20000001, FactionId: 500001, InfestedSolarSystems: []int64{30000001, 30000002}, StagingSolarSystemId: 30000001}}, nil
 }
 
+func (fakePublicESI) KillmailDetail(_ context.Context, id int64, hash string) (*esiapi.KillmailsKillmailIdKillmailHashGet, error) {
+	moon := int64(40000001)
+	factionID := int64(500001)
+	return &esiapi.KillmailsKillmailIdKillmailHashGet{
+		KillmailId: id, SolarSystemId: 30000001, MoonId: &moon,
+		Attackers: []esiapi.KillmailsKillmailIdKillmailHashGetAttackersInner{{FactionId: &factionID, FinalBlow: true}},
+		Victim:    esiapi.KillmailsKillmailIdKillmailHashGetVictim{ShipTypeId: 587, DamageTaken: int64(len(hash))},
+	}, nil
+}
+
 func (fakePublicESI) InsurancePrices(context.Context) ([]esiapi.InsurancePricesGetInner, error) {
 	return []esiapi.InsurancePricesGetInner{{TypeId: 587, Levels: []esiapi.InsurancePricesGetInnerLevelsInner{{Cost: 900, Payout: 450, Name: "Standard"}}}}, nil
 }
 
 type fakeMemberESI struct{ *esi.Client }
+
+func (fakeMemberESI) CharacterKillmailsRecent(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdKillmailsRecentGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdKillmailsRecentGetInner{{KillmailId: 11, KillmailHash: "from-character"}}, 2, nil
+}
+
+func (fakeMemberESI) CorporationKillmailsRecent(_ context.Context, corporationID int64, page int32) ([]esiapi.CharactersCharacterIdKillmailsRecentGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdKillmailsRecentGetInner{{KillmailId: corporationID, KillmailHash: "from-corporation"}}, 6, nil
+}
 
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
 	name := "Director"
@@ -277,6 +296,10 @@ func (n numberedNames) SystemNames(_ context.Context, ids []int64) map[int64]str
 	return n.names("system", ids)
 }
 
+func (n numberedNames) MoonNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("moon", ids)
+}
+
 func (n numberedNames) PlanetNames(_ context.Context, ids []int64) map[int64]string {
 	return n.names("planet", ids)
 }
@@ -322,6 +345,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		sovereignty.New(public, numberedNames{}).Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
+		killmail.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations(),
 		character.NewInfo(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -359,6 +383,11 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"sovereignty systems", "list_sovereignty_systems", map[string]any{}, `"faction 500001"`},
 		{"incursion list", "list_incursions", map[string]any{}, `"infestedSolarSystemNames":["system 30000001","system 30000002"]`},
 		{"insurance prices", "list_insurance_prices", map[string]any{}, `"typeName":"type 587"`},
+		{"killmail list --character 7", "list_character_killmails_recent", map[string]any{"characterId": 7}, `"killmailHash":"from-character"`},
+		{"killmail list --corporation 2 --character 7 --page 3", "list_corporation_killmails_recent",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"killmailHash":"from-corporation"`},
+		{"killmail get --killmail 5 --killmail-hash abc", "get_killmail",
+			map[string]any{"killmailId": 5, "killmailHash": "abc"}, `"moonName":"moon 40000001"`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
@@ -397,6 +426,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		sovereignty.New(public, numberedNames{}).Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
+		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 	)
 	for _, tc := range []struct {
 		command string
@@ -411,6 +441,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"sovereignty systems", `"kind":"faction"`},
 		{"incursion list", `"stagingSolarSystemId":30000001`},
 		{"insurance prices", `"name":"Standard"`},
+		{"killmail get --killmail 5 --killmail-hash abc", `"killmailId":5`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			got := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
@@ -818,6 +849,88 @@ func TestCLI_ContractItemsWithoutOwnerIsUsageError(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Errorf("the usage error created %d entries under HOME, want none", len(entries))
+	}
+}
+
+// killmail list needs an owner: --character, or --corporation with the acting
+// --character. Neither, or a corporation with no acting character, is a usage
+// error before anything is opened.
+func TestCLI_KillmailListWithoutAnOwnerIsUsageError(t *testing.T) {
+	for _, args := range [][]string{
+		{"killmail", "list"},
+		{"killmail", "list", "--page", "2"},
+		{"killmail", "list", "--corporation", "2"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+
+			stdout, stderr, code := runNeat(t, args...)
+			if code != 2 {
+				t.Errorf("exit %d, want 2 (stderr %q)", code, stderr)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q, want empty", stdout)
+			}
+			if lines := jsonLines(t, stderr); len(lines) != 1 || lines[0]["error"] == "" {
+				t.Errorf("stderr = %q, want one error line", stderr)
+			}
+			entries, err := os.ReadDir(home)
+			if err != nil {
+				t.Fatalf("read HOME: %v", err)
+			}
+			if len(entries) != 0 {
+				t.Errorf("the usage error created %d entries under HOME, want none", len(entries))
+			}
+		})
+	}
+}
+
+// --character alone lists the character's killmails; with --corporation it
+// is the character whose roles read the corporation's, and the page is sent
+// only when given.
+func TestCLI_KillmailListOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		wantHash string
+	}{
+		{"character", []string{"--character", "7"}, "from-character"},
+		{"corporation", []string{"--corporation", "2", "--character", "7"}, "from-corporation"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var opened []int32
+			ops := killmail.New(
+				func(_ context.Context, id int32) (fakeMemberESI, error) {
+					opened = append(opened, id)
+					return fakeMemberESI{}, nil
+				},
+				func() fakePublicESI {
+					t.Error("opened a public ESI client")
+					return fakePublicESI{}
+				},
+				onePilot{}, numberedNames{}, numberedNames{},
+			).Operations()
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"killmail", "list"}, tc.args...)...)
+			var out struct {
+				CharacterID int32
+				Page        int32
+				Killmails   []struct{ KillmailHash string }
+			}
+			if err := json.Unmarshal([]byte(got), &out); err != nil {
+				t.Fatalf("output %q is not JSON: %v", got, err)
+			}
+			if len(out.Killmails) != 1 || out.Killmails[0].KillmailHash != tc.wantHash {
+				t.Errorf("killmails = %+v, want one from %s", out.Killmails, tc.wantHash)
+			}
+			if out.CharacterID != 7 || out.Page != 1 {
+				t.Errorf("character %d page %d, want 7 and the default page 1", out.CharacterID, out.Page)
+			}
+			if !slices.Equal(opened, []int32{7}) {
+				t.Errorf("opened clients for characters %v, want [7]", opened)
+			}
+		})
 	}
 }
 

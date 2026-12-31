@@ -89,6 +89,10 @@ func DefaultTable() Table {
 
 			"list_insurance_prices": {Path: []string{"insurance", "prices"}},
 
+			"get_killmail":                      {Path: []string{"killmail", "get"}},
+			"list_character_killmails_recent":   {Path: []string{"killmail", "list"}, Owner: "characterId"},
+			"list_corporation_killmails_recent": {Path: []string{"killmail", "list"}, Owner: "corporationId"},
+
 			"list_character_loyalty_points": {Path: []string{"loyalty", "points"}},
 			"list_loyalty_store_offers":     {Path: []string{"loyalty", "store-offers"}},
 
@@ -110,6 +114,7 @@ func DefaultTable() Table {
 			"corporation npc":        "NPC corporations",
 			"incursion":              "the incursions currently active",
 			"insurance":              "insurance prices for every insurable ship",
+			"killmail":               "recent killmails of a character or corporation, and one killmail's details",
 			"loyalty":                "loyalty point balances and loyalty stores",
 			"planet":                 "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
 			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",

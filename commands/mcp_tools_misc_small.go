@@ -36,13 +36,6 @@ func addDogmaTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetDogmaEffect(s, d.openPublicESI)
 }
 
-// addKillmailTools registers the killmail tools.
-func addKillmailTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListCharacterKillmailsRecent(s, d.openESI, d.store)
-	mcp.AddListCorporationKillmailsRecent(s, d.openESI, d.store)
-	mcp.AddGetKillmail(s, d.userAgent, d.openPublicESI, d.sde)
-}
-
 // addMetaTools registers the ESI meta tools.
 func addMetaTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddGetEsiChangelog(s, d.openPublicESI)

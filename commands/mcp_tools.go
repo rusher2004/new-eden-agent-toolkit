@@ -68,7 +68,6 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addActivityTools(s, d)
 	addCalendarTools(s, d)
 	addDogmaTools(s, d)
-	addKillmailTools(s, d)
 	addMetaTools(s, d)
 	addRouteTools(s, d)
 	addSearchTools(s, d)
