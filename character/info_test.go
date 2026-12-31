@@ -125,9 +125,16 @@ func pick(names map[int64]string, ids []int64) map[int64]string {
 // onePilot is a registry with one logged-in character, 7.
 var onePilot = fakeLoader{cfg: config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}}
 
-// privateInfo returns an Info whose logged-in character's client is client.
-func privateInfo(client fakeCharacterESI, names *fakeNames) *character.Info {
-	open := func(context.Context, int32) (fakeCharacterESI, error) { return client, nil }
+// privateInfo returns an Info whose logged-in character's client is client,
+// and which fails the test if the client is opened for any character but 7.
+func privateInfo(t *testing.T, client fakeCharacterESI, names *fakeNames) *character.Info {
+	t.Helper()
+	open := func(_ context.Context, id int32) (fakeCharacterESI, error) {
+		if id != 7 {
+			t.Errorf("client opened for character %d, want 7", id)
+		}
+		return client, nil
+	}
 	return character.NewInfo(open, func() *fakePublicESI { return &fakePublicESI{} }, onePilot, names, names)
 }
 
@@ -274,6 +281,9 @@ func TestCorporationHistory_ReturnsHistory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CorporationHistory returned error: %v", err)
 	}
+	if !slices.Equal(client.gotIDs, []int64{998877}) {
+		t.Errorf("ESI was asked for characters %v, want [998877]", client.gotIDs)
+	}
 	want := character.CorporationHistoryOutput{CharacterID: 998877, History: []character.CorporationHistoryEntry{
 		{CorporationID: 98000001, RecordID: 1, StartDate: start, IsDeleted: &deleted},
 	}}
@@ -290,6 +300,9 @@ func TestPortrait_ReturnsPortrait(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Portrait returned error: %v", err)
 	}
+	if !slices.Equal(client.gotIDs, []int64{998877}) {
+		t.Errorf("ESI was asked for characters %v, want [998877]", client.gotIDs)
+	}
 	want := character.PortraitOutput{CharacterID: 998877, Px64x64: &a, Px128x128: &b, Px256x256: &c, Px512x512: &d}
 	if !reflect.DeepEqual(out, want) {
 		t.Errorf("out = %+v, want %+v", out, want)
@@ -302,7 +315,7 @@ func TestAgentsResearch_ReturnsAgents(t *testing.T) {
 		{AgentId: 1, SkillTypeId: 3403, PointsPerDay: 2.5, RemainderPoints: 10.25, StartedAt: started},
 	}}
 
-	out, err := privateInfo(client, &fakeNames{}).AgentsResearch(context.Background(), character.AgentsResearchInput{CharacterID: 7})
+	out, err := privateInfo(t, client, &fakeNames{}).AgentsResearch(context.Background(), character.AgentsResearchInput{CharacterID: 7})
 	if err != nil {
 		t.Fatalf("AgentsResearch returned error: %v", err)
 	}
@@ -318,7 +331,7 @@ func TestAgentsResearch_ResolvesSkillTypeName(t *testing.T) {
 	client := fakeCharacterESI{agents: []esiapi.CharactersCharacterIdAgentsResearchGetInner{{AgentId: 1, SkillTypeId: 3403}}}
 	names := &fakeNames{types: map[int64]string{3403: "Mining"}}
 
-	out, err := privateInfo(client, names).AgentsResearch(context.Background(), character.AgentsResearchInput{CharacterID: 7})
+	out, err := privateInfo(t, client, names).AgentsResearch(context.Background(), character.AgentsResearchInput{CharacterID: 7})
 	if err != nil {
 		t.Fatalf("AgentsResearch returned error: %v", err)
 	}
@@ -339,7 +352,7 @@ func TestMedals_ReturnsMedals(t *testing.T) {
 		Graphics: []esiapi.CharactersCharacterIdMedalsGetInnerGraphicsInner{{Graphic: "caldari.1_1", Layer: 2, Part: 1, Color: &color}},
 	}}}
 
-	out, err := privateInfo(client, &fakeNames{}).Medals(context.Background(), character.MedalsInput{CharacterID: 7})
+	out, err := privateInfo(t, client, &fakeNames{}).Medals(context.Background(), character.MedalsInput{CharacterID: 7})
 	if err != nil {
 		t.Fatalf("Medals returned error: %v", err)
 	}
@@ -360,7 +373,7 @@ func TestNotifications_ReturnsNotifications(t *testing.T) {
 		{NotificationId: 1, SenderId: 2, SenderType: "corporation", Type: "CorpAllBillMsg", Timestamp: at, IsRead: &read, Text: &text},
 	}}
 
-	out, err := privateInfo(client, &fakeNames{}).Notifications(context.Background(), character.NotificationsInput{CharacterID: 7})
+	out, err := privateInfo(t, client, &fakeNames{}).Notifications(context.Background(), character.NotificationsInput{CharacterID: 7})
 	if err != nil {
 		t.Fatalf("Notifications returned error: %v", err)
 	}
@@ -378,7 +391,7 @@ func TestNotificationContacts_ReturnsNotifications(t *testing.T) {
 		{NotificationId: 1, SenderCharacterId: 2, SendDate: at, StandingLevel: 5, Message: "hi"},
 	}}
 
-	out, err := privateInfo(client, &fakeNames{}).NotificationContacts(context.Background(), character.NotificationContactsInput{CharacterID: 7})
+	out, err := privateInfo(t, client, &fakeNames{}).NotificationContacts(context.Background(), character.NotificationContactsInput{CharacterID: 7})
 	if err != nil {
 		t.Fatalf("NotificationContacts returned error: %v", err)
 	}
@@ -395,7 +408,7 @@ func TestRoles_ReturnsRoles(t *testing.T) {
 		Roles: []string{"Director"}, RolesAtBase: []string{"Hangar_Take_1"}, RolesAtHq: []string{"Hangar_Take_2"}, RolesAtOther: []string{"Hangar_Take_3"},
 	}}
 
-	out, err := privateInfo(client, &fakeNames{}).Roles(context.Background(), character.RolesInput{CharacterID: 7})
+	out, err := privateInfo(t, client, &fakeNames{}).Roles(context.Background(), character.RolesInput{CharacterID: 7})
 	if err != nil {
 		t.Fatalf("Roles returned error: %v", err)
 	}
@@ -410,7 +423,7 @@ func TestRoles_ReturnsRoles(t *testing.T) {
 func TestStandings_ReturnsStandings(t *testing.T) {
 	client := fakeCharacterESI{standings: []esiapi.CharactersCharacterIdStandingsGetInner{{FromId: 500001, FromType: "faction", Standing: 5.5}}}
 
-	out, err := privateInfo(client, &fakeNames{}).Standings(context.Background(), character.StandingsInput{CharacterID: 7})
+	out, err := privateInfo(t, client, &fakeNames{}).Standings(context.Background(), character.StandingsInput{CharacterID: 7})
 	if err != nil {
 		t.Fatalf("Standings returned error: %v", err)
 	}
@@ -424,7 +437,7 @@ func TestTitles_ReturnsTitles(t *testing.T) {
 	id, name := int64(1), "CEO"
 	client := fakeCharacterESI{titles: []esiapi.CharactersCharacterIdTitlesGetInner{{TitleId: &id, Name: &name}}}
 
-	out, err := privateInfo(client, &fakeNames{}).Titles(context.Background(), character.TitlesInput{CharacterID: 7})
+	out, err := privateInfo(t, client, &fakeNames{}).Titles(context.Background(), character.TitlesInput{CharacterID: 7})
 	if err != nil {
 		t.Fatalf("Titles returned error: %v", err)
 	}
@@ -512,7 +525,7 @@ func TestPrivateLookups_PropagateOpenAndESIErrors(t *testing.T) {
 			checkErr(t, tc.call(info, 7), errBoom, tc.label+": boom")
 		})
 		t.Run(tc.name+"/esi", func(t *testing.T) {
-			checkErr(t, tc.call(privateInfo(fakeCharacterESI{err: errBoom}, &fakeNames{}), 7), errBoom, tc.label+": boom")
+			checkErr(t, tc.call(privateInfo(t, fakeCharacterESI{err: errBoom}, &fakeNames{}), 7), errBoom, tc.label+": boom")
 		})
 	}
 }
@@ -553,7 +566,7 @@ func TestInfoOperations_NamesAndKinds(t *testing.T) {
 		"list_character_notification_contacts", "get_character_roles", "list_character_standings", "list_character_titles",
 	}
 	var got []string
-	for _, op := range privateInfo(fakeCharacterESI{}, &fakeNames{}).Operations() {
+	for _, op := range privateInfo(t, fakeCharacterESI{}, &fakeNames{}).Operations() {
 		got = append(got, op.Name)
 		if op.Kind != operation.Read {
 			t.Errorf("%s: Kind = %v, want operation.Read", op.Name, op.Kind)
