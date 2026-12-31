@@ -31,6 +31,27 @@ type staticSDE interface {
 	Graphic(ctx context.Context, userAgent string, id int64) (sde.Graphic, bool, error)
 	PutGraphic(sde.Graphic) error
 	GraphicIDs(ctx context.Context, userAgent string) ([]int64, error)
+	Region(ctx context.Context, userAgent string, id int64) (sde.Region, bool, error)
+	PutRegion(sde.Region) error
+	RegionIDs(ctx context.Context, userAgent string) ([]int64, error)
+	Constellation(ctx context.Context, userAgent string, id int64) (sde.Constellation, bool, error)
+	PutConstellation(sde.Constellation) error
+	ConstellationIDs(ctx context.Context, userAgent string) ([]int64, error)
+	System(ctx context.Context, userAgent string, id int64) (sde.System, bool, error)
+	PutSystem(sde.System) error
+	SystemIDs(ctx context.Context, userAgent string) ([]int64, error)
+	AsteroidBelt(ctx context.Context, userAgent string, id int64) (sde.AsteroidBelt, bool, error)
+	PutAsteroidBelt(sde.AsteroidBelt) error
+	Moon(ctx context.Context, userAgent string, id int64) (sde.Moon, bool, error)
+	PutMoon(sde.Moon) error
+	Planet(ctx context.Context, userAgent string, id int64) (sde.Planet, bool, error)
+	PutPlanet(sde.Planet) error
+	Stargate(ctx context.Context, userAgent string, id int64) (sde.Stargate, bool, error)
+	PutStargate(sde.Stargate) error
+	Star(ctx context.Context, userAgent string, id int64) (sde.Star, bool, error)
+	PutStar(sde.Star) error
+	Station(ctx context.Context, userAgent string, id int64) (sde.Station, bool, error)
+	PutStation(sde.Station) error
 }
 
 // publicESI is the public ESI calls the lookups make: the fallbacks on an SDE
@@ -48,6 +69,18 @@ type publicESI interface {
 	UniverseTypeDetail(ctx context.Context, typeID int64) (*esiapi.UniverseTypesTypeIdGet, error)
 	UniverseGraphics(ctx context.Context) ([]int64, error)
 	UniverseGraphicDetail(ctx context.Context, graphicID int64) (*esiapi.UniverseGraphicsGraphicIdGet, error)
+	UniverseRegions(ctx context.Context) ([]int64, error)
+	UniverseRegionDetail(ctx context.Context, regionID int64) (*esiapi.UniverseRegionsRegionIdGet, error)
+	UniverseConstellations(ctx context.Context) ([]int64, error)
+	UniverseConstellationDetail(ctx context.Context, constellationID int64) (*esiapi.UniverseConstellationsConstellationIdGet, error)
+	UniverseSystems(ctx context.Context) ([]int64, error)
+	UniverseSystemDetail(ctx context.Context, systemID int64) (*esiapi.UniverseSystemsSystemIdGet, error)
+	UniverseAsteroidBeltDetail(ctx context.Context, asteroidBeltID int64) (*esiapi.UniverseAsteroidBeltsAsteroidBeltIdGet, error)
+	UniverseMoonDetail(ctx context.Context, moonID int64) (*esiapi.UniverseMoonsMoonIdGet, error)
+	UniversePlanetDetail(ctx context.Context, planetID int64) (*esiapi.UniversePlanetsPlanetIdGet, error)
+	UniverseStargateDetail(ctx context.Context, stargateID int64) (*esiapi.UniverseStargatesStargateIdGet, error)
+	UniverseStarDetail(ctx context.Context, starID int64) (*esiapi.UniverseStarsStarIdGet, error)
+	UniverseStationDetail(ctx context.Context, stationID int64) (*esiapi.UniverseStationsStationIdGet, error)
 	UniverseSystemJumps(ctx context.Context) ([]esiapi.UniverseSystemJumpsGetInner, error)
 	systemKillsESI
 	UniverseIDsByName(ctx context.Context, names []string) (*esiapi.UniverseIdsPost, error)
@@ -92,6 +125,18 @@ func (s *Service) Operations() []operation.Operation {
 		operation.New("get_universe_type", "Get an item type's full detail: name, group, dogma attributes/effects, and physical stats"+public, operation.Read, s.GetType),
 		operation.New("list_universe_graphics", "List every graphic ID"+public, operation.Read, s.ListGraphics),
 		operation.New("get_universe_graphic", "Get a graphic's collision/graphic files, icon folder, and Space Object Factory (SOF) DNA/hull/race/faction names"+public, operation.Read, s.GetGraphic),
+		operation.New("list_universe_regions", "List every region ID"+public, operation.Read, s.ListRegions),
+		operation.New("get_universe_region", "Get a region's name, description, and member constellation IDs"+public, operation.Read, s.GetRegion),
+		operation.New("list_universe_constellations", "List every constellation ID"+public, operation.Read, s.ListConstellations),
+		operation.New("get_universe_constellation", "Get a constellation's name, region, position, and member system IDs"+public, operation.Read, s.GetConstellation),
+		operation.New("list_universe_systems", "List every solar system ID"+public, operation.Read, s.ListSystems),
+		operation.New("get_universe_system", "Get a solar system's name, constellation, position, security status/class, star, stargates, stations, and planets"+public, operation.Read, s.GetSystem),
+		operation.New("get_universe_asteroid_belt", "Get an asteroid belt's name, position, and solar system"+public, operation.Read, s.GetAsteroidBelt),
+		operation.New("get_universe_moon", "Get a moon's name, position, and solar system"+public, operation.Read, s.GetMoon),
+		operation.New("get_universe_planet", "Get a planet's name, type, position, and solar system"+public, operation.Read, s.GetPlanet),
+		operation.New("get_universe_stargate", "Get a stargate's name, type, position, solar system, and destination"+public, operation.Read, s.GetStargate),
+		operation.New("get_universe_star", "Get a star's age, luminosity, name, radius, solar system, spectral class, temperature, and type"+public, operation.Read, s.GetStar),
+		operation.New("get_universe_station", "Get a station's name, type, position, solar system, owner, services, and docking/reprocessing stats"+public, operation.Read, s.GetStation),
 		operation.New("list_universe_system_jumps", "List ship jump activity per solar system over the last hour"+public, operation.Read, s.SystemJumps),
 		operation.New("list_universe_system_kills", "List NPC/pod/ship kill activity per solar system over the last hour"+public, operation.Read, s.SystemKills),
 		operation.New("resolve_universe_ids", "Resolve a list of names to IDs, grouped by category: agents, alliances, characters, constellations, corporations, factions, inventory types, regions, stations, and systems. Names ESI can't match are simply omitted from the response, not reported as errors. Accepts 1-500 names per call"+public, operation.Read, s.ResolveIDs),

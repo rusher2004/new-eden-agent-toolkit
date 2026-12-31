@@ -36,7 +36,27 @@ type fakeSDE struct {
 	graphic    sde.Graphic
 	graphicOK  bool
 
+	region        sde.Region
+	regionOK      bool
+	constellation sde.Constellation
+	constellOK    bool
+	system        sde.System
+	systemOK      bool
+	belt          sde.AsteroidBelt
+	beltOK        bool
+	moon          sde.Moon
+	moonOK        bool
+	planet        sde.Planet
+	planetOK      bool
+	stargate      sde.Stargate
+	stargateOK    bool
+	star          sde.Star
+	starOK        bool
+	station       sde.Station
+	stationOK     bool
+
 	categoryIDs, groupIDs, typeIDs, graphicIDs []int64
+	regionIDs, constellationIDs, systemIDs     []int64
 
 	readErr error
 	putErr  error
@@ -96,6 +116,84 @@ func (f *fakeSDE) GraphicIDs(context.Context, string) ([]int64, error) {
 	return f.graphicIDs, f.readErr
 }
 
+func (f *fakeSDE) Region(context.Context, string, int64) (sde.Region, bool, error) {
+	return f.region, f.regionOK, f.readErr
+}
+func (f *fakeSDE) PutRegion(r sde.Region) error {
+	f.puts = append(f.puts, fmt.Sprintf("region %d", r.ID))
+	f.written = append(f.written, r)
+	return f.putErr
+}
+func (f *fakeSDE) RegionIDs(context.Context, string) ([]int64, error) { return f.regionIDs, f.readErr }
+func (f *fakeSDE) Constellation(context.Context, string, int64) (sde.Constellation, bool, error) {
+	return f.constellation, f.constellOK, f.readErr
+}
+func (f *fakeSDE) PutConstellation(c sde.Constellation) error {
+	f.puts = append(f.puts, fmt.Sprintf("constellation %d", c.ID))
+	f.written = append(f.written, c)
+	return f.putErr
+}
+func (f *fakeSDE) ConstellationIDs(context.Context, string) ([]int64, error) {
+	return f.constellationIDs, f.readErr
+}
+func (f *fakeSDE) System(context.Context, string, int64) (sde.System, bool, error) {
+	return f.system, f.systemOK, f.readErr
+}
+func (f *fakeSDE) PutSystem(v sde.System) error {
+	f.puts = append(f.puts, fmt.Sprintf("system %d", v.ID))
+	f.written = append(f.written, v)
+	return f.putErr
+}
+func (f *fakeSDE) SystemIDs(context.Context, string) ([]int64, error) { return f.systemIDs, f.readErr }
+func (f *fakeSDE) AsteroidBelt(context.Context, string, int64) (sde.AsteroidBelt, bool, error) {
+	return f.belt, f.beltOK, f.readErr
+}
+func (f *fakeSDE) PutAsteroidBelt(b sde.AsteroidBelt) error {
+	f.puts = append(f.puts, fmt.Sprintf("belt %d", b.ID))
+	f.written = append(f.written, b)
+	return f.putErr
+}
+func (f *fakeSDE) Moon(context.Context, string, int64) (sde.Moon, bool, error) {
+	return f.moon, f.moonOK, f.readErr
+}
+func (f *fakeSDE) PutMoon(m sde.Moon) error {
+	f.puts = append(f.puts, fmt.Sprintf("moon %d", m.ID))
+	f.written = append(f.written, m)
+	return f.putErr
+}
+func (f *fakeSDE) Planet(context.Context, string, int64) (sde.Planet, bool, error) {
+	return f.planet, f.planetOK, f.readErr
+}
+func (f *fakeSDE) PutPlanet(p sde.Planet) error {
+	f.puts = append(f.puts, fmt.Sprintf("planet %d", p.ID))
+	f.written = append(f.written, p)
+	return f.putErr
+}
+func (f *fakeSDE) Stargate(context.Context, string, int64) (sde.Stargate, bool, error) {
+	return f.stargate, f.stargateOK, f.readErr
+}
+func (f *fakeSDE) PutStargate(g sde.Stargate) error {
+	f.puts = append(f.puts, fmt.Sprintf("stargate %d", g.ID))
+	f.written = append(f.written, g)
+	return f.putErr
+}
+func (f *fakeSDE) Star(context.Context, string, int64) (sde.Star, bool, error) {
+	return f.star, f.starOK, f.readErr
+}
+func (f *fakeSDE) PutStar(st sde.Star) error {
+	f.puts = append(f.puts, fmt.Sprintf("star %d", st.ID))
+	f.written = append(f.written, st)
+	return f.putErr
+}
+func (f *fakeSDE) Station(context.Context, string, int64) (sde.Station, bool, error) {
+	return f.station, f.stationOK, f.readErr
+}
+func (f *fakeSDE) PutStation(st sde.Station) error {
+	f.puts = append(f.puts, fmt.Sprintf("station %d", st.ID))
+	f.written = append(f.written, st)
+	return f.putErr
+}
+
 // fakeESI is the public ESI client. It counts its calls and fails each of
 // them with err when it is set.
 type fakeESI struct {
@@ -113,6 +211,18 @@ type fakeESI struct {
 	typeDetail     *esiapi.UniverseTypesTypeIdGet
 	graphics       []int64
 	graphicDetail  *esiapi.UniverseGraphicsGraphicIdGet
+	regions        []int64
+	regionDetail   *esiapi.UniverseRegionsRegionIdGet
+	constellations []int64
+	constellDetail *esiapi.UniverseConstellationsConstellationIdGet
+	systems        []int64
+	systemDetail   *esiapi.UniverseSystemsSystemIdGet
+	beltDetail     *esiapi.UniverseAsteroidBeltsAsteroidBeltIdGet
+	moonDetail     *esiapi.UniverseMoonsMoonIdGet
+	planetDetail   *esiapi.UniversePlanetsPlanetIdGet
+	stargateDetail *esiapi.UniverseStargatesStargateIdGet
+	starDetail     *esiapi.UniverseStarsStarIdGet
+	stationDetail  *esiapi.UniverseStationsStationIdGet
 	jumps          []esiapi.UniverseSystemJumpsGetInner
 	kills          []esiapi.UniverseSystemKillsGetInner
 	idsByName      *esiapi.UniverseIdsPost
@@ -175,6 +285,54 @@ func (f *fakeESI) UniverseGraphics(context.Context) ([]int64, error) {
 func (f *fakeESI) UniverseGraphicDetail(context.Context, int64) (*esiapi.UniverseGraphicsGraphicIdGet, error) {
 	f.calls++
 	return f.graphicDetail, f.err
+}
+func (f *fakeESI) UniverseRegions(context.Context) ([]int64, error) {
+	f.calls++
+	return f.regions, f.err
+}
+func (f *fakeESI) UniverseRegionDetail(context.Context, int64) (*esiapi.UniverseRegionsRegionIdGet, error) {
+	f.calls++
+	return f.regionDetail, f.err
+}
+func (f *fakeESI) UniverseConstellations(context.Context) ([]int64, error) {
+	f.calls++
+	return f.constellations, f.err
+}
+func (f *fakeESI) UniverseConstellationDetail(context.Context, int64) (*esiapi.UniverseConstellationsConstellationIdGet, error) {
+	f.calls++
+	return f.constellDetail, f.err
+}
+func (f *fakeESI) UniverseSystems(context.Context) ([]int64, error) {
+	f.calls++
+	return f.systems, f.err
+}
+func (f *fakeESI) UniverseSystemDetail(context.Context, int64) (*esiapi.UniverseSystemsSystemIdGet, error) {
+	f.calls++
+	return f.systemDetail, f.err
+}
+func (f *fakeESI) UniverseAsteroidBeltDetail(context.Context, int64) (*esiapi.UniverseAsteroidBeltsAsteroidBeltIdGet, error) {
+	f.calls++
+	return f.beltDetail, f.err
+}
+func (f *fakeESI) UniverseMoonDetail(context.Context, int64) (*esiapi.UniverseMoonsMoonIdGet, error) {
+	f.calls++
+	return f.moonDetail, f.err
+}
+func (f *fakeESI) UniversePlanetDetail(context.Context, int64) (*esiapi.UniversePlanetsPlanetIdGet, error) {
+	f.calls++
+	return f.planetDetail, f.err
+}
+func (f *fakeESI) UniverseStargateDetail(context.Context, int64) (*esiapi.UniverseStargatesStargateIdGet, error) {
+	f.calls++
+	return f.stargateDetail, f.err
+}
+func (f *fakeESI) UniverseStarDetail(context.Context, int64) (*esiapi.UniverseStarsStarIdGet, error) {
+	f.calls++
+	return f.starDetail, f.err
+}
+func (f *fakeESI) UniverseStationDetail(context.Context, int64) (*esiapi.UniverseStationsStationIdGet, error) {
+	f.calls++
+	return f.stationDetail, f.err
 }
 func (f *fakeESI) UniverseSystemJumps(context.Context) ([]esiapi.UniverseSystemJumpsGetInner, error) {
 	f.calls++
@@ -240,6 +398,7 @@ func captureLog(t *testing.T) *bytes.Buffer {
 func TestRecordTools_ReadThrough(t *testing.T) {
 	mass, packaged := 1067000.0, 2500.0
 	graphicFile := "file.gr2"
+	regionDesc, stationOwner, stationServices := "Trade.", int64(1000035), []string{"market"}
 	for _, tc := range []struct {
 		name  string
 		tool  string
@@ -323,6 +482,152 @@ func TestRecordTools_ReadThrough(t *testing.T) {
 			wantMiss:  `{"collisionFile":"collision.gr2","graphicFile":"file.gr2","graphicId":1234}`,
 			errPrefix: "get universe graphic: ", warning: "sde: failed to write read-through graphic into cache",
 			wantPut: sde.Graphic{ID: 1234, GraphicFile: &graphicFile},
+		},
+		{
+			name: "region", tool: "get_universe_region", input: `{"regionId":10000002}`, kind: "region 10000002",
+			hit: func(s *fakeSDE) {
+				s.region, s.regionOK = sde.Region{ID: 10000002, Name: "The Forge", ConstellationIDs: []int64{20000020}}, true
+			},
+			esi: func(e *fakeESI) {
+				desc := "Trade."
+				e.regionDetail = &esiapi.UniverseRegionsRegionIdGet{RegionId: 10000002, Name: "The Forge", Description: &desc, Constellations: []int64{20000020}}
+			},
+			// The description comes only fresh off ESI.
+			wantHit:   `{"constellationIds":[20000020],"name":"The Forge","regionId":10000002}`,
+			wantMiss:  `{"constellationIds":[20000020],"description":"Trade.","name":"The Forge","regionId":10000002}`,
+			errPrefix: "get universe region: ", warning: "sde: failed to write read-through region into cache",
+			wantPut: sde.Region{ID: 10000002, Name: "The Forge", Description: &regionDesc, ConstellationIDs: []int64{20000020}},
+		},
+		{
+			name: "constellation", tool: "get_universe_constellation", input: `{"constellationId":20000020}`, kind: "constellation 20000020",
+			hit: func(s *fakeSDE) {
+				s.constellation, s.constellOK = sde.Constellation{ID: 20000020, RegionID: 10000002, Name: "Kimotoro", Position: sde.Position{X: 1, Y: 2, Z: 3}, SystemIDs: []int64{30000142}}, true
+			},
+			esi: func(e *fakeESI) {
+				e.constellDetail = &esiapi.UniverseConstellationsConstellationIdGet{
+					ConstellationId: 20000020, RegionId: 10000002, Name: "Kimotoro",
+					Position: esiapi.CharactersCharacterIdAssetsLocationsPostInnerPosition{X: 4, Y: 5, Z: 6}, Systems: []int64{30000142, 30000144},
+				}
+			},
+			wantHit:   `{"constellationId":20000020,"name":"Kimotoro","position":{"x":1,"y":2,"z":3},"regionId":10000002,"systemIds":[30000142]}`,
+			wantMiss:  `{"constellationId":20000020,"name":"Kimotoro","position":{"x":4,"y":5,"z":6},"regionId":10000002,"systemIds":[30000142,30000144]}`,
+			errPrefix: "get universe constellation: ", warning: "sde: failed to write read-through constellation into cache",
+			wantPut: sde.Constellation{ID: 20000020, RegionID: 10000002, Name: "Kimotoro", Position: sde.Position{X: 4, Y: 5, Z: 6}, SystemIDs: []int64{30000142, 30000144}},
+		},
+		{
+			name: "system", tool: "get_universe_system", input: `{"systemId":30000142}`, kind: "system 30000142",
+			hit: func(s *fakeSDE) {
+				s.system, s.systemOK = sde.System{
+					ID: 30000142, ConstellationID: 20000020, Name: "Jita", SecurityStatus: 0.9459,
+					Planets: []sde.SystemPlanet{{PlanetID: 40009077, MoonIDs: []int64{40009078}}},
+				}, true
+			},
+			esi: func(e *fakeESI) {
+				e.systemDetail = &esiapi.UniverseSystemsSystemIdGet{
+					SystemId: 30000142, ConstellationId: 20000020, Name: "Jita", SecurityStatus: 0.9459,
+					Stargates: []int64{50001248}, Stations: []int64{60003760},
+					Planets: []esiapi.UniverseSystemsSystemIdGetPlanetsInner{{PlanetId: 40009077, Moons: []int64{40009078}, AsteroidBelts: []int64{40009079}}},
+				}
+			},
+			// The planets list, with its moons and belts, survives both paths; the
+			// displayed security is derived either way.
+			wantHit:   `"planets":[{"moonIds":[40009078],"planetId":40009077}]`,
+			wantMiss:  `"planets":[{"asteroidBeltIds":[40009079],"moonIds":[40009078],"planetId":40009077}]`,
+			errPrefix: "get universe system: ", warning: "sde: failed to write read-through system into cache",
+			wantPut: sde.System{
+				ID: 30000142, ConstellationID: 20000020, Name: "Jita", SecurityStatus: 0.9459,
+				StargateIDs: []int64{50001248}, StationIDs: []int64{60003760},
+				Planets: []sde.SystemPlanet{{PlanetID: 40009077, AsteroidBeltIDs: []int64{40009079}, MoonIDs: []int64{40009078}}},
+			},
+		},
+		{
+			name: "asteroid belt", tool: "get_universe_asteroid_belt", input: `{"asteroidBeltId":40009079}`, kind: "belt 40009079",
+			hit: func(s *fakeSDE) {
+				s.belt, s.beltOK = sde.AsteroidBelt{ID: 40009079, Name: "Belt (SDE)", SystemID: 30000142, Position: sde.Position{X: 1}}, true
+			},
+			esi: func(e *fakeESI) {
+				e.beltDetail = &esiapi.UniverseAsteroidBeltsAsteroidBeltIdGet{Name: "Belt (ESI)", SystemId: 30000142, Position: esiapi.CharactersCharacterIdAssetsLocationsPostInnerPosition{X: 2}}
+			},
+			wantHit:   `{"name":"Belt (SDE)","position":{"x":1,"y":0,"z":0},"systemId":30000142}`,
+			wantMiss:  `{"name":"Belt (ESI)","position":{"x":2,"y":0,"z":0},"systemId":30000142}`,
+			errPrefix: "get universe asteroid belt: ", warning: "sde: failed to write read-through asteroid belt into cache",
+			wantPut: sde.AsteroidBelt{ID: 40009079, Name: "Belt (ESI)", SystemID: 30000142, Position: sde.Position{X: 2}},
+		},
+		{
+			name: "moon", tool: "get_universe_moon", input: `{"moonId":40009078}`, kind: "moon 40009078",
+			hit: func(s *fakeSDE) {
+				s.moon, s.moonOK = sde.Moon{ID: 40009078, Name: "Moon (SDE)", SystemID: 30000142, Position: sde.Position{Y: 1}}, true
+			},
+			esi: func(e *fakeESI) {
+				e.moonDetail = &esiapi.UniverseMoonsMoonIdGet{MoonId: 40009078, Name: "Moon (ESI)", SystemId: 30000142, Position: esiapi.CharactersCharacterIdAssetsLocationsPostInnerPosition{Y: 2}}
+			},
+			wantHit:   `{"moonId":40009078,"name":"Moon (SDE)","position":{"x":0,"y":1,"z":0},"systemId":30000142}`,
+			wantMiss:  `{"moonId":40009078,"name":"Moon (ESI)","position":{"x":0,"y":2,"z":0},"systemId":30000142}`,
+			errPrefix: "get universe moon: ", warning: "sde: failed to write read-through moon into cache",
+			wantPut: sde.Moon{ID: 40009078, Name: "Moon (ESI)", SystemID: 30000142, Position: sde.Position{Y: 2}},
+		},
+		{
+			name: "planet", tool: "get_universe_planet", input: `{"planetId":40009077}`, kind: "planet 40009077",
+			hit: func(s *fakeSDE) {
+				s.planet, s.planetOK = sde.Planet{ID: 40009077, Name: "Planet (SDE)", TypeID: 2015, SystemID: 30000142}, true
+			},
+			esi: func(e *fakeESI) {
+				e.planetDetail = &esiapi.UniversePlanetsPlanetIdGet{PlanetId: 40009077, Name: "Planet (ESI)", TypeId: 11, SystemId: 30000142}
+			},
+			wantHit:   `"name":"Planet (SDE)"`,
+			wantMiss:  `"name":"Planet (ESI)","planetId":40009077,"position":{"x":0,"y":0,"z":0},"systemId":30000142,"typeId":11`,
+			errPrefix: "get universe planet: ", warning: "sde: failed to write read-through planet into cache",
+			wantPut: sde.Planet{ID: 40009077, Name: "Planet (ESI)", TypeID: 11, SystemID: 30000142},
+		},
+		{
+			name: "stargate", tool: "get_universe_stargate", input: `{"stargateId":50001248}`, kind: "stargate 50001248",
+			hit: func(s *fakeSDE) {
+				s.stargate, s.stargateOK = sde.Stargate{ID: 50001248, Name: "Gate (SDE)", TypeID: 16, SystemID: 30000142, DestinationStargateID: 50001249, DestinationSystemID: 30000144}, true
+			},
+			esi: func(e *fakeESI) {
+				e.stargateDetail = &esiapi.UniverseStargatesStargateIdGet{
+					StargateId: 50001248, Name: "Gate (ESI)", TypeId: 16, SystemId: 30000142,
+					Destination: esiapi.UniverseStargatesStargateIdGetDestination{StargateId: 50001250, SystemId: 30000145},
+				}
+			},
+			wantHit:   `"destinationStargateId":50001249,"destinationSystemId":30000144,"name":"Gate (SDE)"`,
+			wantMiss:  `"destinationStargateId":50001250,"destinationSystemId":30000145,"name":"Gate (ESI)"`,
+			errPrefix: "get universe stargate: ", warning: "sde: failed to write read-through stargate into cache",
+			wantPut: sde.Stargate{ID: 50001248, Name: "Gate (ESI)", TypeID: 16, SystemID: 30000142, DestinationStargateID: 50001250, DestinationSystemID: 30000145},
+		},
+		{
+			name: "star", tool: "get_universe_star", input: `{"starId":40009076}`, kind: "star 40009076",
+			hit: func(s *fakeSDE) {
+				s.star, s.starOK = sde.Star{ID: 40009076, Name: "Star (SDE)", SpectralClass: "K2 V", SolarSystemID: 30000142}, true
+			},
+			esi: func(e *fakeESI) {
+				e.starDetail = &esiapi.UniverseStarsStarIdGet{Name: "Star (ESI)", SpectralClass: "G5 V", SolarSystemId: 30000142, Age: 5, Luminosity: 1.5, Radius: 7, Temperature: 3000, TypeId: 45041}
+			},
+			wantHit:   `"name":"Star (SDE)"`,
+			wantMiss:  `{"age":5,"luminosity":1.5,"name":"Star (ESI)","radius":7,"solarSystemId":30000142,"spectralClass":"G5 V","starId":40009076,"temperature":3000,"typeId":45041}`,
+			errPrefix: "get universe star: ", warning: "sde: failed to write read-through star into cache",
+			wantPut: sde.Star{ID: 40009076, Age: 5, Luminosity: 1.5, Name: "Star (ESI)", Radius: 7, SolarSystemID: 30000142, SpectralClass: "G5 V", Temperature: 3000, TypeID: 45041},
+		},
+		{
+			name: "station", tool: "get_universe_station", input: `{"stationId":60003760}`, kind: "station 60003760",
+			hit: func(s *fakeSDE) {
+				s.station, s.stationOK = sde.Station{ID: 60003760, Name: "Station (SDE)", SystemID: 30000142, TypeID: 52678}, true
+			},
+			esi: func(e *fakeESI) {
+				owner := int64(1000035)
+				e.stationDetail = &esiapi.UniverseStationsStationIdGet{
+					StationId: 60003760, Name: "Station (ESI)", SystemId: 30000142, TypeId: 52678, Owner: &owner,
+					MaxDockableShipVolume: 1e9, Services: []string{"market"},
+				}
+			},
+			// The services come only fresh off ESI.
+			wantHit:   `"name":"Station (SDE)"`,
+			wantMiss:  `"owner":1000035,"position":{"x":0,"y":0,"z":0},"reprocessingEfficiency":0,"reprocessingStationsTake":0,"services":["market"]`,
+			errPrefix: "get universe station: ", warning: "sde: failed to write read-through station into cache",
+			wantPut: sde.Station{
+				ID: 60003760, Name: "Station (ESI)", SystemID: 30000142, TypeID: 52678, Owner: &stationOwner,
+				MaxDockableShipVolume: 1e9, Services: &stationServices,
+			},
 		},
 	} {
 		t.Run(tc.name+" hit makes no ESI call", func(t *testing.T) {
@@ -524,6 +829,9 @@ func TestUnpagedIDLists_ReturnEveryID(t *testing.T) {
 	}{
 		{"list_universe_categories", func(s *fakeSDE, ids []int64) { s.categoryIDs = ids }, func(e *fakeESI, ids []int64) { e.categories = ids }, "list universe categories: "},
 		{"list_universe_graphics", func(s *fakeSDE, ids []int64) { s.graphicIDs = ids }, func(e *fakeESI, ids []int64) { e.graphics = ids }, "list universe graphics: "},
+		{"list_universe_regions", func(s *fakeSDE, ids []int64) { s.regionIDs = ids }, func(e *fakeESI, ids []int64) { e.regions = ids }, "list universe regions: "},
+		{"list_universe_constellations", func(s *fakeSDE, ids []int64) { s.constellationIDs = ids }, func(e *fakeESI, ids []int64) { e.constellations = ids }, "list universe constellations: "},
+		{"list_universe_systems", func(s *fakeSDE, ids []int64) { s.systemIDs = ids }, func(e *fakeESI, ids []int64) { e.systems = ids }, "list universe systems: "},
 	} {
 		t.Run(tc.tool+" from the SDE", func(t *testing.T) {
 			cache, client := &fakeSDE{}, &fakeESI{}
@@ -675,6 +983,9 @@ func TestOperations_AreReadsWithTheirToolNames(t *testing.T) {
 		"list_universe_categories", "get_universe_category", "list_universe_groups", "get_universe_group",
 		"list_universe_types", "get_universe_type", "list_universe_graphics", "get_universe_graphic",
 		"list_universe_system_jumps", "list_universe_system_kills", "resolve_universe_ids", "resolve_universe_names",
+		"list_universe_regions", "get_universe_region", "list_universe_constellations", "get_universe_constellation",
+		"list_universe_systems", "get_universe_system", "get_universe_asteroid_belt", "get_universe_moon",
+		"get_universe_planet", "get_universe_stargate", "get_universe_star", "get_universe_station",
 	}
 	got := map[string]bool{}
 	for _, op := range universe.New(&fakeSDE{}, func() *fakeESI { return &fakeESI{} }, "ua").Operations() {

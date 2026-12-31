@@ -25,7 +25,7 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 		"add_character", "add_character_contacts", "create_character_fitting", "delete_character_fitting", "get_access_list", "get_alliance", "get_alliance_icons", "get_asset_locations", "get_asset_names", "get_character", "get_character_affiliations", "get_character_attributes", "get_character_clones", "get_character_fatigue", "get_character_location", "get_character_online",
 		"get_character_planet", "get_character_portrait", "get_character_roles", "get_character_ship", "get_corporation", "get_corporation_asset_locations", "get_corporation_asset_names",
 		"get_corporation_divisions", "get_corporation_icons", "get_corporation_members_limit", "get_corporation_project_contribution", "get_corporation_project_detail",
-		"get_killmail", "get_planetary_schematic", "get_universe_category", "get_universe_graphic", "get_universe_group", "get_universe_type", "get_wallet_balance", "list_access_lists", "list_alliance_contact_labels", "list_alliance_contacts", "list_alliance_corporations", "list_alliances", "list_assets",
+		"get_killmail", "get_planetary_schematic", "get_universe_asteroid_belt", "get_universe_category", "get_universe_constellation", "get_universe_graphic", "get_universe_group", "get_universe_moon", "get_universe_planet", "get_universe_region", "get_universe_star", "get_universe_stargate", "get_universe_station", "get_universe_system", "get_universe_type", "get_wallet_balance", "list_access_lists", "list_alliance_contact_labels", "list_alliance_contacts", "list_alliance_corporations", "list_alliances", "list_assets",
 		"list_character_agents_research", "list_character_contact_labels", "list_character_contacts", "list_character_contract_bids", "list_character_contract_items",
 		"list_character_contracts", "list_character_corporation_history", "list_character_fittings", "list_character_implants", "list_character_killmails_recent", "list_character_loyalty_points",
 		"list_character_medals", "list_character_notification_contacts", "list_character_notifications",
@@ -38,7 +38,7 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 		"list_corporation_titles", "list_corporation_wallet_journal", "list_corporation_wallet_transactions", "list_corporation_wallets", "list_incursions", "list_insurance_prices", "list_loyalty_store_offers",
 		"list_npc_corporations", "list_public_contract_bids", "list_public_contract_items",
 		"list_public_contracts", "list_scope_groups", "list_sovereignty_campaigns", "list_sovereignty_systems",
-		"list_universe_ancestries", "list_universe_bloodlines", "list_universe_categories", "list_universe_factions", "list_universe_graphics", "list_universe_groups", "list_universe_races", "list_universe_system_jumps", "list_universe_system_kills", "list_universe_types",
+		"list_universe_ancestries", "list_universe_bloodlines", "list_universe_categories", "list_universe_constellations", "list_universe_factions", "list_universe_graphics", "list_universe_groups", "list_universe_races", "list_universe_regions", "list_universe_system_jumps", "list_universe_system_kills", "list_universe_systems", "list_universe_types",
 		"remove_character", "remove_character_contacts", "resolve_universe_ids", "resolve_universe_names", "search_character", "update_character_contacts", "update_character_details",
 	}
 	if !slices.Equal(names, want) {

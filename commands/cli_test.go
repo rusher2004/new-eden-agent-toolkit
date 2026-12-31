@@ -697,6 +697,28 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"corporationId": 2, "characterId": 7}, `"from-corporation"`},
 		{"contact labels --alliance 99000001 --character 7", "list_alliance_contact_labels",
 			map[string]any{"allianceId": 99000001, "characterId": 7}, `"from-alliance"`},
+		{"universe region list", "list_universe_regions", map[string]any{}, `"ids":[10000002,10000043]`},
+		{"universe region get --region 10000002", "get_universe_region", map[string]any{"regionId": 10000002}, `"name":"The Forge (SDE)"`},
+		{"universe region get --region 10000043", "get_universe_region", map[string]any{"regionId": 10000043}, `"description":"Domain (ESI)"`},
+		{"universe constellation list", "list_universe_constellations", map[string]any{}, `"ids":[20000020]`},
+		{"universe constellation get --constellation 20000020", "get_universe_constellation", map[string]any{"constellationId": 20000020}, `"name":"Kimotoro (SDE)"`},
+		{"universe constellation get --constellation 20000021", "get_universe_constellation", map[string]any{"constellationId": 20000021}, `"name":"Kimotoro (ESI)"`},
+		{"universe system list", "list_universe_systems", map[string]any{}, `"ids":[30000142]`},
+		{"universe system get --system 30000142", "get_universe_system", map[string]any{"systemId": 30000142}, `"securityDisplay":"0.9"`},
+		{"universe system get --system 30000144", "get_universe_system", map[string]any{"systemId": 30000144},
+			`"planets":[{"asteroidBeltIds":[2],"moonIds":[3],"planetId":1}]`},
+		{"universe asteroid-belt get --asteroid-belt 1", "get_universe_asteroid_belt", map[string]any{"asteroidBeltId": 1}, `"name":"Belt (SDE)"`},
+		{"universe asteroid-belt get --asteroid-belt 2", "get_universe_asteroid_belt", map[string]any{"asteroidBeltId": 2}, `"name":"Belt (ESI)"`},
+		{"universe moon get --moon 1", "get_universe_moon", map[string]any{"moonId": 1}, `"name":"Moon (SDE)"`},
+		{"universe moon get --moon 2", "get_universe_moon", map[string]any{"moonId": 2}, `"name":"Moon (ESI)"`},
+		{"universe planet get --planet 1", "get_universe_planet", map[string]any{"planetId": 1}, `"name":"Planet (SDE)"`},
+		{"universe planet get --planet 2", "get_universe_planet", map[string]any{"planetId": 2}, `"name":"Planet (ESI)"`},
+		{"universe stargate get --stargate 1", "get_universe_stargate", map[string]any{"stargateId": 1}, `"name":"Gate (SDE)"`},
+		{"universe stargate get --stargate 2", "get_universe_stargate", map[string]any{"stargateId": 2}, `"destinationSystemId":30000145`},
+		{"universe star get --star 1", "get_universe_star", map[string]any{"starId": 1}, `"name":"Star (SDE)"`},
+		{"universe star get --star 2", "get_universe_star", map[string]any{"starId": 2}, `"name":"Star (ESI)"`},
+		{"universe station get --station 1", "get_universe_station", map[string]any{"stationId": 1}, `"name":"Station (SDE)"`},
+		{"universe station get --station 2", "get_universe_station", map[string]any{"stationId": 2}, `"services":["market"]`},
 		{"universe ancestry list", "list_universe_ancestries", map[string]any{}, `"name":"Liberal Holders"`},
 		{"universe bloodline list", "list_universe_bloodlines", map[string]any{}, `"name":"Civire"`},
 		{"universe race list", "list_universe_races", map[string]any{}, `"name":"Caldari"`},
@@ -900,6 +922,18 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"incursion list", `"stagingSolarSystemId":30000001`},
 		{"insurance prices", `"name":"Standard"`},
 		{"killmail get --killmail 5 --killmail-hash abc", `"killmailId":5`},
+		{"universe region list", `"ids":[10000002,10000043]`},
+		{"universe region get --region 10000002", `"name":"The Forge (SDE)"`},
+		{"universe constellation list", `"ids":[20000020]`},
+		{"universe constellation get --constellation 20000020", `"name":"Kimotoro (SDE)"`},
+		{"universe system list", `"ids":[30000142]`},
+		{"universe system get --system 30000142", `"name":"Jita (SDE)"`},
+		{"universe asteroid-belt get --asteroid-belt 1", `"name":"Belt (SDE)"`},
+		{"universe moon get --moon 1", `"name":"Moon (SDE)"`},
+		{"universe planet get --planet 1", `"name":"Planet (SDE)"`},
+		{"universe stargate get --stargate 1", `"name":"Gate (SDE)"`},
+		{"universe star get --star 1", `"name":"Star (SDE)"`},
+		{"universe station get --station 1", `"name":"Station (SDE)"`},
 		{"universe ancestry list", `"name":"Liberal Holders"`},
 		{"universe bloodline list", `"name":"Civire"`},
 		{"universe race list", `"name":"Caldari"`},
@@ -2759,6 +2793,95 @@ func (fakeUniverseSDE) GraphicIDs(context.Context, string) ([]int64, error) {
 	return []int64{1234}, nil
 }
 
+func (fakeUniverseSDE) Region(_ context.Context, _ string, id int64) (sde.Region, bool, error) {
+	return sde.Region{ID: 10000002, Name: "The Forge (SDE)", ConstellationIDs: []int64{20000020}}, id == 10000002, nil
+}
+func (fakeUniverseSDE) PutRegion(sde.Region) error { return nil }
+func (fakeUniverseSDE) RegionIDs(context.Context, string) ([]int64, error) {
+	return []int64{10000002, 10000043}, nil
+}
+func (fakeUniverseSDE) Constellation(_ context.Context, _ string, id int64) (sde.Constellation, bool, error) {
+	return sde.Constellation{ID: 20000020, RegionID: 10000002, Name: "Kimotoro (SDE)"}, id == 20000020, nil
+}
+func (fakeUniverseSDE) PutConstellation(sde.Constellation) error { return nil }
+func (fakeUniverseSDE) ConstellationIDs(context.Context, string) ([]int64, error) {
+	return []int64{20000020}, nil
+}
+func (fakeUniverseSDE) System(_ context.Context, _ string, id int64) (sde.System, bool, error) {
+	return sde.System{ID: 30000142, ConstellationID: 20000020, Name: "Jita (SDE)", SecurityStatus: 0.9459}, id == 30000142, nil
+}
+func (fakeUniverseSDE) PutSystem(sde.System) error { return nil }
+func (fakeUniverseSDE) SystemIDs(context.Context, string) ([]int64, error) {
+	return []int64{30000142}, nil
+}
+func (fakeUniverseSDE) AsteroidBelt(_ context.Context, _ string, id int64) (sde.AsteroidBelt, bool, error) {
+	return sde.AsteroidBelt{ID: 1, Name: "Belt (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutAsteroidBelt(sde.AsteroidBelt) error { return nil }
+func (fakeUniverseSDE) Moon(_ context.Context, _ string, id int64) (sde.Moon, bool, error) {
+	return sde.Moon{ID: 1, Name: "Moon (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutMoon(sde.Moon) error { return nil }
+func (fakeUniverseSDE) Planet(_ context.Context, _ string, id int64) (sde.Planet, bool, error) {
+	return sde.Planet{ID: 1, Name: "Planet (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutPlanet(sde.Planet) error { return nil }
+func (fakeUniverseSDE) Stargate(_ context.Context, _ string, id int64) (sde.Stargate, bool, error) {
+	return sde.Stargate{ID: 1, Name: "Gate (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutStargate(sde.Stargate) error { return nil }
+func (fakeUniverseSDE) Star(_ context.Context, _ string, id int64) (sde.Star, bool, error) {
+	return sde.Star{ID: 1, Name: "Star (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutStar(sde.Star) error { return nil }
+func (fakeUniverseSDE) Station(_ context.Context, _ string, id int64) (sde.Station, bool, error) {
+	return sde.Station{ID: 1, Name: "Station (SDE)"}, id == 1, nil
+}
+func (fakeUniverseSDE) PutStation(sde.Station) error { return nil }
+
+func (fakePublicESI) UniverseRegions(context.Context) ([]int64, error) {
+	return nil, errors.New("regions come from the SDE")
+}
+func (fakePublicESI) UniverseRegionDetail(_ context.Context, id int64) (*esiapi.UniverseRegionsRegionIdGet, error) {
+	desc := "Domain (ESI)"
+	return &esiapi.UniverseRegionsRegionIdGet{RegionId: id, Name: "Domain", Description: &desc}, nil
+}
+func (fakePublicESI) UniverseConstellations(context.Context) ([]int64, error) {
+	return nil, errors.New("constellations come from the SDE")
+}
+func (fakePublicESI) UniverseConstellationDetail(_ context.Context, id int64) (*esiapi.UniverseConstellationsConstellationIdGet, error) {
+	return &esiapi.UniverseConstellationsConstellationIdGet{ConstellationId: id, Name: "Kimotoro (ESI)"}, nil
+}
+func (fakePublicESI) UniverseSystems(context.Context) ([]int64, error) {
+	return nil, errors.New("systems come from the SDE")
+}
+func (fakePublicESI) UniverseSystemDetail(_ context.Context, id int64) (*esiapi.UniverseSystemsSystemIdGet, error) {
+	return &esiapi.UniverseSystemsSystemIdGet{
+		SystemId: id, Name: "Amarr (ESI)", SecurityStatus: 1,
+		Planets: []esiapi.UniverseSystemsSystemIdGetPlanetsInner{{PlanetId: 1, AsteroidBelts: []int64{2}, Moons: []int64{3}}},
+	}, nil
+}
+func (fakePublicESI) UniverseAsteroidBeltDetail(context.Context, int64) (*esiapi.UniverseAsteroidBeltsAsteroidBeltIdGet, error) {
+	return &esiapi.UniverseAsteroidBeltsAsteroidBeltIdGet{Name: "Belt (ESI)"}, nil
+}
+func (fakePublicESI) UniverseMoonDetail(_ context.Context, id int64) (*esiapi.UniverseMoonsMoonIdGet, error) {
+	return &esiapi.UniverseMoonsMoonIdGet{MoonId: id, Name: "Moon (ESI)"}, nil
+}
+func (fakePublicESI) UniversePlanetDetail(_ context.Context, id int64) (*esiapi.UniversePlanetsPlanetIdGet, error) {
+	return &esiapi.UniversePlanetsPlanetIdGet{PlanetId: id, Name: "Planet (ESI)"}, nil
+}
+func (fakePublicESI) UniverseStargateDetail(_ context.Context, id int64) (*esiapi.UniverseStargatesStargateIdGet, error) {
+	return &esiapi.UniverseStargatesStargateIdGet{
+		StargateId: id, Name: "Gate (ESI)",
+		Destination: esiapi.UniverseStargatesStargateIdGetDestination{StargateId: 9, SystemId: 30000145},
+	}, nil
+}
+func (fakePublicESI) UniverseStarDetail(context.Context, int64) (*esiapi.UniverseStarsStarIdGet, error) {
+	return &esiapi.UniverseStarsStarIdGet{Name: "Star (ESI)"}, nil
+}
+func (fakePublicESI) UniverseStationDetail(_ context.Context, id int64) (*esiapi.UniverseStationsStationIdGet, error) {
+	return &esiapi.UniverseStationsStationIdGet{StationId: id, Name: "Station (ESI)", Services: []string{"market"}}, nil
+}
 func (fakePublicESI) UniverseAncestries(context.Context) ([]esiapi.UniverseAncestriesGetInner, error) {
 	return nil, errors.New("ancestries come from the SDE")
 }
