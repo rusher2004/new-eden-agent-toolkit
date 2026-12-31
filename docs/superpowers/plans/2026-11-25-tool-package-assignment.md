@@ -1,6 +1,6 @@
 # Tool-to-package assignment
 
-Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 100 tools (`accesslist`, `alliance`, `asset`, `character`, `clone`, `contact`, `contract`, `corporation`, `fitting`, `incursion`, `insurance`, `killmail`, `location`, `loyalty`, `planet`, `project`, `search`, `skill`, `sovereignty`, `wallet`), each marked in its row; 177 remain.
+Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 128 tools (`accesslist`, `alliance`, `asset`, `character`, `clone`, `contact`, `contract`, `corporation`, `fitting`, `incursion`, `insurance`, `killmail`, `location`, `loyalty`, `planet`, `project`, `search`, `skill`, `sovereignty`, `universe`, `wallet`), each marked in its row; 149 remain.
 
 Every MCP tool, its target domain package, its CLI command path, the owner flag that selects it where a path serves several operations, and whether it reads or writes. Inputs: the design spec `docs/superpowers/specs/2026-11-25-cli-interface-design.md` ("Domain packages", "The command tree") and the tool list in `commands/testdata/tools.golden.json`. Tool names, schemas and behavior don't change; only where the code lives and how the CLI reaches it.
 
@@ -63,7 +63,7 @@ Columns: **Command** is the full path. **Owner flag selects** is filled only whe
 - **`build`** (working name) for industry jobs, blueprints, facility profiles and build planning: `industry/` is the pure industry package. The CLI group stays `industry`. Mining (the ledger, observers and moon extractions) is its own package `mining` (question 9), also under `neat industry`.
 - **`itemstats`** (decided, question 8) for dogma attributes, effects and mutated items: `dogma/` is the pure dogma evaluator. The spec lists `dogma` as a domain candidate but names only `market` and `industry` as collisions; this is a third. The CLI group stays `dogma`.
 
-No other proposed package collides with an existing directory. `character` and `universe` already exist as domain packages and grow; all of `character`, `corporation`, `contract` and `loyalty` are already migrated (`universe` holds only name resolvers so far).
+No other proposed package collides with an existing directory. `character` and `universe` already exist as domain packages and grow; all of `character`, `corporation`, `contract`, `loyalty` and `universe` (its 28 static and live lookups; the two structure tools go to `structure`) are already migrated.
 
 ## Commands that merge several operations behind owner flags
 
@@ -350,34 +350,34 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_universe_asteroid_belt` | `neat universe asteroid-belt get` |  | --asteroid-belt | read | tree |  |
-| `get_universe_category` | `neat universe category get` |  | --category | read | tree |  |
-| `list_universe_categories` | `neat universe category list` |  |  | read | tree |  |
-| `get_universe_constellation` | `neat universe constellation get` |  | --constellation | read | tree |  |
-| `list_universe_constellations` | `neat universe constellation list` |  |  | read | tree |  |
-| `get_universe_graphic` | `neat universe graphic get` |  | --graphic | read | tree |  |
-| `list_universe_graphics` | `neat universe graphic list` |  |  | read | tree |  |
-| `get_universe_group` | `neat universe group get` |  | --group | read | tree |  |
-| `list_universe_groups` | `neat universe group list` |  | --page | read | tree |  |
-| `get_universe_moon` | `neat universe moon get` |  | --moon | read | tree |  |
-| `get_universe_planet` | `neat universe planet get` |  | --planet | read | tree | Celestial planet; `planet get` is a character's colony. |
-| `get_universe_region` | `neat universe region get` |  | --region | read | tree |  |
-| `list_universe_regions` | `neat universe region list` |  |  | read | tree |  |
-| `get_universe_star` | `neat universe star get` |  | --star | read | tree |  |
-| `get_universe_stargate` | `neat universe stargate get` |  | --stargate | read | tree |  |
-| `get_universe_station` | `neat universe station get` |  | --station | read | tree |  |
-| `get_universe_system` | `neat universe system get` |  | --system | read | tree |  |
-| `list_universe_systems` | `neat universe system list` |  |  | read | tree |  |
-| `list_universe_system_jumps` | `neat universe system jumps` |  |  | read | proposed | Live activity counters (ESI-direct by design); leaf under the system group. |
-| `list_universe_system_kills` | `neat universe system kills` |  |  | read | proposed | As list_universe_system_jumps. |
-| `get_universe_type` | `neat universe type get` |  | --type | read | tree |  |
-| `list_universe_types` | `neat universe type list` |  | --page | read | tree |  |
-| `list_universe_ancestries` | `neat universe ancestry list` |  |  | read | tree |  |
-| `list_universe_bloodlines` | `neat universe bloodline list` |  |  | read | tree |  |
-| `list_universe_factions` | `neat universe faction list` |  |  | read | tree |  |
-| `list_universe_races` | `neat universe race list` |  |  | read | tree |  |
-| `resolve_universe_ids` | `neat universe ids resolve` |  | --names | read | tree |  |
-| `resolve_universe_names` | `neat universe names resolve` |  | --ids | read | tree |  |
+| `get_universe_asteroid_belt` | `neat universe asteroid-belt get` |  | --asteroid-belt | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_category` | `neat universe category get` |  | --category | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_categories` | `neat universe category list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_constellation` | `neat universe constellation get` |  | --constellation | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_constellations` | `neat universe constellation list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_graphic` | `neat universe graphic get` |  | --graphic | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_graphics` | `neat universe graphic list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_group` | `neat universe group get` |  | --group | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_groups` | `neat universe group list` |  | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_moon` | `neat universe moon get` |  | --moon | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_planet` | `neat universe planet get` |  | --planet | read | tree | Celestial planet; `planet get` is a character's colony. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_region` | `neat universe region get` |  | --region | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_regions` | `neat universe region list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_star` | `neat universe star get` |  | --star | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_stargate` | `neat universe stargate get` |  | --stargate | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_station` | `neat universe station get` |  | --station | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_system` | `neat universe system get` |  | --system | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_systems` | `neat universe system list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_system_jumps` | `neat universe system jumps` |  |  | read | proposed | Live activity counters (ESI-direct by design); leaf under the system group. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_system_kills` | `neat universe system kills` |  |  | read | proposed | As list_universe_system_jumps. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_universe_type` | `neat universe type get` |  | --type | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_types` | `neat universe type list` |  | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_ancestries` | `neat universe ancestry list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_bloodlines` | `neat universe bloodline list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_factions` | `neat universe faction list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_universe_races` | `neat universe race list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `resolve_universe_ids` | `neat universe ids resolve` |  | --names | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `resolve_universe_names` | `neat universe names resolve` |  | --ids | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `route` (5)
 

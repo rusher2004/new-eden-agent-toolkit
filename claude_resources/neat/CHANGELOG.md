@@ -1,5 +1,8 @@
 # neat plugin — changelog
 
+## 0.29.0
+- The command line preview gains `neat universe`, printing the same JSON as the matching tools: `region`, `constellation` and `system` (`list` their IDs, `get` one), `get` for a `station`, `stargate`, `moon`, `planet` (a celestial body, not your colonies), `star` and `asteroid-belt`, `category`, `group`, `type` and `graphic` (`get` and `list`), `ancestry`, `bloodline`, `race` and `faction` (`list`), the live `system jumps` and `system kills`, and `ids resolve` and `names resolve` for turning names into IDs and back. None needs a logged-in character. Run `neat universe --help` for the list. The MCP tools are unchanged.
+
 ## 0.28.0
 - The command line preview gains four more groups, all printing the same JSON as the matching tools: `neat clone` (`list` your jump clones, `implants` in your current clone), `neat location` (where a character is, whether it is `online`, its `ship` and its jump `fatigue`), `neat wallet` (`balance`, `journal` and `transactions` for your character, or a corporation's wallet divisions with `--corporation` and `--division` plus `--character` for the member whose in-game roles allow it) and `neat asset` (`list` assets, `locations lookup` and `names lookup` for item IDs, for your character or a corporation's with `--corporation` plus `--character`, and `container-logs` for a corporation). All need a logged-in character. Run `neat --help` for the list. The MCP tools are unchanged.
 

@@ -15,7 +15,7 @@ import (
 // (every real EVE faction name is in fact unique, so the true value is
 // almost certainly true, not false). Unlike Region.Description/
 // Station.Services, there's no Put-and-overlay path here to mitigate it on
-// a cache miss: mcp/universe.go's Factions() has no read-through fallback at
+// a cache miss: universe's Factions() has no read-through fallback at
 // all (see its full-list-only comment), so a genuinely fresh ESI fetch
 // builds the mcp output type directly from ESI's response, never through
 // this struct.
