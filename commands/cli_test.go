@@ -44,6 +44,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
+	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
 )
 
 func TestCLIPathsCoverOperations(t *testing.T) {
@@ -374,6 +375,32 @@ func (fakeMemberESI) CharacterFatigue(context.Context) (*esiapi.CharactersCharac
 	return &esiapi.CharactersCharacterIdFatigueGet{JumpFatigueExpireDate: &expires}, nil
 }
 
+func (fakeMemberESI) WalletBalance(context.Context) (float64, error) { return 42.5, nil }
+
+// The wallet fakes put what they were asked for in the record they return, so
+// a result says which operation ran and with what: a journal entry's ID is the
+// page (character) or corporation*1000+division*100+page (corporation), a
+// transaction's the cursor (character) or corporation*1000+division*100+cursor.
+func (fakeMemberESI) CharacterWalletJournal(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdWalletJournalGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdWalletJournalGetInner{{Id: int64(max(page, 1)), RefType: "player_donation"}}, 4, nil
+}
+
+func (fakeMemberESI) CharacterWalletTransactions(_ context.Context, fromID int64) ([]esiapi.CharactersCharacterIdWalletTransactionsGetInner, error) {
+	return []esiapi.CharactersCharacterIdWalletTransactionsGetInner{{TransactionId: fromID, TypeId: 587}}, nil
+}
+
+func (fakeMemberESI) CorporationWallets(_ context.Context, corporationID int64) ([]esiapi.CorporationsCorporationIdWalletsGetInner, error) {
+	return []esiapi.CorporationsCorporationIdWalletsGetInner{{Division: 1, Balance: float64(corporationID)}}, nil
+}
+
+func (fakeMemberESI) CorporationWalletJournal(_ context.Context, corporationID, division int64, page int32) ([]esiapi.CorporationsCorporationIdWalletsDivisionJournalGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdWalletsDivisionJournalGetInner{{Id: corporationID*1000 + division*100 + int64(max(page, 1)), RefType: "bounty_prizes"}}, 4, nil
+}
+
+func (fakeMemberESI) CorporationWalletTransactions(_ context.Context, corporationID, division, fromID int64) ([]esiapi.CorporationsCorporationIdWalletsDivisionTransactionsGetInner, error) {
+	return []esiapi.CorporationsCorporationIdWalletsDivisionTransactionsGetInner{{TransactionId: corporationID*1000 + division*100 + fromID, TypeId: 587}}, nil
+}
+
 func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
 	name := "Director"
 	return []esiapi.CharactersCharacterIdTitlesGetInner{{Name: &name}}, nil
@@ -505,6 +532,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		skill.New(member, onePilot{}).Operations(),
 		clone.New(member, onePilot{}).Operations(),
 		location.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		wallet.New(member, onePilot{}, numberedNames{}).Operations(),
 	)
 
 	for _, tc := range []struct {
@@ -567,6 +595,20 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"location online --character 7", "get_character_online", map[string]any{"characterId": 7}, `"logins":42`},
 		{"location ship --character 7", "get_character_ship", map[string]any{"characterId": 7}, `"shipTypeName":"type 587"`},
 		{"location fatigue --character 7", "get_character_fatigue", map[string]any{"characterId": 7}, `"jumpFatigueExpireDate":"2026-11-25T12:00:00Z"`},
+		{"wallet balance --character 7", "get_wallet_balance", map[string]any{"characterId": 7}, `"balanceIsk":42.5`},
+		{"wallet balance --corporation 2 --character 7", "list_corporation_wallets",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"wallets":[{"balanceIsk":2,"division":1}]`},
+		{"wallet journal --character 7", "list_character_wallet_journal", map[string]any{"characterId": 7}, `"id":1,`},
+		{"wallet journal --character 7 --page 3", "list_character_wallet_journal",
+			map[string]any{"characterId": 7, "page": 3}, `"id":3,`},
+		{"wallet journal --corporation 2 --character 7 --division 4 --page 3", "list_corporation_wallet_journal",
+			map[string]any{"corporationId": 2, "characterId": 7, "division": 4, "page": 3}, `"id":2403,`},
+		{"wallet transactions --character 7", "list_character_wallet_transactions",
+			map[string]any{"characterId": 7}, `"transactionId":0,"typeId":587,"typeName":"type 587"`},
+		{"wallet transactions --character 7 --from 50", "list_character_wallet_transactions",
+			map[string]any{"characterId": 7, "fromId": 50}, `"transactionId":50,`},
+		{"wallet transactions --corporation 2 --character 7 --division 4 --from 50", "list_corporation_wallet_transactions",
+			map[string]any{"corporationId": 2, "characterId": 7, "division": 4, "fromId": 50}, `"transactionId":2450,`},
 		{"contact list --character 7", "list_character_contacts", map[string]any{"characterId": 7}, `"contactId":101,`},
 		{"contact list --corporation 2 --character 7 --page 3", "list_corporation_contacts",
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"contactType":"corporation"`},
@@ -2127,6 +2169,197 @@ func TestCLI_ProjectRequiredFlags(t *testing.T) {
 			}
 			if len(opened) != 0 || len(r.asked) != 0 {
 				t.Errorf("opened %v and asked %v, want nothing", opened, r.asked)
+			}
+		})
+	}
+}
+
+// recordingWalletESI is a fakeMemberESI that notes which wallet call ran and
+// the cursor, page and division it was given.
+type recordingWalletESI struct {
+	fakeMemberESI
+	calls   *[]string
+	gotFrom *int64
+	gotPage *int32
+	gotDiv  *int64
+	roleErr error // when set, CorporationWallets refuses with it
+}
+
+func (r recordingWalletESI) note(name string) { *r.calls = append(*r.calls, name) }
+
+func (r recordingWalletESI) CorporationWallets(ctx context.Context, corporationID int64) ([]esiapi.CorporationsCorporationIdWalletsGetInner, error) {
+	r.note("CorporationWallets")
+	if r.roleErr != nil {
+		return nil, r.roleErr
+	}
+	return r.fakeMemberESI.CorporationWallets(ctx, corporationID)
+}
+
+func (r recordingWalletESI) CharacterWalletJournal(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdWalletJournalGetInner, int32, error) {
+	r.note("CharacterWalletJournal")
+	*r.gotPage = page
+	return r.fakeMemberESI.CharacterWalletJournal(ctx, page)
+}
+
+func (r recordingWalletESI) CorporationWalletJournal(ctx context.Context, corporationID, division int64, page int32) ([]esiapi.CorporationsCorporationIdWalletsDivisionJournalGetInner, int32, error) {
+	r.note("CorporationWalletJournal")
+	*r.gotPage, *r.gotDiv = page, division
+	return r.fakeMemberESI.CorporationWalletJournal(ctx, corporationID, division, page)
+}
+
+func (r recordingWalletESI) CharacterWalletTransactions(ctx context.Context, fromID int64) ([]esiapi.CharactersCharacterIdWalletTransactionsGetInner, error) {
+	r.note("CharacterWalletTransactions")
+	*r.gotFrom = fromID
+	return r.fakeMemberESI.CharacterWalletTransactions(ctx, fromID)
+}
+
+func (r recordingWalletESI) CorporationWalletTransactions(ctx context.Context, corporationID, division, fromID int64) ([]esiapi.CorporationsCorporationIdWalletsDivisionTransactionsGetInner, error) {
+	r.note("CorporationWalletTransactions")
+	*r.gotFrom, *r.gotDiv = fromID, division
+	return r.fakeMemberESI.CorporationWalletTransactions(ctx, corporationID, division, fromID)
+}
+
+// walletOps builds the wallet operations over a recording fake, which keeps
+// its notes in the returned pointers.
+func walletOps(roleErr error) (ops []operation.Operation, calls *[]string, gotFrom, gotDiv *int64, gotPage *int32, opened *[]int32) {
+	calls, gotFrom, gotDiv, gotPage, opened = new([]string), new(int64), new(int64), new(int32), new([]int32)
+	*gotFrom, *gotDiv, *gotPage = -1, -1, -1
+	open := func(_ context.Context, id int32) (recordingWalletESI, error) {
+		*opened = append(*opened, id)
+		return recordingWalletESI{calls: calls, gotFrom: gotFrom, gotPage: gotPage, gotDiv: gotDiv, roleErr: roleErr}, nil
+	}
+	// The corporation operations are there for the text that refers to them.
+	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
+	ops = slices.Concat(
+		wallet.New(open, onePilot{}, numberedNames{}).Operations(),
+		corporation.New(member, func() fakePublicESI { return fakePublicESI{} }, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+	)
+	return ops, calls, gotFrom, gotDiv, gotPage, opened
+}
+
+// --character alone reads the character's wallet; with --corporation it is
+// the acting character that reads the corporation's. Each command runs only
+// its own owner's call, and --page, --from and --division reach ESI only when
+// given.
+func TestCLI_WalletOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		wantCall string
+		from     int64
+		div      int64
+		page     int32
+	}{
+		{"balance character", []string{"wallet", "balance", "--character", "7"}, "", -1, -1, -1},
+		{"balance corporation", []string{"wallet", "balance", "--corporation", "2", "--character", "7"}, "CorporationWallets", -1, -1, -1},
+		{"journal character", []string{"wallet", "journal", "--character", "7"}, "CharacterWalletJournal", -1, -1, 0},
+		{"journal character, page", []string{"wallet", "journal", "--character", "7", "--page", "5"}, "CharacterWalletJournal", -1, -1, 5},
+		{"journal corporation", []string{"wallet", "journal", "--corporation", "2", "--character", "7", "--division", "3"}, "CorporationWalletJournal", -1, 3, 0},
+		{"journal corporation, page", []string{"wallet", "journal", "--corporation", "2", "--character", "7", "--division", "3", "--page", "5"}, "CorporationWalletJournal", -1, 3, 5},
+		{"transactions character", []string{"wallet", "transactions", "--character", "7"}, "CharacterWalletTransactions", 0, -1, -1},
+		{"transactions character, from", []string{"wallet", "transactions", "--character", "7", "--from", "9"}, "CharacterWalletTransactions", 9, -1, -1},
+		{"transactions corporation", []string{"wallet", "transactions", "--corporation", "2", "--character", "7", "--division", "3"}, "CorporationWalletTransactions", 0, 3, -1},
+		{"transactions corporation, from", []string{"wallet", "transactions", "--corporation", "2", "--character", "7", "--division", "3", "--from", "9"}, "CorporationWalletTransactions", 9, 3, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, gotFrom, gotDiv, gotPage, opened := walletOps(nil)
+			stdout, stderr, code := exitOf(t, ops, tc.args...)
+			if code != 0 {
+				t.Fatalf("exit %d (stderr %q)", code, stderr)
+			}
+			if !slices.Equal(*opened, []int32{7}) {
+				t.Errorf("opened clients for %v, want [7]", *opened)
+			}
+			wantCalls := []string{tc.wantCall}
+			if tc.wantCall == "" {
+				wantCalls = nil
+			}
+			if !slices.Equal(*calls, wantCalls) {
+				t.Errorf("ESI calls %v, want %v (stdout %s)", *calls, wantCalls, stdout)
+			}
+			if *gotFrom != tc.from || *gotDiv != tc.div || *gotPage != tc.page {
+				t.Errorf("ESI got from %d, division %d, page %d; want %d, %d, %d", *gotFrom, *gotDiv, *gotPage, tc.from, tc.div, tc.page)
+			}
+		})
+	}
+}
+
+// A flag the selected owner's command doesn't take is a usage error naming it,
+// and so is a command with no owner flag, which lists them; nothing is opened.
+func TestCLI_WalletFlagsOfTheOtherOwnerAndNoOwner(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		names []string
+	}{
+		{"journal, division with character", []string{"wallet", "journal", "--character", "7", "--division", "1"}, []string{"--division"}},
+		{"transactions, division with character", []string{"wallet", "transactions", "--character", "7", "--division", "1"}, []string{"--division"}},
+		{"balance, page with character", []string{"wallet", "balance", "--character", "7", "--page", "2"}, []string{"-page"}},
+		{"balance, division with corporation", []string{"wallet", "balance", "--corporation", "2", "--character", "7", "--division", "1"}, []string{"-division"}},
+		{"journal, corporation without acting character", []string{"wallet", "journal", "--corporation", "2", "--division", "1"}, []string{"--character"}},
+		{"balance, no owner", []string{"wallet", "balance"}, []string{"--character", "--corporation"}},
+		{"journal, no owner", []string{"wallet", "journal", "--page", "2"}, []string{"--character", "--corporation"}},
+		{"transactions, no owner", []string{"wallet", "transactions"}, []string{"--character", "--corporation"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, _, _, _, opened := walletOps(nil)
+			stdout, stderr, code := exitOf(t, ops, tc.args...)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d, stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			for _, want := range tc.names {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %s", stderr, want)
+				}
+			}
+			if len(*opened) != 0 || len(*calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", *opened, *calls)
+			}
+		})
+	}
+}
+
+// A corporation the character has no wallet role for fails with ESI's refusal
+// behind the same prefix through both interfaces.
+func TestCLIAndMCPAgree_CorporationWalletWithoutTheRole(t *testing.T) {
+	refusal := errors.New("403 Forbidden: Character does not have required role(s)")
+	ops, _, _, _, _, _ := walletOps(refusal)
+	fromCLI := errorThroughCLI(t, ops, "wallet", "balance", "--corporation", "2", "--character", "7")
+	fromMCP := errorThroughMCP(t, ops, "list_corporation_wallets", map[string]any{"corporationId": 2, "characterId": 7})
+	if fromCLI != fromMCP {
+		t.Errorf("CLI error %q differs from MCP's %q", fromCLI, fromMCP)
+	}
+	if want := "list corporation wallets: " + refusal.Error(); fromCLI != want {
+		t.Errorf("error = %q, want %q", fromCLI, want)
+	}
+}
+
+// The merged help describes what each owner's variant returns, takes the
+// flags of each, and names no MCP tool or placeholder.
+func TestCLI_WalletHelpShowsEachOwnersVariant(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"wallet", "balance", "--help"}, []string{"With --character: Get a logged-in EVE Online character's current ISK wallet balance", "With --corporation: List a corporation's wallet division balances", "--corporation"}},
+		{[]string{"wallet", "journal", "--help"}, []string{"With --character: List a logged-in EVE Online character's wallet journal", "With --corporation: List a corporation wallet division's journal", "--division", "--page", "neat corporation divisions"}},
+		{[]string{"wallet", "transactions", "--help"}, []string{"With --character: List a logged-in EVE Online character's market wallet transactions", "With --corporation: List a corporation wallet division's market transactions", "--division", "--from"}},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, tc.args...)
+			if code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			text := strings.Join(strings.Fields(stdout), " ")
+			for _, want := range tc.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("help lacks %q:\n%s", want, stdout)
+				}
+			}
+			for _, bad := range []string{"{{", "get_corporation_divisions", "list_corporation_wallet", "get_wallet_balance"} {
+				if strings.Contains(text, bad) {
+					t.Errorf("help contains %q:\n%s", bad, stdout)
+				}
 			}
 		})
 	}

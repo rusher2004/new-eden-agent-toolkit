@@ -24,6 +24,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
+	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
 )
 
 // Operations builds every domain service over d's sources and returns their
@@ -59,6 +60,7 @@ func Operations(d toolDeps) []operation.Operation {
 		skill.New(d.openESI, d.store).Operations(),
 		sovereignty.New(d.openPublicESI, names).Operations(),
 		planet.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
+		wallet.New(d.openESI, d.store, types).Operations(),
 	)
 }
 

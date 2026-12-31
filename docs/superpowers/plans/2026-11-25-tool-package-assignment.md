@@ -223,12 +223,12 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_wallet_balance` | `neat wallet balance` | `--character` |  | read | tree |  |
-| `list_corporation_wallets` | `neat wallet balance` | `--corporation` | --character (acting) | read | tree | Returns every division's balance; no --division. |
-| `list_character_wallet_journal` | `neat wallet journal` | `--character` | --page | read | tree |  |
-| `list_corporation_wallet_journal` | `neat wallet journal` | `--corporation` | --character (acting), --division, --page | read | tree |  |
-| `list_character_wallet_transactions` | `neat wallet transactions` | `--character` | --from | read | tree |  |
-| `list_corporation_wallet_transactions` | `neat wallet transactions` | `--corporation` | --character (acting), --division, --from | read | tree |  |
+| `get_wallet_balance` | `neat wallet balance` | `--character` |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_wallets` | `neat wallet balance` | `--corporation` | --character (acting) | read | tree | Returns every division's balance; no --division. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_wallet_journal` | `neat wallet journal` | `--character` | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_wallet_journal` | `neat wallet journal` | `--corporation` | --character (acting), --division, --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_wallet_transactions` | `neat wallet transactions` | `--character` | --from | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_wallet_transactions` | `neat wallet transactions` | `--corporation` | --character (acting), --division, --from | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `asset` (7)
 

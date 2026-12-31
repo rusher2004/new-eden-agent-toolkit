@@ -133,6 +133,13 @@ func DefaultTable() Table {
 			"get_character_online":   {Path: []string{"location", "online"}},
 			"get_character_ship":     {Path: []string{"location", "ship"}},
 
+			"get_wallet_balance":                   {Path: []string{"wallet", "balance"}, Owner: "characterId"},
+			"list_character_wallet_journal":        {Path: []string{"wallet", "journal"}, Owner: "characterId"},
+			"list_character_wallet_transactions":   {Path: []string{"wallet", "transactions"}, Owner: "characterId"},
+			"list_corporation_wallet_journal":      {Path: []string{"wallet", "journal"}, Owner: "corporationId"},
+			"list_corporation_wallet_transactions": {Path: []string{"wallet", "transactions"}, Owner: "corporationId"},
+			"list_corporation_wallets":             {Path: []string{"wallet", "balance"}, Owner: "corporationId"},
+
 			"get_character_attributes":   {Path: []string{"skill", "attributes"}},
 			"list_character_skill_queue": {Path: []string{"skill", "queue"}},
 			"list_character_skills":      {Path: []string{"skill", "list"}},
@@ -162,6 +169,7 @@ func DefaultTable() Table {
 			"search":                 "find characters, corporations, systems, items and more by name",
 			"skill":                  "a character's trained skills, neural attributes and skill training queue",
 			"sovereignty":            "active sovereignty campaigns and every system's sovereignty claim",
+			"wallet":                 "a character's or corporation's wallet balance, journal and market transactions",
 		},
 	}
 }
