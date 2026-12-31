@@ -12,7 +12,9 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/contact"
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
+	"github.com/rusher2004/new-eden-agent-toolkit/factionwarfare"
 	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
+	"github.com/rusher2004/new-eden-agent-toolkit/freelancejob"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
@@ -21,6 +23,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/loyalty"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
+	"github.com/rusher2004/new-eden-agent-toolkit/militarycampaign"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
@@ -60,7 +63,9 @@ func Operations(d toolDeps) []operation.Operation {
 		contact.New(d.openESI, d.store).Operations(),
 		contract.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 		corporation.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
+		factionwarfare.New(d.openESI, d.openPublicESI, d.store, names).Operations(),
 		fitting.New(d.openESI, d.store, types).Operations(),
+		freelancejob.New(d.openESI, d.openPublicESI, d.store).Operations(),
 		incursion.New(d.openPublicESI, names).Operations(),
 		insurance.New(d.openPublicESI, types).Operations(),
 		itemstats.New(d.openPublicESI, types).Operations(),
@@ -77,6 +82,7 @@ func Operations(d toolDeps) []operation.Operation {
 		war.New(d.openPublicESI).Operations(),
 		asset.New(d.openESI, d.store, types, volumes).Operations(),
 		mercenaryden.New(d.openESI, d.store, types, names).Operations(),
+		militarycampaign.New(d.openESI, d.openPublicESI, d.store).Operations(),
 		structure.New(d.openESI, d.openPublicESI, d.store, types, names, d.sde, d.userAgent, time.Now).Operations(),
 		trade.New(d.openESI, d.openPublicESI, d.store, types, names, d.sde, routing, d.userAgent, time.Now).Operations(),
 		universe.New(d.sde, d.openPublicESI, d.userAgent).Operations(),
