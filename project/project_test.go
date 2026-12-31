@@ -133,7 +133,7 @@ func TestOperations_KindsAndNames(t *testing.T) {
 	}
 }
 
-func TestGetCorporationProjectContributionHandler_MapsFields(t *testing.T) {
+func TestContribution_MapsFields(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	lastModified := time.Unix(1000, 0)
 	fake.getCorporationProjectContribution = func(ctx context.Context, corporationID int64, projectID string, targetCharacterID int64) (*esiapi.CorporationsProjectsContribution, error) {
@@ -154,7 +154,7 @@ func TestGetCorporationProjectContributionHandler_MapsFields(t *testing.T) {
 	}
 }
 
-func TestGetCorporationProjectContributionHandler_UnknownCharacter(t *testing.T) {
+func TestContribution_UnknownCharacter(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	fake.getCorporationProjectContribution = func(ctx context.Context, corporationID int64, projectID string, targetCharacterID int64) (*esiapi.CorporationsProjectsContribution, error) {
 		t.Fatal("getCorporationProjectContribution should not be called for an unknown character")
@@ -170,7 +170,7 @@ func TestGetCorporationProjectContributionHandler_UnknownCharacter(t *testing.T)
 	}
 }
 
-func TestListCorporationProjectContributorsHandler_MapsFieldsAndCursor(t *testing.T) {
+func TestContributors_MapsFieldsAndCursor(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	after := "a"
 	before := "b"
@@ -199,7 +199,7 @@ func TestListCorporationProjectContributorsHandler_MapsFieldsAndCursor(t *testin
 	}
 }
 
-func TestListCorporationProjectContributorsHandler_UnknownCharacter(t *testing.T) {
+func TestContributors_UnknownCharacter(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	fake.listCorporationProjectContributors = func(ctx context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error) {
 		t.Fatal("listCorporationProjectContributors should not be called for an unknown character")
@@ -215,7 +215,7 @@ func TestListCorporationProjectContributorsHandler_UnknownCharacter(t *testing.T
 	}
 }
 
-func TestGetCorporationProjectDetailHandler_MapsFields(t *testing.T) {
+func TestDetail_MapsFields(t *testing.T) {
 	fake := &fakeProjectsESI{}
 
 	archetypeID := int64(1)
@@ -322,7 +322,7 @@ func TestGetCorporationProjectDetailHandler_MapsFields(t *testing.T) {
 	}
 }
 
-func TestGetCorporationProjectDetailHandler_ConfigurationManualVariant(t *testing.T) {
+func TestDetail_ConfigurationManualVariant(t *testing.T) {
 	fake := &fakeProjectsESI{}
 
 	manualData := map[string]any{"foo": "bar", "count": float64(3)}
@@ -354,7 +354,7 @@ func TestGetCorporationProjectDetailHandler_ConfigurationManualVariant(t *testin
 	}
 }
 
-func TestGetCorporationProjectDetailHandler_ConfigurationUnknownVariant(t *testing.T) {
+func TestDetail_ConfigurationUnknownVariant(t *testing.T) {
 	fake := &fakeProjectsESI{}
 
 	unknownData := map[string]any{"raw": "payload"}
@@ -395,7 +395,7 @@ func TestGetCorporationProjectDetailHandler_ConfigurationUnknownVariant(t *testi
 	}
 }
 
-func TestGetCorporationProjectDetailHandler_UnknownCharacter(t *testing.T) {
+func TestDetail_UnknownCharacter(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	fake.getCorporationProjectDetail = func(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
 		t.Fatal("getCorporationProjectDetail should not be called for an unknown character")
@@ -411,7 +411,7 @@ func TestGetCorporationProjectDetailHandler_UnknownCharacter(t *testing.T) {
 	}
 }
 
-func TestGetCorporationProjectDetailHandler_ResolvesShipTypeMatcherTypeName(t *testing.T) {
+func TestDetail_ResolvesShipTypeMatcherTypeName(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	typeID := int64(587)
 	fake.getCorporationProjectDetail = func(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
@@ -446,7 +446,7 @@ func TestGetCorporationProjectDetailHandler_ResolvesShipTypeMatcherTypeName(t *t
 // contract guarantees only one variant is ever populated at a time, and the configuration mapping's
 // switch returns on the first matching case, so setting both on one Configuration would silently
 // drop the second (verified: doing so left DockingLocations empty and panicked the assertion).
-func TestGetCorporationProjectDetailHandler_ResolvesLocationMatcherNames(t *testing.T) {
+func TestDetail_ResolvesLocationMatcherNames(t *testing.T) {
 	names := fakeNames{
 		systems:        map[int64]string{30000142: "Jita"},
 		stations:       map[int64]string{60003760: "Jita IV - Moon 4 - Caldari Navy Assembly Plant"},
@@ -551,7 +551,7 @@ func TestGetCorporationProjectDetailHandler_ResolvesLocationMatcherNames(t *test
 	}
 }
 
-func TestGetCorporationProjectDetailHandler_ResolvesGroupAndFactionNames(t *testing.T) {
+func TestDetail_ResolvesGroupAndFactionNames(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	groupID := int64(25)
 	factionID := int64(500001)
@@ -595,7 +595,7 @@ func TestGetCorporationProjectDetailHandler_ResolvesGroupAndFactionNames(t *test
 // exercises Configuration.Materials (a ShipTypeMatcher, same GroupID/GroupName shape as Ships but
 // built via toShipTypeMatchersItems's GroupId1 field); CaptureFwComplex exercises
 // Configuration.Factions (a []FactionMatcher, a distinct type from IdentityMatcher).
-func TestGetCorporationProjectDetailHandler_ResolvesMaterialsAndFactionsNames(t *testing.T) {
+func TestDetail_ResolvesMaterialsAndFactionsNames(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	t.Run("materials", func(t *testing.T) {
 		materialGroupID := int64(18)
@@ -656,7 +656,7 @@ func TestGetCorporationProjectDetailHandler_ResolvesMaterialsAndFactionsNames(t 
 	})
 }
 
-func TestListCorporationProjectsHandler_MapsFieldsAndCursor(t *testing.T) {
+func TestList_MapsFieldsAndCursor(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	after := "cursor-after"
 	before := "cursor-before"
@@ -693,7 +693,7 @@ func TestListCorporationProjectsHandler_MapsFieldsAndCursor(t *testing.T) {
 	}
 }
 
-func TestListCorporationProjectsHandler_UnknownCharacter(t *testing.T) {
+func TestList_UnknownCharacter(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	fake.listCorporationProjects = func(ctx context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error) {
 		t.Fatal("listCorporationProjects should not be called for an unknown character")
@@ -790,7 +790,7 @@ func TestDetail_ConfigurationAllVariants(t *testing.T) {
 	}
 }
 
-func TestGetCorporationProjectContributionHandler_PropagatesError(t *testing.T) {
+func TestContribution_PropagatesError(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	wantErr := errors.New("upstream failure")
 	fake.getCorporationProjectContribution = func(ctx context.Context, corporationID int64, projectID string, targetCharacterID int64) (*esiapi.CorporationsProjectsContribution, error) {
@@ -806,7 +806,7 @@ func TestGetCorporationProjectContributionHandler_PropagatesError(t *testing.T) 
 	}
 }
 
-func TestListCorporationProjectContributorsHandler_PropagatesError(t *testing.T) {
+func TestContributors_PropagatesError(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	wantErr := errors.New("upstream failure")
 	fake.listCorporationProjectContributors = func(ctx context.Context, corporationID int64, projectID string, after, before string, limit int64) ([]esiapi.CorporationsProjectsContributorsContributor, *esiapi.Cursor, error) {
@@ -822,7 +822,7 @@ func TestListCorporationProjectContributorsHandler_PropagatesError(t *testing.T)
 	}
 }
 
-func TestGetCorporationProjectDetailHandler_PropagatesError(t *testing.T) {
+func TestDetail_PropagatesError(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	wantErr := errors.New("upstream failure")
 	fake.getCorporationProjectDetail = func(ctx context.Context, corporationID int64, projectID string) (*esiapi.CorporationsProjectsDetail, error) {
@@ -838,7 +838,7 @@ func TestGetCorporationProjectDetailHandler_PropagatesError(t *testing.T) {
 	}
 }
 
-func TestListCorporationProjectsHandler_PropagatesError(t *testing.T) {
+func TestList_PropagatesError(t *testing.T) {
 	fake := &fakeProjectsESI{}
 	wantErr := errors.New("upstream failure")
 	fake.listCorporationProjects = func(ctx context.Context, corporationID int64, after, before string, limit int64, state string) ([]esiapi.CorporationsProjectsDetailProject, *esiapi.Cursor, error) {
