@@ -51,9 +51,11 @@ type plannerPublicClient interface {
 	marketPricesESI
 	industrySystemsESI
 	marketOrdersESI
-	publicContractsESI
-	publicContractItemsESI
 	universeNamesESI
+	// PublicContracts is what contract.ListPublic calls.
+	PublicContracts(ctx context.Context, regionID int64, page int32) ([]esiapi.ContractsPublicRegionIdGetInner, int32, error)
+	// PublicContractItems is what contract.PublicItems calls.
+	PublicContractItems(ctx context.Context, contractID int64, page int32) ([]esiapi.ContractsPublicItemsContractIdGetInner, int32, error)
 	// CharacterAffiliations is what character.Affiliations calls.
 	CharacterAffiliations(ctx context.Context, characterIDs []int64) ([]esiapi.CharactersAffiliationPostInner, error)
 }

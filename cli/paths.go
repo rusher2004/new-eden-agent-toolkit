@@ -52,6 +52,16 @@ func DefaultTable() Table {
 			"remove_character":                     {Path: []string{"character", "remove"}},
 			"update_character_details":             {Path: []string{"character", "update"}},
 
+			"list_character_contract_bids":    {Path: []string{"contract", "bids"}, Owner: "characterId"},
+			"list_character_contract_items":   {Path: []string{"contract", "items"}, Owner: "characterId"},
+			"list_character_contracts":        {Path: []string{"contract", "list"}, Owner: "characterId"},
+			"list_corporation_contract_bids":  {Path: []string{"contract", "bids"}, Owner: "corporationId"},
+			"list_corporation_contract_items": {Path: []string{"contract", "items"}, Owner: "corporationId"},
+			"list_corporation_contracts":      {Path: []string{"contract", "list"}, Owner: "corporationId"},
+			"list_public_contract_bids":       {Path: []string{"contract", "public", "bids"}},
+			"list_public_contract_items":      {Path: []string{"contract", "public", "items"}},
+			"list_public_contracts":           {Path: []string{"contract", "public", "list"}},
+
 			"get_corporation":                   {Path: []string{"corporation", "get"}},
 			"get_corporation_divisions":         {Path: []string{"corporation", "divisions"}},
 			"get_corporation_icons":             {Path: []string{"corporation", "icons"}},
@@ -76,6 +86,8 @@ func DefaultTable() Table {
 		Groups: map[string]string{
 			"character":              "log characters in and out; their details, roles, titles, medals, standings and notifications",
 			"character affiliations": "which corporation, alliance and faction characters are in",
+			"contract":               "a character's or corporation's contracts, their items and bids, and public contracts",
+			"contract public":        "the public contracts in a region, their items and bids",
 			"corporation":            "a corporation's details, members, roles, titles, medals, standings, divisions, shareholders and facilities",
 			"corporation npc":        "NPC corporations",
 			"loyalty":                "loyalty point balances and loyalty stores",

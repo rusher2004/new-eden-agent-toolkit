@@ -1,5 +1,8 @@
 # neat plugin — changelog
 
+## 0.25.0
+- The command line preview gains `neat contract`: `list`, `items` and `bids` show a character's contracts with `--character`, or a corporation's with `--corporation` plus `--character` for the member whose in-game roles allow it. `neat contract public list --region`, and `items` and `bids` for one contract, do the same for public contracts, with no login. It only reads: nothing here creates, accepts or changes a contract. It prints the same JSON as the matching tools. Run `neat contract --help` for the list.
+
 ## 0.24.0
 - The command line preview gains `neat corporation`: `get`, `icons`, `alliance-history` and `npc list` work for any corporation, and `members`, `members-limit`, `member-titles`, `member-tracking`, `roles`, `roles-history`, `titles`, `standings`, `divisions`, `shareholders`, `facilities`, `medals` and `medals-issued` read your own corporation as the character you name with `--character`, who needs the matching in-game roles. They print the same JSON as the matching tools. Run `neat corporation --help` for the list.
 

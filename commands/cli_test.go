@@ -7,15 +7,23 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
+	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	urfave "github.com/urfave/cli/v3"
 	"github.com/zalando/go-keyring"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
 	"github.com/rusher2004/new-eden-agent-toolkit/commands"
+	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/contract"
+	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
@@ -38,9 +46,10 @@ func TestCLIPathsCoverOperations(t *testing.T) {
 			t.Errorf("%s: path %q needs a group and a leaf", op.Name, path)
 			continue
 		}
-		key := strings.Join(path, " ")
+		// Operations may share a path when their owner flags tell them apart.
+		key := strings.TrimSpace(strings.Join(path, " ") + " " + cmd.Owner)
 		if other, dup := seen[key]; dup {
-			t.Errorf("%s and %s share the path %q", other, op.Name, key)
+			t.Errorf("%s and %s share the path and owner %q", other, op.Name, key)
 		}
 		seen[key] = op.Name
 		for i := 1; i < len(path); i++ {
@@ -82,8 +91,16 @@ func TestCLIAndMCPReturnTheSameJSON(t *testing.T) {
 		Groups:   map[string]string{"parity": "parity demo"},
 	}
 	ops := []operation.Operation{parityOp()}
+	got := throughCLI(t, table, ops, "parity", "demo", "--character", "7")
+	if want := throughMCP(t, ops, "parity_demo", map[string]any{"characterId": 7}); got != want {
+		t.Errorf("CLI JSON %s differs from MCP JSON %s", got, want)
+	}
+}
 
-	// Through the CLI.
+// throughCLI runs the command args name, built from table over ops, and
+// returns the JSON line it wrote. Anything on stderr fails the test.
+func throughCLI(t *testing.T, table cli.Table, ops []operation.Operation, args ...string) string {
+	t.Helper()
 	cmds, err := cli.Build(table, ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
 		return ops, func() error { return nil }, nil
 	})
@@ -93,12 +110,19 @@ func TestCLIAndMCPReturnTheSameJSON(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	root := &urfave.Command{Name: "neat", Commands: cmds, Writer: &stdout, ErrWriter: &stderr,
 		ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
-	if err := root.Run(context.Background(), []string{"neat", "parity", "demo", "--character", "7"}); err != nil {
-		t.Fatalf("cli run: %v (stderr %q)", err, stderr.String())
+	if err := root.Run(context.Background(), append([]string{"neat"}, args...)); err != nil {
+		t.Fatalf("cli run %v: %v (stderr %q)", args, err, stderr.String())
 	}
-	cliJSON := strings.TrimSuffix(stdout.String(), "\n")
+	if stderr.Len() != 0 {
+		t.Errorf("cli run %v: stderr = %q, want empty", args, stderr.String())
+	}
+	return strings.TrimSuffix(stdout.String(), "\n")
+}
 
-	// Through MCP.
+// throughMCP calls tool on a server holding ops and returns the JSON text of
+// its result, after checking that the structured content is the same value.
+func throughMCP(t *testing.T, ops []operation.Operation, tool string, args map[string]any) string {
+	t.Helper()
 	ctx := context.Background()
 	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
 	mcp.Register(s, ops)
@@ -119,27 +143,235 @@ func TestCLIAndMCPReturnTheSameJSON(t *testing.T) {
 			t.Errorf("wait server: %v", err)
 		}
 	})
-	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: "parity_demo", Arguments: map[string]any{"characterId": 7}})
+	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		t.Fatalf("CallTool: %v", err)
+		t.Fatalf("CallTool %s: %v", tool, err)
 	}
 	if res.IsError || len(res.Content) != 1 {
-		t.Fatalf("CallTool result = %+v", res)
+		t.Fatalf("CallTool %s result = %+v", tool, res)
 	}
 	text, ok := res.Content[0].(*mcpsdk.TextContent)
 	if !ok {
-		t.Fatalf("content is %T, want *TextContent", res.Content[0])
+		t.Fatalf("%s: content is %T, want *TextContent", tool, res.Content[0])
 	}
-	if cliJSON != text.Text {
-		t.Errorf("CLI JSON %s differs from MCP JSON %s", cliJSON, text.Text)
-	}
-	// The structured content is the same value.
 	structured, err := json.Marshal(res.StructuredContent)
 	if err != nil {
-		t.Fatalf("marshal structured content: %v", err)
+		t.Fatalf("%s: marshal structured content: %v", tool, err)
 	}
-	if string(structured) != cliJSON {
-		t.Errorf("CLI JSON %s differs from MCP structured content %s", cliJSON, structured)
+	if string(structured) != text.Text {
+		t.Errorf("%s: structured content %s differs from text %s", tool, structured, text.Text)
+	}
+	return text.Text
+}
+
+// Fakes for the parity test. Each embeds a nil *esi.Client to satisfy the
+// services' whole ESI interface: a call other than the overridden ones panics.
+type fakePublicESI struct{ *esi.Client }
+
+func (fakePublicESI) CharacterDetail(_ context.Context, id int64) (*esiapi.CharactersDetail, error) {
+	return &esiapi.CharactersDetail{Name: "Pilot <&> " + strconv.FormatInt(id, 10), CorporationId: 98000001, RaceId: 1, BloodlineId: 5}, nil
+}
+
+type fakeMemberESI struct{ *esi.Client }
+
+func (fakeMemberESI) CharacterTitles(context.Context) ([]esiapi.CharactersCharacterIdTitlesGetInner, error) {
+	name := "Director"
+	return []esiapi.CharactersCharacterIdTitlesGetInner{{Name: &name}}, nil
+}
+
+func (fakeMemberESI) CorporationMembers(_ context.Context, corporationID int64) ([]int64, error) {
+	return []int64{corporationID, 7}, nil
+}
+
+// numberedNames names every ID after its number.
+type numberedNames struct{}
+
+func (numberedNames) names(kind string, ids []int64) map[int64]string {
+	out := map[int64]string{}
+	for _, id := range ids {
+		out[id] = kind + " " + strconv.FormatInt(id, 10)
+	}
+	return out
+}
+
+func (n numberedNames) TypeNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("type", ids)
+}
+
+func (n numberedNames) RaceNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("race", ids)
+}
+
+func (n numberedNames) BloodlineNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("bloodline", ids)
+}
+
+func (n numberedNames) FactionNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("faction", ids)
+}
+
+func (n numberedNames) SystemNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("system", ids)
+}
+
+func (n numberedNames) StationNames(_ context.Context, ids []int64) map[int64]string {
+	return n.names("station", ids)
+}
+
+// scopeCatalog is a login flow that only lists scope groups; it can't log
+// anyone in.
+type scopeCatalog struct{}
+
+var errNoLogin = errors.New("this test logs no one in")
+
+func (scopeCatalog) ScopeGroups() []character.ScopeGroupInfo {
+	return []character.ScopeGroupInfo{{Name: "basic", Description: "who & where", Default: true, Scopes: []string{"publicData"}}}
+}
+func (scopeCatalog) ScopesFor([]string) ([]string, error)                   { return nil, errNoLogin }
+func (scopeCatalog) GrantedGroups([]string) []string                        { return nil }
+func (scopeCatalog) GrantedScopes(context.Context, int32) ([]string, error) { return nil, errNoLogin }
+func (scopeCatalog) AddCharacters(context.Context, character.LoginOptions) ([]character.LoginCharacter, error) {
+	return nil, errNoLogin
+}
+
+func (onePilot) Update(func(*config.Config) error) ([]config.Change, error) {
+	return nil, errors.New("this test saves nothing")
+}
+
+// Operations of every migrated area, through the real command table and
+// mcp.Register over the same fakes, return byte-for-byte the same JSON.
+// Results whose text is worded per adapter (list_characters' account
+// warnings) differ on purpose; one saved character has none.
+func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
+	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
+	public := func() fakePublicESI { return fakePublicESI{} }
+	ops := slices.Concat(
+		character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations(),
+		character.NewInfo(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		contract.New(func(context.Context, int32) (*fakeContractESI, error) { return &fakeContractESI{}, nil },
+			func() *esi.Client { return nil }, onePilot{}, numberedNames{}).Operations(),
+	)
+
+	for _, tc := range []struct {
+		command string
+		tool    string
+		args    map[string]any
+		// want is something only this operation over these fakes returns.
+		want string
+	}{
+		{"character list", "list_characters", map[string]any{}, `"Test Pilot"`},
+		{"character scope-groups", "list_scope_groups", map[string]any{}, `"basic"`},
+		{"character get --character 9", "get_character", map[string]any{"characterId": 9}, `"race 1"`},
+		{"character titles --character 7", "list_character_titles", map[string]any{"characterId": 7}, `"Director"`},
+		{"corporation members --corporation 2 --character 7", "list_corporation_members",
+			map[string]any{"corporationId": 2, "characterId": 7}, `[2,7]`},
+		{"contract list --character 7", "list_character_contracts", map[string]any{"characterId": 7}, `"contractId":1,`},
+		{"contract list --corporation 2 --character 7", "list_corporation_contracts",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"contractId":2,`},
+	} {
+		t.Run(tc.command, func(t *testing.T) {
+			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
+			fromMCP := throughMCP(t, ops, tc.tool, tc.args)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+		})
+	}
+}
+
+// commandText matches neat's own command groups in text ("neat contract"), for
+// every group of the real table.
+func commandText(t *testing.T) *regexp.Regexp {
+	t.Helper()
+	var groups []string
+	for group := range cli.DefaultTable().Groups {
+		if !strings.Contains(group, " ") {
+			groups = append(groups, regexp.QuoteMeta(group))
+		}
+	}
+	slices.Sort(groups)
+	return regexp.MustCompile(`\bneat (` + strings.Join(groups, "|") + `)\b`)
+}
+
+// What an MCP client is told never speaks of the command line, and no
+// placeholder reaches it: checked on every tool the real server lists.
+func TestMCPTextHasNoPlaceholdersOrCommands(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	data, err := listTools(context.Background(), t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tools []json.RawMessage
+	if err := json.Unmarshal(data, &tools); err != nil {
+		t.Fatalf("decode tool list: %v", err)
+	}
+	if len(tools) < len(commands.Catalog()) {
+		t.Fatalf("the server lists %d tools, fewer than the %d operations", len(tools), len(commands.Catalog()))
+	}
+	command := commandText(t)
+	for _, raw := range tools {
+		var tool struct{ Name string }
+		if err := json.Unmarshal(raw, &tool); err != nil {
+			t.Fatalf("decode tool: %v", err)
+		}
+		if strings.Contains(string(raw), "{{") {
+			t.Errorf("%s shows an unrendered placeholder: %s", tool.Name, raw)
+		}
+		if found := command.FindString(string(raw)); found != "" {
+			t.Errorf("%s names the command %q: %s", tool.Name, found, raw)
+		}
+	}
+}
+
+// What the CLI's help says never names an MCP tool, and no placeholder
+// reaches it: checked on the help of every command of the real root.
+func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	var paths [][]string
+	var walk func(cmd *urfave.Command, path []string)
+	walk = func(cmd *urfave.Command, path []string) {
+		paths = append(paths, path)
+		for _, sub := range cmd.Commands {
+			walk(sub, append(slices.Clone(path), sub.Name))
+		}
+	}
+	walk(commands.Root("dev", "test-client-id", "", false), nil)
+
+	table := cli.DefaultTable()
+	seen := map[string]bool{}
+	for _, path := range paths {
+		seen[strings.Join(path, " ")] = true
+	}
+	for name, cmd := range table.Commands {
+		if !seen[strings.Join(cmd.Path, " ")] {
+			t.Errorf("the walk missed %s's command %q", name, cmd.Path)
+		}
+	}
+
+	for _, path := range paths {
+		t.Run(strings.Join(append([]string{"neat"}, path...), " "), func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, append(slices.Clone(path), "--help")...)
+			if code != 0 || stdout == "" {
+				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+			}
+			if strings.Contains(stdout, "{{") {
+				t.Errorf("help shows an unrendered placeholder:\n%s", stdout)
+			}
+			for name := range table.Commands {
+				if strings.Contains(stdout, name) {
+					t.Errorf("help names the tool %s:\n%s", name, stdout)
+				}
+			}
+		})
 	}
 }
 
@@ -374,6 +606,205 @@ func TestCLI_MissingFlagNamesTheFlag(t *testing.T) {
 	}
 	if msg := lines[0]["error"]; !strings.Contains(msg, "--character") || strings.Contains(msg, "characterId") {
 		t.Errorf("error %q should name --character and not characterId", msg)
+	}
+}
+
+// A shared contract command with no owner flag is refused before anything is
+// opened, so it can't turn into a lookup the caller didn't ask for.
+func TestCLI_ContractItemsWithoutOwnerIsUsageError(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	stdout, stderr, code := runNeat(t, "contract", "items", "--contract", "3")
+	if code != 2 {
+		t.Errorf("exit %d, want 2 (stderr %q)", code, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	lines := jsonLines(t, stderr)
+	if len(lines) != 1 {
+		t.Fatalf("stderr = %q, want one error line", stderr)
+	}
+	for _, want := range []string{"--character", "--corporation"} {
+		if msg := lines[0]["error"]; !strings.Contains(msg, want) {
+			t.Errorf("error %q does not name %s", msg, want)
+		}
+	}
+	// ESI clients come from the same sources as the config store, which
+	// creates ~/.neat when opened: an empty HOME means no request was possible.
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		t.Fatalf("read HOME: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("the usage error created %d entries under HOME, want none", len(entries))
+	}
+}
+
+// fakeContractESI answers each contract call with one record whose ID says
+// which call it was, and records the owner it was asked for.
+type fakeContractESI struct {
+	gotCorporation int64
+	gotContract    int64
+}
+
+const (
+	fromCharacter   = int64(1)
+	fromCorporation = int64(2)
+)
+
+func (f *fakeContractESI) CharacterContracts(context.Context, int32) ([]esiapi.CharactersCharacterIdContractsGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdContractsGetInner{{ContractId: fromCharacter}}, 1, nil
+}
+
+func (f *fakeContractESI) CharacterContractItems(_ context.Context, contractID int64) ([]esiapi.CharactersCharacterIdContractsContractIdItemsGetInner, error) {
+	f.gotContract = contractID
+	return []esiapi.CharactersCharacterIdContractsContractIdItemsGetInner{{RecordId: fromCharacter}}, nil
+}
+
+func (f *fakeContractESI) CharacterContractBids(_ context.Context, contractID int64) ([]esiapi.CharactersCharacterIdContractsContractIdBidsGetInner, error) {
+	f.gotContract = contractID
+	return []esiapi.CharactersCharacterIdContractsContractIdBidsGetInner{{BidId: fromCharacter}}, nil
+}
+
+func (f *fakeContractESI) CorporationContracts(_ context.Context, corporationID int64, _ int32) ([]esiapi.CorporationsCorporationIdContractsGetInner, int32, error) {
+	f.gotCorporation = corporationID
+	return []esiapi.CorporationsCorporationIdContractsGetInner{{ContractId: fromCorporation}}, 1, nil
+}
+
+func (f *fakeContractESI) CorporationContractItems(_ context.Context, corporationID, contractID int64) ([]esiapi.CharactersCharacterIdContractsContractIdItemsGetInner, error) {
+	f.gotCorporation, f.gotContract = corporationID, contractID
+	return []esiapi.CharactersCharacterIdContractsContractIdItemsGetInner{{RecordId: fromCorporation}}, nil
+}
+
+func (f *fakeContractESI) CorporationContractBids(_ context.Context, corporationID, contractID int64, _ int32) ([]esiapi.CharactersCharacterIdContractsContractIdBidsGetInner, int32, error) {
+	f.gotCorporation, f.gotContract = corporationID, contractID
+	return []esiapi.CharactersCharacterIdContractsContractIdBidsGetInner{{BidId: fromCorporation}}, 1, nil
+}
+
+// onePilot is a character registry holding character 7.
+type onePilot struct{}
+
+func (onePilot) Load() (config.Config, error) {
+	return config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}}, nil
+}
+
+type noTypeNames struct{}
+
+func (noTypeNames) TypeNames(context.Context, []int64) map[int64]string { return nil }
+
+// The real command table and contract operations, over a fake ESI: --character
+// alone reads the character's contracts, and with --corporation it is the
+// character whose roles read the corporation's.
+func TestCLI_ContractOwnerSelection(t *testing.T) {
+	for _, leaf := range []string{"list", "items", "bids"} {
+		for _, tc := range []struct {
+			owner           string
+			args            []string
+			wantID          int64
+			wantCorporation int64
+		}{
+			{"character", []string{"--character", "7"}, fromCharacter, 0},
+			{"corporation", []string{"--corporation", "98000001", "--character", "7"}, fromCorporation, 98000001},
+		} {
+			t.Run(leaf+"/"+tc.owner, func(t *testing.T) {
+				client := &fakeContractESI{}
+				var opened []int32
+				ops := contract.New(
+					func(_ context.Context, id int32) (*fakeContractESI, error) {
+						opened = append(opened, id)
+						return client, nil
+					},
+					// Never called: these commands make no public request.
+					func() *esi.Client {
+						t.Error("opened a public ESI client")
+						return nil
+					},
+					onePilot{}, noTypeNames{},
+				).Operations()
+				cmds, err := cli.Build(cli.DefaultTable(), ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
+					return ops, func() error { return nil }, nil
+				})
+				if err != nil {
+					t.Fatalf("Build: %v", err)
+				}
+				var stdout, stderr bytes.Buffer
+				root := &urfave.Command{Name: "neat", Commands: cmds, Writer: &stdout, ErrWriter: &stderr,
+					ExitErrHandler: func(context.Context, *urfave.Command, error) {}}
+				args := append([]string{"neat", "contract", leaf}, tc.args...)
+				wantContract := int64(0)
+				if leaf != "list" {
+					args = append(args, "--contract", "3")
+					wantContract = 3
+				}
+				if err := root.Run(context.Background(), args); err != nil {
+					t.Fatalf("Run(%v): %v (stderr %q)", args, err, stderr.String())
+				}
+
+				var out struct {
+					CharacterID   int32
+					CorporationID int64
+					Contracts     []struct{ ContractID int64 }
+					Items         []struct{ RecordID int64 }
+					Bids          []struct{ BidID int64 }
+				}
+				if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+					t.Fatalf("stdout %q is not JSON: %v", stdout.String(), err)
+				}
+				var ids []int64
+				for _, c := range out.Contracts {
+					ids = append(ids, c.ContractID)
+				}
+				for _, it := range out.Items {
+					ids = append(ids, it.RecordID)
+				}
+				for _, b := range out.Bids {
+					ids = append(ids, b.BidID)
+				}
+				if !slices.Equal(ids, []int64{tc.wantID}) {
+					t.Errorf("record IDs = %v, want [%d]: another operation ran (stdout %s)", ids, tc.wantID, stdout.String())
+				}
+				if out.CharacterID != 7 || out.CorporationID != tc.wantCorporation {
+					t.Errorf("output has character %d and corporation %d, want 7 and %d", out.CharacterID, out.CorporationID, tc.wantCorporation)
+				}
+				if !slices.Equal(opened, []int32{7}) {
+					t.Errorf("opened clients for characters %v, want [7]", opened)
+				}
+				if client.gotCorporation != tc.wantCorporation || client.gotContract != wantContract {
+					t.Errorf("ESI got corporation %d and contract %d, want %d and %d", client.gotCorporation, client.gotContract, tc.wantCorporation, wantContract)
+				}
+			})
+		}
+	}
+}
+
+// A contract ID's help names the command that lists the IDs, with the owner
+// flag that selects it.
+func TestCLI_ContractHelpNamesTheListCommand(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"contract", "items", "--help"}, []string{"neat contract list --character", "neat contract list --corporation"}},
+		{[]string{"contract", "bids", "--help"}, []string{"neat contract list --character", "neat contract list --corporation"}},
+		{[]string{"contract", "public", "items", "--help"}, []string{"neat contract public list"}},
+		{[]string{"contract", "public", "bids", "--help"}, []string{"neat contract public list"}},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, tc.args...)
+			if code != 0 {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			// Help wraps long lines.
+			text := strings.Join(strings.Fields(stdout), " ")
+			for _, want := range tc.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("help lacks %q:\n%s", want, stdout)
+				}
+			}
+		})
 	}
 }
 

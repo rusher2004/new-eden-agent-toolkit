@@ -1,6 +1,6 @@
 # Tool-to-package assignment
 
-Status: proposal for owner review, 2026-11-25. Input to the next plan (moving areas out of `mcp/`). The owner settled the questions plan 2 needs on 2026-12-30: 1, 3 and 12 in full, 2 for contracts and 14 for `character` and `corporation`. The rest stay open until their area is planned.
+Status: proposal for owner review, 2026-11-25. Input to the next plan (moving areas out of `mcp/`). The owner settled the questions plan 2 needs on 2026-12-30: 1, 3 and 12 in full, 2 for contracts and 14 for `character` and `corporation`. The rest stay open until their area is planned; each has a recommendation in `2026-12-30-plan-3-open-questions.md`. Migrated so far: 44 tools (`character`, `corporation`, `contract`, `loyalty`), each marked in its row; 233 remain.
 
 Every MCP tool, its target domain package, its CLI command path, the owner flag that selects it where a path serves several operations, and whether it reads or writes. Inputs: the design spec `docs/superpowers/specs/2026-11-25-cli-interface-design.md` ("Domain packages", "The command tree") and the tool list in `commands/testdata/tools.golden.json`. Tool names, schemas and behavior don't change; only where the code lives and how the CLI reaches it.
 
@@ -62,7 +62,7 @@ Columns: **Command** is the full path. **Owner flag selects** is filled only whe
 - **`build`** (working name) for industry jobs, blueprints, mining, facility profiles and build planning: `industry/` is the pure industry package. The CLI group stays `industry`.
 - **`itemstats`** (working name) for dogma attributes, effects and mutated items: `dogma/` is the pure dogma evaluator. The spec lists `dogma` as a domain candidate but names only `market` and `industry` as collisions; this is a third. The CLI group stays `dogma`.
 
-No other proposed package collides with an existing directory. `character` and `universe` already exist as domain packages and grow; `loyalty` and all of `character` and `corporation` are already migrated.
+No other proposed package collides with an existing directory. `character` and `universe` already exist as domain packages and grow; all of `character`, `corporation`, `contract` and `loyalty` are already migrated (`universe` holds only name resolvers so far).
 
 ## Commands that merge several operations behind owner flags
 
@@ -114,6 +114,28 @@ The spec's rules say verbs come from a fixed set (`list`, `get`, `save`, `delete
 13. **Output shape differs across merged variants.** `faction-warfare stats` (one entity, or every faction), `wallet balance` (one balance, or every division) and `fleet get` (membership, or the fleet's settings) return different shapes per variant. The spec allows this; the merged help must show each variant's output.
 14. **Tools placed outside the tree's leaves** (all marked NEEDS DECISION below): `character contact-notifications`, `location fatigue`, `corporation member-titles|roles-history|medals-issued|members-limit`, `asset container-logs`, `industry mining-observers|mining-observer|moon-extractions`, `structure raidable-skyhooks|mercenary-dens|mercenary-den`, `logistics inventory` (`list_location_assets`), `mail cspa-cost`, `war killmails`, `freelance-job find`, `skinr posted-listings`, `faction-warfare leaderboard factions|characters|corporations`, `game open ...`, `game waypoint`. **Decided for `character` and `corporation`: the five proposed names are accepted.** The rest stay open.
 15. **Packages not obvious from the concept** (kept where the tree puts them, flagged in Notes): `list_character_agents_research` (character or build), `list_jump_clones` (clone or logistics), `list_corporation_facilities` (corporation or build), `get_character_cspa_cost` (mail), `get_universe_structure` and `list_universe_structures` (structure, though their MCP names say universe), `list_war_killmails` (war or killmail), `list_raidable_skyhooks` (structure or sovereignty), `list_location_assets` (logistics or asset).
+
+## What the first four areas taught
+
+Moving `loyalty`, `character`, `corporation` and `contract` settled or exposed these, which later rows inherit:
+
+- **A public listing gets its own command, not the no-owner variant.** `contract public` is a group for this reason (question 3). The rows still proposed as `(none)`, `list_universe_structures`, `list_fw_stats` and `list_paragon_hub_skinr_listings`, have the same problem: forgetting `--corporation` would silently answer a different question.
+- **References to a shared command carry the owner flag.** `{{op list_corporation_contracts}}` renders as `neat contract list --corporation`, so text in later merged areas needs only the placeholder.
+- **The text of 47 remaining tools names another tool**, 3 in the description and 45 in the schemas (one in both; 13 of the 47 are `fleet`). Each becomes a placeholder when its area moves. A placeholder must name an operation already in the list, so a tool that names one in another package moves with it or after it. `ship` and `haul` name each other, and both lead to `asset`, `structure`, `route`, `logistics` and `clone`, so plan those together. `TestCLIHelpHasNoPlaceholdersOrToolNames` and `TestMCPTextHasNoPlaceholdersOrCommands` check the result.
+- **The remaining merged commands fit the rules as they are.** In their schemas, no variant takes another variant's owner field except the acting `characterId`, no input differs in type between variants, and reads never mix with writes.
+- **Bad input only the operation can detect exits 1, not 2.** `character update` with nothing to change is the first case. Its error can't simply wrap `operation.ErrInvalidInput`, because that changes the text MCP clients see. `respond_calendar_event`, `invite_fleet_member`, `move_fleet_member`, `estimate_research`, `plan_jump_route` and `list_universe_structures` reject input the same way.
+- **An input with no flag is named by `--json`'s help**, derived from the schema, so rows marked "`--json` for ..." need no table entry for it.
+- **Small types are repeated per package, not shared.** `character.Standing` and `corporation.Standing` have the same fields, and the copy in `mcp/` is gone.
+- **The planners in `mcp/` call a domain package's plain functions** (`character.Affiliations`, `contract.ListPublic`, `contract.PublicItems`). An area whose reads the planners use, such as `asset`, `skill`, `structure` or `location`, needs the same: export the function and let `mcp/` import it until the planners move.
+
+Small things left from these moves, for the next plan to pick up:
+
+- A merged command given an ID too large for the field names `/properties/contractId` in the error, not `--contract` (`usageMessage` in `cli/build.go`).
+- `checkVariants` (`cli/variants.go`) rejects another variant's owner flag only when it is required; an optional one passes and gets misleading help. No current or planned merge has one.
+- No test pins that an owner given as `0` counts as given, by flag or in `--json`.
+- A comment in `cli/build.go` says "see action" for reasoning that is now in `execute`.
+- In `character/info_test.go` the logged-in lookups' fake opener doesn't check which character it was asked for, and the history and portrait tests don't check the ID ESI got.
+- `mcp/enrich.go`'s remaining lookup loops can run on `universe.NameMap` when `universe` moves.
 
 ## Assignment by package
 
@@ -221,15 +243,15 @@ The spec's rules say verbs come from a fixed set (`list`, `get`, `save`, `delete
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_contracts` | `neat contract list` | `--character` | --page | read | tree |  |
-| `list_corporation_contracts` | `neat contract list` | `--corporation` | --character (acting), --page | read | tree |  |
-| `list_public_contracts` | `neat contract public list` |  | --region, --page | read | decided | Own `public` group, so a missing owner flag on `contract list` is a usage error. |
-| `list_character_contract_items` | `neat contract items` | `--character` | --contract | read | tree |  |
-| `list_corporation_contract_items` | `neat contract items` | `--corporation` | --character (acting), --contract | read | tree |  |
-| `list_public_contract_items` | `neat contract public items` |  | --contract, --page | read | decided | Own `public` group, so a missing owner flag on `contract items` is a usage error. |
-| `list_character_contract_bids` | `neat contract bids` | `--character` | --contract | read | tree |  |
-| `list_corporation_contract_bids` | `neat contract bids` | `--corporation` | --character (acting), --contract, --page | read | tree |  |
-| `list_public_contract_bids` | `neat contract public bids` |  | --contract, --page | read | decided | Own `public` group, so a missing owner flag on `contract bids` is a usage error. |
+| `list_character_contracts` | `neat contract list` | `--character` | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_contracts` | `neat contract list` | `--corporation` | --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_public_contracts` | `neat contract public list` |  | --region, --page | read | decided | Own `public` group, so a missing owner flag on `contract list` is a usage error. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_contract_items` | `neat contract items` | `--character` | --contract | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_contract_items` | `neat contract items` | `--corporation` | --character (acting), --contract | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_public_contract_items` | `neat contract public items` |  | --contract, --page | read | decided | Own `public` group, so a missing owner flag on `contract items` is a usage error. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_contract_bids` | `neat contract bids` | `--character` | --contract | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_contract_bids` | `neat contract bids` | `--corporation` | --character (acting), --contract, --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_public_contract_bids` | `neat contract public bids` |  | --contract, --page | read | decided | Own `public` group, so a missing owner flag on `contract bids` is a usage error. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `trade` (17)
 
