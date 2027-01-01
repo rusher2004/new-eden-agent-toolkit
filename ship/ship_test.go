@@ -177,8 +177,8 @@ func TestOperations_NameKindAndPlaceholders(t *testing.T) {
 		t.Fatalf("operations = %+v, want Read estimate_ship_hold and estimate_cyno", ops)
 	}
 	// The embedded Spec's fields are the operations' own properties, so the
-	// CLI makes them flags, and the item ID's text names the tools that moved
-	// through placeholders and the one still in mcp literally.
+	// CLI makes them flags, and the item ID's text names every tool through
+	// placeholders.
 	for _, op := range ops {
 		props := op.InputSchema().Properties
 		for _, name := range []string{"shipItemId", "ownerId", "shipType", "modules"} {

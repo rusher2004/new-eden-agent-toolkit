@@ -1,7 +1,7 @@
 // Package clone answers questions about a logged-in character's clones: its
-// jump clones and home location, and the implants plugged into its current
-// clone, and when and where from it can clone jump. Its operations are exposed by the MCP server and the CLI through
-// operation.Operation.
+// jump clones and home location, the implants plugged into its current clone,
+// and when and from where it can clone jump. Its operations are exposed by the
+// MCP server and the CLI through operation.Operation.
 package clone
 
 import (

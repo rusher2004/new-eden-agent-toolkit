@@ -333,12 +333,13 @@ func wait(ctx context.Context, d time.Duration) error {
 
 // confirmOnlineConflicts returns, for each account label, the names of its
 // characters that really are online together, leaving out labels with
-// fewer than two. A suspected conflict whose newest login is older than onlineCacheWindow stands: every cached status
-// was read after that login, so the characters were online at once. A
-// newer one may be a character switch the cache hasn't caught up with, so
-// it waits until the cache has expired and checks those characters again,
-// keeping only the ones still online. A character whose re-check fails is
-// left out, since a conflict it can't confirm isn't reported.
+// fewer than two. A suspected conflict whose newest login is older than
+// onlineCacheWindow stands: every cached status was read after that login,
+// so the characters were online at once. A newer one may be a character
+// switch the cache hasn't caught up with, so it waits until the cache has
+// expired and checks those characters again, keeping only the ones still
+// online. A character whose re-check fails is left out, since a conflict it
+// can't confirm isn't reported.
 func (s *Service) confirmOnlineConflicts(ctx context.Context, suspect map[string][]config.Character, online map[int32]*esi.CharacterOnlineStatus) (map[string][]string, []string, error) {
 	confirmed := map[string][]string{}
 	var warnings []string
