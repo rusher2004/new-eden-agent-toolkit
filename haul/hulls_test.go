@@ -1,7 +1,9 @@
 package haul_test
 
 import (
+	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +23,57 @@ func TestCompareHulls_PinsFullOutput(t *testing.T) {
 	}
 	if rounded(t, got) != wantHulls {
 		t.Errorf("result = %s\nwant %s", rounded(t, got), wantHulls)
+	}
+}
+
+// wantTrained is from the same old handler, for a pilot trained for the Archon.
+const wantTrained = `{"hulls":[{"alignSeconds":62.521876,"class":"Jump Freighter","covertOpsCloak":false,"docking":{"npcStations":true,"upwell":["Astrahus","Fortizar","Keepstar","Raitaru","Azbel","Sotiyo","Athanor","Tatara"]},"entersHighsec":true,"fuelName":"Hydrogen Isotopes","holdsM3":{"cargo":132000,"fuel_bay":12000},"inertiaModifier":0.055,"jump":{"baseFuelPerLy":8200,"baseRangeLy":5,"cynoTypes":["standard","industrial"],"fatigueMultiplier":0.1,"fuelTypeId":17889},"massKg":820000000,"maxVelocityMPerSecond":96,"name":"Nomad","pilotCanFly":false,"pilotFuelPerLy":4920,"pilotRangeLy":10,"typeId":28846,"warpSpeedAuPerSecond":1.5},{"alignSeconds":71.615967,"class":"Carrier","covertOpsCloak":false,"docking":{"buildOnly":["Azbel"],"npcStations":true,"upwell":["Fortizar","Keepstar","Sotiyo"]},"entersHighsec":false,"fuelName":"type 16274","holdsM3":{"cargo":2175,"fighter_hangar":65000,"fleet_hangar":10000,"fuel_bay":3000,"ship_maintenance_bay":2000000},"inertiaModifier":0.041,"jump":{"baseFuelPerLy":3000,"baseRangeLy":3.5,"cynoTypes":["standard"],"fatigueMultiplier":1,"fuelTypeId":16274},"massKg":1260000000,"maxVelocityMPerSecond":80,"name":"Archon","pilotCanFly":true,"pilotFuelPerLy":1800,"pilotRangeLy":7,"typeId":23757,"warpSpeedAuPerSecond":1.5},{"alignSeconds":13.878193,"class":"Hauler","covertOpsCloak":false,"docking":{"npcStations":true,"upwell":["Astrahus","Fortizar","Keepstar","Raitaru","Azbel","Sotiyo","Athanor","Tatara"]},"entersHighsec":true,"holdsM3":{"cargo":3900},"inertiaModifier":0.94,"interdictionNullification":"module","massKg":10650000,"maxVelocityMPerSecond":127,"name":"Badger","pilotCanFly":false,"typeId":648,"warpSpeedAuPerSecond":3.5}]}`
+
+// A pilot with exactly the skills the Archon's SDE data requires can fly it,
+// and not the Nomad beside it; each level counts.
+func TestCompareHulls_PilotTrainedForACapital(t *testing.T) {
+	// The Archon's requiredSkill attributes in the fixture: Capital Ships and
+	// Amarr Carrier.
+	required := map[int64]int64{20533: 1, 24311: 1}
+	// Jump Drive Calibration V and Jump Fuel Conservation IV.
+	trained := map[int64]int64{21611: 5, 21610: 4}
+	maps.Copy(trained, required)
+	const in = `{"hulls":["Nomad","Archon","Badger"],"pilotId":102}`
+	compare := func(skills map[int64]int64) string {
+		got, err := newEnv(t, &world{skills: map[int32]map[int64]int64{carrierPilot: skills}}, nil).run(t, "compare_haul_hulls", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rounded(t, got)
+	}
+	got := compare(trained)
+	if got != wantTrained {
+		t.Errorf("result = %s\nwant %s", got, wantTrained)
+	}
+	var out haul.CompareHaulHullsOutput
+	if err := json.Unmarshal([]byte(got), &out); err != nil {
+		t.Fatal(err)
+	}
+	nomad, archon := out.Hulls[0], out.Hulls[1]
+	if nomad.PilotCanFly == nil || *nomad.PilotCanFly || archon.PilotCanFly == nil || !*archon.PilotCanFly {
+		t.Errorf("can fly the Nomad %v and the Archon %v, want only the Archon", nomad.PilotCanFly, archon.PilotCanFly)
+	}
+	if archon.EntersHighsec || archon.Jump == nil || archon.Jump.FatigueMultiplier != 1 || archon.HoldsM3["fleet_hangar"] == 0 {
+		t.Errorf("Archon = %+v holds %v, want a jump drive with full fatigue, a fleet hangar and no highsec entry", archon.HullFacts, archon.HoldsM3)
+	}
+	if archon.Jump != nil && archon.PilotRangeLY != archon.Jump.BaseRangeLY*2 {
+		t.Errorf("Archon pilot range = %v, want double the base at Jump Drive Calibration V", archon.PilotRangeLY)
+	}
+	if slices.Contains(archon.Docking.Upwell, "Astrahus") || !archon.Docking.NPCStations {
+		t.Errorf("Archon docking = %+v, want NPC stations and no Astrahus", archon.Docking)
+	}
+
+	for id, level := range required {
+		short := maps.Clone(trained)
+		short[id] = level - 1
+		if got := compare(short); strings.Contains(got, `"pilotCanFly":true`) {
+			t.Errorf("with skill %d at %d of %d: %s, want nothing flyable", id, level-1, level, got)
+		}
 	}
 }
 
