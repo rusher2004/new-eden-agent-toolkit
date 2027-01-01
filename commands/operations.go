@@ -28,6 +28,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/militarycampaign"
+	"github.com/rusher2004/new-eden-agent-toolkit/mining"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
@@ -81,6 +82,7 @@ func Operations(d toolDeps) []operation.Operation {
 		location.New(d.openESI, d.store, types, names).Operations(),
 		loyalty.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 		mail.New(d.openESI, d.store).Operations(),
+		mining.New(d.openESI, d.store, types, names).Operations(),
 		project.New(d.openESI, d.store, types, names).Operations(),
 		search.New(d.openESI, d.store, types).Operations(),
 		server.New(d.openPublicESI).Operations(),

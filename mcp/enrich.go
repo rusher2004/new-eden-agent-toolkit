@@ -77,23 +77,6 @@ var resolveStationNames = func(ctx context.Context, sdeStore stationNameCache, u
 	}, func(v sde.Station) string { return v.Name })
 }
 
-// moonNameCache is the minimal read-only view of sde.Store.Moon() that
-// resolveMoonNames needs.
-type moonNameCache interface {
-	Moon(ctx context.Context, userAgent string, id int64) (sde.Moon, bool, error)
-}
-
-// resolveMoonNames follows resolveStationNames's plain-string shape --
-// sde.Moon.Name is also a plain string, not a localized map.
-var resolveMoonNames = func(ctx context.Context, sdeStore moonNameCache, userAgent string, ids []int64) map[int64]string {
-	if sdeStore == nil {
-		return nil
-	}
-	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Moon, bool, error) {
-		return sdeStore.Moon(ctx, userAgent, id)
-	}, func(v sde.Moon) string { return v.Name })
-}
-
 // typeBasicsCache is the minimal read-only view of sde.Store.TypeBasics()
 // that resolveTypeBasics needs.
 type typeBasicsCache interface {

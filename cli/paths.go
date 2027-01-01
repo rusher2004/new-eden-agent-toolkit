@@ -169,6 +169,11 @@ func DefaultTable() Table {
 			"list_character_loyalty_points":         {Path: []string{"loyalty", "points"}},
 			"list_loyalty_store_offers":             {Path: []string{"loyalty", "store-offers"}},
 
+			"list_character_mining":                  {Path: []string{"industry", "mining"}},
+			"list_corporation_mining_observers":      {Path: []string{"industry", "mining-observers"}},
+			"get_corporation_mining_observer_detail": {Path: []string{"industry", "mining-observer"}},
+			"list_corporation_mining_extractions":    {Path: []string{"industry", "moon-extractions"}},
+
 			"get_character_mercenary_den":        {Path: []string{"mercenary-den", "get"}},
 			"get_mercenary_tactical_operation":   {Path: []string{"mercenary-den", "operation"}},
 			"list_character_mercenary_dens":      {Path: []string{"mercenary-den", "list"}},
@@ -338,6 +343,7 @@ func DefaultTable() Table {
 			"game open":                   "open a window on a character's live EVE client",
 			"incursion":                   "the incursions currently active",
 			"insurance":                   "insurance prices for every insurable ship",
+			"industry":                    "mining ledgers, mining observers and moon extractions",
 			"killmail":                    "recent killmails of a character or corporation, and one killmail's details",
 			"location":                    "where a character is, whether it is online, its ship and its jump fatigue",
 			"loyalty":                     "loyalty point balances and loyalty stores",

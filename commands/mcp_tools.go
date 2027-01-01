@@ -60,5 +60,5 @@ func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	addNavigationTools(s, d)
 	addLogisticsReadinessTools(s, d)
 	addIndustryPlanningTools(s, d)
-	addMiningAndFacilityTools(s, d)
+	addFacilityTools(s, d)
 }

@@ -49,6 +49,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/militarycampaign"
+	"github.com/rusher2004/new-eden-agent-toolkit/mining"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
@@ -641,6 +642,22 @@ func (fakeMemberESI) CorporationCustomsOffices(_ context.Context, corporationID 
 	return []esiapi.CorporationsCorporationIdCustomsOfficesGetInner{{OfficeId: corporationID, SystemId: 30000001, TypeId: &typeID}}, 4, nil
 }
 
+func (fakeMemberESI) CharacterMining(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdMiningGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdMiningGetInner{{Date: "2026-08-01", Quantity: int64(max(page, 1)), SolarSystemId: 30000001, TypeId: 1230}}, 4, nil
+}
+
+func (fakeMemberESI) CorporationMiningExtractions(_ context.Context, corporationID int64, page int32) ([]esiapi.CorporationCorporationIdMiningExtractionsGetInner, int32, error) {
+	return []esiapi.CorporationCorporationIdMiningExtractionsGetInner{{MoonId: 40000001, StructureId: corporationID}}, 4, nil
+}
+
+func (fakeMemberESI) CorporationMiningObservers(_ context.Context, corporationID int64, page int32) ([]esiapi.CorporationCorporationIdMiningObserversGetInner, int32, error) {
+	return []esiapi.CorporationCorporationIdMiningObserversGetInner{{ObserverId: corporationID, ObserverType: "structure"}}, 4, nil
+}
+
+func (fakeMemberESI) CorporationMiningObserverDetail(_ context.Context, corporationID, observerID int64, page int32) ([]esiapi.CorporationCorporationIdMiningObserversObserverIdGetInner, int32, error) {
+	return []esiapi.CorporationCorporationIdMiningObserversObserverIdGetInner{{CharacterId: observerID, Quantity: int64(max(page, 1)), TypeId: 1230}}, 4, nil
+}
+
 func (fakeMemberESI) CharacterMercenaryDens(context.Context) ([]esiapi.CharactersStructuresMercenaryDensListingMercenaryden, error) {
 	return []esiapi.CharactersStructuresMercenaryDensListingMercenaryden{{Id: 1001, PlanetId: 40000001}}, nil
 }
@@ -1089,6 +1106,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		wallet.New(member, onePilot{}, numberedNames{}).Operations(),
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		mining.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
@@ -1290,6 +1308,14 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"universe stargate get --stargate 2", "get_universe_stargate", map[string]any{"stargateId": 2}, `"destinationSystemId":30000145`},
 		{"universe star get --star 1", "get_universe_star", map[string]any{"starId": 1}, `"name":"Star (SDE)"`},
 		{"universe star get --star 2", "get_universe_star", map[string]any{"starId": 2}, `"name":"Star (ESI)"`},
+		{"industry mining --character 7 --page 3", "list_character_mining", map[string]any{"characterId": 7, "page": 3},
+			`"page":3,"totalPages":4`},
+		{"industry mining-observers --corporation 2 --character 7", "list_corporation_mining_observers",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"observerId":2`},
+		{"industry mining-observer --corporation 2 --character 7 --observer 900 --page 2", "get_corporation_mining_observer_detail",
+			map[string]any{"corporationId": 2, "characterId": 7, "observerId": 900, "page": 2}, `"typeName":"type 1230"`},
+		{"industry moon-extractions --corporation 2 --character 7", "list_corporation_mining_extractions",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"moonName":"moon 40000001"`},
 		{"mercenary-den list --character 7", "list_character_mercenary_dens", map[string]any{"characterId": 7}, `"planetName":"planet 40000001"`},
 		{"mercenary-den get --character 7 --mercenary-den 1001", "get_character_mercenary_den",
 			map[string]any{"characterId": 7, "mercenaryDenId": 1001}, `"typeName":"type 85230"`},
