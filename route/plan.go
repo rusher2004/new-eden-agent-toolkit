@@ -6,7 +6,6 @@ import (
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
-	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
@@ -242,7 +241,9 @@ func (s *Service) sources(routing *Routing) Sources {
 	public := s.openPublic()
 	return Sources{
 		UserAgent: s.userAgent, Routing: routing, SDE: s.sde, Public: public, Config: s.store,
-		Skills: s.characterSkills,
+		Skills: func(ctx context.Context, characterID int32) (map[int64]int, error) {
+			return skill.ActiveLevels(ctx, s.store, s.open, characterID)
+		},
 		TypeBasics: func(ctx context.Context, ids []int64) (map[int64]sde.TypeBasic, error) {
 			return s.sde.TypeBasics(ctx, s.userAgent, ids)
 		},
@@ -250,29 +251,4 @@ func (s *Service) sources(routing *Routing) Sources {
 			return BadStandingAlliances(ctx, s.open, public, pilotID)
 		},
 	}
-}
-
-// characterSkills returns a logged-in character's active skill levels.
-func (s *Service) characterSkills(ctx context.Context, characterID int32) (map[int64]int, error) {
-	found, err := character.Known(s.store, characterID)
-	if err != nil {
-		return nil, err
-	}
-	if !found {
-		return nil, fmt.Errorf("character %d: %w", characterID, character.ErrNotFound)
-	}
-	client, err := s.open(ctx, characterID)
-	if err != nil {
-		// The opener's error already names the character.
-		return nil, fmt.Errorf("read skills: %w", err)
-	}
-	raw, _, _, err := skill.ListCharacter(ctx, client)
-	if err != nil {
-		return nil, fmt.Errorf("skills of %d: %w", characterID, err)
-	}
-	levels := make(map[int64]int, len(raw))
-	for _, sk := range raw {
-		levels[sk.SkillID] = int(sk.ActiveSkillLevel)
-	}
-	return levels, nil
 }

@@ -345,29 +345,17 @@ func (p *planner) typeName(ctx context.Context, id int64) string {
 	return b[id].Name
 }
 
-// skills returns a character's active skill levels.
+// skills reads and remembers a character's active skill levels.
 func (p *planner) skills(ctx context.Context, characterID int32) (map[int64]int, error) {
 	if s, ok := p.skillsBy[characterID]; ok {
 		return s, nil
 	}
-	if err := p.requireCharacter(characterID); err != nil {
+	levels, err := skill.ActiveLevels(ctx, p.store, p.esi, characterID)
+	if err != nil {
 		return nil, err
 	}
-	client, err := p.esi(ctx, characterID)
-	if err != nil {
-		// The opener's error already names the character.
-		return nil, fmt.Errorf("read skills: %w", err)
-	}
-	raw, _, _, err := skill.ListCharacter(ctx, client)
-	if err != nil {
-		return nil, fmt.Errorf("skills of %d: %w", characterID, err)
-	}
-	m := make(map[int64]int, len(raw))
-	for _, s := range raw {
-		m[s.SkillID] = int(s.ActiveSkillLevel)
-	}
-	p.skillsBy[characterID] = m
-	return m, nil
+	p.skillsBy[characterID] = levels
+	return levels, nil
 }
 
 func (p *planner) characterName(id int32) string {

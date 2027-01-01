@@ -226,3 +226,47 @@ func TestListCharacter_ReadsWhatThePlannersNeed(t *testing.T) {
 		t.Errorf("err = %v, want the ESI error unwrapped by ListCharacter", err)
 	}
 }
+
+func TestActiveLevels_MapsSkillsToActiveLevels(t *testing.T) {
+	var opened []int32
+	open := func(_ context.Context, id int32) (*fakeESI, error) {
+		opened = append(opened, id)
+		return &fakeESI{}, nil
+	}
+	got, err := skill.ActiveLevels(context.Background(), registry{ids: []int32{7}}, open, 7)
+	if err != nil {
+		t.Fatalf("ActiveLevels: %v", err)
+	}
+	// The fake skill is trained to 5 but active at 4, as an Alpha clone's is.
+	if len(got) != 1 || got[3300] != 4 || len(opened) != 1 || opened[0] != 7 {
+		t.Errorf("levels = %v through clients for %v, want skill 3300 at its active level 4, through 7", got, opened)
+	}
+}
+
+func TestActiveLevels_Errors(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		id      int32
+		client  *fakeESI
+		openErr error
+		want    string
+		is      error
+		opens   int
+	}{
+		{"not logged in", 999, &fakeESI{}, nil, "character 999: character not found", character.ErrNotFound, 0},
+		{"client won't open", 7, nil, errBoom, "read skills: boom", errBoom, 1},
+		{"skills unread", 7, &fakeESI{err: errBoom}, nil, "skills of 7: boom", errBoom, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opens := 0
+			open := func(context.Context, int32) (*fakeESI, error) {
+				opens++
+				return tc.client, tc.openErr
+			}
+			got, err := skill.ActiveLevels(context.Background(), registry{ids: []int32{7}}, open, tc.id)
+			if got != nil || err == nil || err.Error() != tc.want || !errors.Is(err, tc.is) || opens != tc.opens {
+				t.Errorf("levels %v, err = %v after %d opens, want %q after %d", got, err, opens, tc.want, tc.opens)
+			}
+		})
+	}
+}

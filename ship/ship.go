@@ -152,29 +152,17 @@ func (c *call) requireCharacter(id int32) error {
 	return nil
 }
 
-// characterSkills returns a character's active skill levels.
+// characterSkills reads and remembers a character's active skill levels.
 func (c *call) characterSkills(ctx context.Context, characterID int32) (map[int64]int, error) {
 	if s, ok := c.skills[characterID]; ok {
 		return s, nil
 	}
-	if err := c.requireCharacter(characterID); err != nil {
+	levels, err := skill.ActiveLevels(ctx, c.characters, c.open, characterID)
+	if err != nil {
 		return nil, err
 	}
-	client, err := c.open(ctx, characterID)
-	if err != nil {
-		// The opener's error already names the character.
-		return nil, fmt.Errorf("read skills: %w", err)
-	}
-	raw, _, _, err := skill.ListCharacter(ctx, client)
-	if err != nil {
-		return nil, fmt.Errorf("skills of %d: %w", characterID, err)
-	}
-	m := make(map[int64]int, len(raw))
-	for _, s := range raw {
-		m[s.SkillID] = int(s.ActiveSkillLevel)
-	}
-	c.skills[characterID] = m
-	return m, nil
+	c.skills[characterID] = levels
+	return levels, nil
 }
 
 // pilotSkills reads a pilot's skills, or nil for "untrained" when none is
