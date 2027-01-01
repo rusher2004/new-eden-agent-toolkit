@@ -2573,9 +2573,6 @@ func TestCLI_InventoryNeedsALocationAndAKnownCharacter(t *testing.T) {
 	}
 }
 
-//go:fix inline
-func ptrTo[T any](v T) *T { return new(v) }
-
 // recordingSearchESI records what search_character asked ESI for.
 type recordingSearchESI struct {
 	categories []string
