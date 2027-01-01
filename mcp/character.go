@@ -1,12 +1,6 @@
 package mcp
 
 import (
-	"context"
-	"fmt"
-
-	esiapi "github.com/fnt-eve/goesi-openapi/esi"
-	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
-
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 )
@@ -28,89 +22,4 @@ var ErrCharacterNotFound = character.ErrNotFound
 // character.Known, the one implementation shared with the domain packages.
 func characterExists(store configLoader, characterID int32) (bool, error) {
 	return character.Known(store, characterID)
-}
-
-// --- Private: list_character_blueprints ---
-
-type Blueprint struct {
-	ItemID             int64  `json:"itemId"`
-	TypeID             int64  `json:"typeId"`
-	TypeName           string `json:"typeName,omitempty"`
-	LocationID         int64  `json:"locationId"`
-	LocationFlag       string `json:"locationFlag"`
-	Quantity           int64  `json:"quantity"`
-	Runs               int64  `json:"runs"`
-	MaterialEfficiency int64  `json:"materialEfficiency"`
-	TimeEfficiency     int64  `json:"timeEfficiency"`
-}
-
-// characterBlueprintsESI is the ESI call list_character_blueprints makes;
-// the planner family reads blueprints through it too.
-type characterBlueprintsESI interface {
-	CharacterBlueprints(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdBlueprintsGetInner, int32, error)
-}
-
-func listCharacterBlueprints(ctx context.Context, client characterBlueprintsESI, page int32) ([]Blueprint, int32, error) {
-	bps, totalPages, err := client.CharacterBlueprints(ctx, page)
-	if err != nil {
-		return nil, 0, err
-	}
-	out := make([]Blueprint, len(bps))
-	for i, b := range bps {
-		out[i] = Blueprint{ItemID: b.ItemId, TypeID: b.TypeId, LocationID: b.LocationId, LocationFlag: b.LocationFlag, Quantity: b.Quantity, Runs: b.Runs, MaterialEfficiency: b.MaterialEfficiency, TimeEfficiency: b.TimeEfficiency}
-	}
-	return out, totalPages, nil
-}
-
-type ListCharacterBlueprintsInput struct {
-	CharacterID int32 `json:"characterId" jsonschema:"the character ID to check"`
-	Page        int32 `json:"page,omitempty" jsonschema:"page number, 1-indexed; omit for page 1"`
-}
-type ListCharacterBlueprintsOutput struct {
-	CharacterID int32       `json:"characterId"`
-	Page        int32       `json:"page"`
-	TotalPages  int32       `json:"totalPages"`
-	Blueprints  []Blueprint `json:"blueprints"`
-}
-
-// AddListCharacterBlueprints registers list_character_blueprints. open builds the ESI client; any client with
-// the methods this tool calls will do.
-func AddListCharacterBlueprints[C characterBlueprintsESI](s *mcpsdk.Server, userAgent string, open func(ctx context.Context, characterID int32) (C, error), store configLoader, sdeStore typeNameCache) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "list_character_blueprints",
-		Description: "List a logged-in EVE Online character's blueprints.",
-	}, listCharacterBlueprintsHandler(userAgent, open, store, sdeStore))
-}
-
-func listCharacterBlueprintsHandler[C characterBlueprintsESI](userAgent string, open func(ctx context.Context, characterID int32) (C, error), store configLoader, sdeStore typeNameCache) mcpsdk.ToolHandlerFor[ListCharacterBlueprintsInput, ListCharacterBlueprintsOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in ListCharacterBlueprintsInput) (*mcpsdk.CallToolResult, ListCharacterBlueprintsOutput, error) {
-		found, err := characterExists(store, in.CharacterID)
-		if err != nil {
-			return nil, ListCharacterBlueprintsOutput{}, err
-		}
-		if !found {
-			return nil, ListCharacterBlueprintsOutput{}, fmt.Errorf("list character blueprints for character %d: %w", in.CharacterID, ErrCharacterNotFound)
-		}
-		client, err := open(ctx, in.CharacterID)
-		if err != nil {
-			return nil, ListCharacterBlueprintsOutput{}, fmt.Errorf("list character blueprints: %w", err)
-		}
-		bps, totalPages, err := listCharacterBlueprints(ctx, client, in.Page)
-		if err != nil {
-			return nil, ListCharacterBlueprintsOutput{}, fmt.Errorf("list character blueprints: %w", err)
-		}
-		ids := make([]int64, len(bps))
-		for i, b := range bps {
-			ids[i] = b.TypeID
-		}
-		names := resolveTypeNames(ctx, sdeStore, userAgent, ids)
-		for i := range bps {
-			bps[i].TypeName = names[bps[i].TypeID]
-		}
-		page := in.Page
-		if page <= 0 {
-			page = 1
-		}
-		return nil, ListCharacterBlueprintsOutput{CharacterID: in.CharacterID, Page: page, TotalPages: totalPages, Blueprints: bps}, nil
-	}
 }

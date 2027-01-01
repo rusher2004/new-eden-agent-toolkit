@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/build"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
@@ -208,7 +209,7 @@ func (p *planner) adjustedPrices(ctx context.Context) (map[int64]float64, error)
 // costIndex returns a system's cost index for an activity.
 func (p *planner) costIndex(ctx context.Context, systemID int64, activity string) (float64, error) {
 	if p.indices == nil {
-		raw, err := listIndustrySystems(ctx, p.openPublicESI())
+		raw, err := build.ListIndustrySystems(ctx, p.openPublicESI())
 		if err != nil {
 			return 0, fmt.Errorf("cost indices: %w", err)
 		}
@@ -220,7 +221,7 @@ func (p *planner) costIndex(ctx context.Context, systemID int64, activity string
 					m[a] = ci.CostIndex
 				}
 			}
-			p.indices[s.SolarSystemId] = m
+			p.indices[s.SolarSystemID] = m
 		}
 	}
 	return p.indices[systemID][activity], nil

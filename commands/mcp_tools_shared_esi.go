@@ -11,12 +11,3 @@ import (
 func addAssetTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListLocationAssets(s, d.userAgent, d.openESI, d.store, d.sde)
 }
-
-// addBlueprintAndJobTools registers the blueprint and industry job tools.
-func addBlueprintAndJobTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddListCharacterBlueprints(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddListCorporationBlueprints(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddListCharacterIndustryJobs(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddListCorporationIndustryJobs(s, d.userAgent, d.openESI, d.store, d.sde)
-	mcp.AddListIndustrySystems(s, d.userAgent, d.openPublicESI, d.sde)
-}

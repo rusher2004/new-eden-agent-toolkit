@@ -10,6 +10,7 @@ import (
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/asset"
+	"github.com/rusher2004/new-eden-agent-toolkit/build"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
@@ -53,8 +54,8 @@ func (p *planner) loadOwnership(ctx context.Context, characterID int32, corporat
 		if err != nil {
 			return own, fmt.Errorf("corporation blueprints: %w", err)
 		}
-		bps, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]CorporationBlueprint, int32, error) {
-			return listCorporationBlueprints(ctx, client, corporationID, page)
+		bps, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]build.CorporationBlueprint, int32, error) {
+			return build.ListCorporationBlueprints(ctx, client, corporationID, page)
 		})
 		if err != nil {
 			return own, fmt.Errorf("corporation blueprints: %w", err)
@@ -62,13 +63,8 @@ func (p *planner) loadOwnership(ctx context.Context, characterID int32, corporat
 		for _, b := range bps {
 			own.blueprints = append(own.blueprints, OwnedBlueprint{ItemID: b.ItemID, BlueprintTypeID: b.TypeID, ME: int(b.MaterialEfficiency), TE: int(b.TimeEfficiency), Runs: b.Runs, Original: b.Quantity != -2, LocationID: b.LocationID, LocationFlag: b.LocationFlag})
 		}
-		jobs, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]IndustryJob, int32, error) {
-			raw, total, err := listCorporationIndustryJobs(ctx, client, corporationID, false, page)
-			out := make([]IndustryJob, len(raw))
-			for i, j := range raw {
-				out[i] = toIndustryJobFromCorporation(j)
-			}
-			return out, total, err
+		jobs, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]build.IndustryJob, int32, error) {
+			return build.ListCorporationIndustryJobs(ctx, client, corporationID, false, page)
 		})
 		if err != nil {
 			return own, fmt.Errorf("corporation jobs: %w", err)
@@ -91,8 +87,8 @@ func (p *planner) loadOwnership(ctx context.Context, characterID int32, corporat
 		if err != nil {
 			return own, fmt.Errorf("character blueprints: %w", err)
 		}
-		bps, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]Blueprint, int32, error) {
-			return listCharacterBlueprints(ctx, client, page)
+		bps, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]build.Blueprint, int32, error) {
+			return build.ListCharacterBlueprints(ctx, client, page)
 		})
 		if err != nil {
 			return own, fmt.Errorf("character blueprints: %w", err)
@@ -100,12 +96,12 @@ func (p *planner) loadOwnership(ctx context.Context, characterID int32, corporat
 		for _, b := range bps {
 			own.blueprints = append(own.blueprints, OwnedBlueprint{ItemID: b.ItemID, BlueprintTypeID: b.TypeID, ME: int(b.MaterialEfficiency), TE: int(b.TimeEfficiency), Runs: b.Runs, Original: b.Quantity != -2, LocationID: b.LocationID, LocationFlag: b.LocationFlag})
 		}
-		jobs, err := listCharacterIndustryJobs(ctx, client, false)
+		jobs, err := build.ListCharacterIndustryJobs(ctx, client, false)
 		if err != nil {
 			return own, fmt.Errorf("character jobs: %w", err)
 		}
 		for _, j := range jobs {
-			active[j.BlueprintId] = true
+			active[j.BlueprintID] = true
 		}
 		if withAssets {
 			assets, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]asset.AssetItem, int32, error) {

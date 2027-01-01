@@ -9,6 +9,7 @@ import (
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/build"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
@@ -247,36 +248,6 @@ func (p *planner) facilityProfile(name string) (config.FacilityProfile, error) {
 	return prof, nil
 }
 
-type ListFacilityProfilesOutput struct {
-	Profiles []config.FacilityProfile `json:"profiles"`
-}
-
-// AddListFacilityProfiles registers list_facility_profiles.
-func AddListFacilityProfiles(s *mcpsdk.Server, store configLoader) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "list_facility_profiles",
-		Description: "List saved facility profiles.",
-	}, listFacilityProfilesHandler(store))
-}
-
-// AddDeleteFacilityProfile registers delete_facility_profile.
-func AddDeleteFacilityProfile(s *mcpsdk.Server, store configUpdater) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "delete_facility_profile",
-		Description: "Delete a saved facility profile from neat's local config.",
-	}, deleteProfileHandler(store, (*config.Config).DeleteFacilityProfile))
-}
-
-func listFacilityProfilesHandler(store configLoader) mcpsdk.ToolHandlerFor[struct{}, ListFacilityProfilesOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, ListFacilityProfilesOutput, error) {
-		cfg, err := store.Load()
-		if err != nil {
-			return nil, ListFacilityProfilesOutput{}, err
-		}
-		return nil, ListFacilityProfilesOutput{Profiles: cfg.FacilityProfiles}, nil
-	}
-}
-
 type CalibrateFacilityProfileInput struct {
 	Name          string `json:"name" jsonschema:"facility profile name"`
 	CharacterID   int32  `json:"characterId" jsonschema:"a logged-in character that can read the job"`
@@ -373,22 +344,17 @@ func calibrateFacilityProfileHandler[C plannerClient, P plannerPublicClient](use
 
 // findJob looks a job up in a character's or corporation's job list,
 // including completed jobs.
-func (p *planner) findJob(ctx context.Context, characterID int32, corporationID, jobID int64) (IndustryJob, error) {
+func (p *planner) findJob(ctx context.Context, characterID int32, corporationID, jobID int64) (build.IndustryJob, error) {
 	client, err := p.esi(ctx, characterID)
 	if corporationID != 0 {
 		if err != nil {
-			return IndustryJob{}, fmt.Errorf("corporation jobs: %w", err)
+			return build.IndustryJob{}, fmt.Errorf("corporation jobs: %w", err)
 		}
-		raw, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]IndustryJob, int32, error) {
-			jobs, total, err := listCorporationIndustryJobs(ctx, client, corporationID, true, page)
-			out := make([]IndustryJob, len(jobs))
-			for i, j := range jobs {
-				out[i] = toIndustryJobFromCorporation(j)
-			}
-			return out, total, err
+		raw, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]build.IndustryJob, int32, error) {
+			return build.ListCorporationIndustryJobs(ctx, client, corporationID, true, page)
 		})
 		if err != nil {
-			return IndustryJob{}, fmt.Errorf("corporation jobs: %w", err)
+			return build.IndustryJob{}, fmt.Errorf("corporation jobs: %w", err)
 		}
 		for _, j := range raw {
 			if j.JobID == jobID {
@@ -397,17 +363,17 @@ func (p *planner) findJob(ctx context.Context, characterID int32, corporationID,
 		}
 	} else {
 		if err != nil {
-			return IndustryJob{}, fmt.Errorf("character jobs: %w", err)
+			return build.IndustryJob{}, fmt.Errorf("character jobs: %w", err)
 		}
-		jobs, err := listCharacterIndustryJobs(ctx, client, true)
+		jobs, err := build.ListCharacterIndustryJobs(ctx, client, true)
 		if err != nil {
-			return IndustryJob{}, fmt.Errorf("character jobs: %w", err)
+			return build.IndustryJob{}, fmt.Errorf("character jobs: %w", err)
 		}
 		for _, j := range jobs {
-			if j.JobId == jobID {
-				return toIndustryJobFromCharacter(j), nil
+			if j.JobID == jobID {
+				return j, nil
 			}
 		}
 	}
-	return IndustryJob{}, fmt.Errorf("job %d not found", jobID)
+	return build.IndustryJob{}, fmt.Errorf("job %d not found", jobID)
 }

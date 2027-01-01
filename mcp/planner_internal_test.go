@@ -97,6 +97,66 @@ func openFakeFor(f func(characterID int32) fakeESI) func(context.Context, int32)
 	return func(_ context.Context, characterID int32) (fakeESI, error) { return f(characterID), nil }
 }
 
+// fakeCharacterIndustryJobsESI fakes characterIndustryJobsESI; a nil characterIndustryJobs fails as an unfaked call.
+type fakeCharacterIndustryJobsESI struct {
+	characterIndustryJobs func(ctx context.Context, includeCompleted bool) ([]esiapi.CharactersCharacterIdIndustryJobsGetInner, error)
+}
+
+func (f fakeCharacterIndustryJobsESI) CharacterIndustryJobs(ctx context.Context, includeCompleted bool) ([]esiapi.CharactersCharacterIdIndustryJobsGetInner, error) {
+	if f.characterIndustryJobs == nil {
+		return nil, errNotFaked
+	}
+	return f.characterIndustryJobs(ctx, includeCompleted)
+}
+
+// fakeCorporationIndustryJobsESI fakes corporationIndustryJobsESI; a nil corporationIndustryJobs fails as an unfaked call.
+type fakeCorporationIndustryJobsESI struct {
+	corporationIndustryJobs func(ctx context.Context, corporationID int64, includeCompleted bool, page int32) ([]esiapi.CorporationsCorporationIdIndustryJobsGetInner, int32, error)
+}
+
+func (f fakeCorporationIndustryJobsESI) CorporationIndustryJobs(ctx context.Context, corporationID int64, includeCompleted bool, page int32) ([]esiapi.CorporationsCorporationIdIndustryJobsGetInner, int32, error) {
+	if f.corporationIndustryJobs == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.corporationIndustryJobs(ctx, corporationID, includeCompleted, page)
+}
+
+// fakeIndustrySystemsESI fakes industrySystemsESI; a nil industrySystems fails as an unfaked call.
+type fakeIndustrySystemsESI struct {
+	industrySystems func(ctx context.Context) ([]esiapi.IndustrySystemsGetInner, error)
+}
+
+func (f fakeIndustrySystemsESI) IndustrySystems(ctx context.Context) ([]esiapi.IndustrySystemsGetInner, error) {
+	if f.industrySystems == nil {
+		return nil, errNotFaked
+	}
+	return f.industrySystems(ctx)
+}
+
+// fakeCharacterBlueprintsESI fakes characterBlueprintsESI; a nil characterBlueprints fails as an unfaked call.
+type fakeCharacterBlueprintsESI struct {
+	characterBlueprints func(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdBlueprintsGetInner, int32, error)
+}
+
+func (f fakeCharacterBlueprintsESI) CharacterBlueprints(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdBlueprintsGetInner, int32, error) {
+	if f.characterBlueprints == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.characterBlueprints(ctx, page)
+}
+
+// fakeCorporationBlueprintsESI fakes corporationBlueprintsESI; a nil corporationBlueprints fails as an unfaked call.
+type fakeCorporationBlueprintsESI struct {
+	corporationBlueprints func(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdBlueprintsGetInner, int32, error)
+}
+
+func (f fakeCorporationBlueprintsESI) CorporationBlueprints(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdBlueprintsGetInner, int32, error) {
+	if f.corporationBlueprints == nil {
+		return nil, 0, errNotFaked
+	}
+	return f.corporationBlueprints(ctx, corporationID, page)
+}
+
 // openNarrow opens c for every character, standing in for the opener
 // commands passes a tool's Add function.
 func openNarrow[C any](c C) func(context.Context, int32) (C, error) {

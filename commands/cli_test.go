@@ -25,6 +25,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/asset"
+	"github.com/rusher2004/new-eden-agent-toolkit/build"
 	"github.com/rusher2004/new-eden-agent-toolkit/calendar"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
@@ -642,6 +643,38 @@ func (fakeMemberESI) CorporationCustomsOffices(_ context.Context, corporationID 
 	return []esiapi.CorporationsCorporationIdCustomsOfficesGetInner{{OfficeId: corporationID, SystemId: 30000001, TypeId: &typeID}}, 4, nil
 }
 
+func (fakeMemberESI) CharacterIndustryJobs(_ context.Context, includeCompleted bool) ([]esiapi.CharactersCharacterIdIndustryJobsGetInner, error) {
+	status := "active"
+	if includeCompleted {
+		status = "delivered"
+	}
+	return []esiapi.CharactersCharacterIdIndustryJobsGetInner{{JobId: 1, BlueprintTypeId: 587, StationId: 60003760, Status: status}}, nil
+}
+
+func (fakeMemberESI) CorporationIndustryJobs(_ context.Context, corporationID int64, includeCompleted bool, page int32) ([]esiapi.CorporationsCorporationIdIndustryJobsGetInner, int32, error) {
+	status := "active"
+	if includeCompleted {
+		status = "delivered"
+	}
+	return []esiapi.CorporationsCorporationIdIndustryJobsGetInner{{JobId: corporationID, BlueprintTypeId: 588, LocationId: 1000000000001, Status: status}}, int32(max(page, 1)) + 1, nil
+}
+
+func (fakeMemberESI) CharacterBlueprints(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdBlueprintsGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdBlueprintsGetInner{{ItemId: 11, TypeId: 950, Runs: int64(max(page, 1))}}, 4, nil
+}
+
+func (fakeMemberESI) CorporationBlueprints(_ context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdBlueprintsGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdBlueprintsGetInner{{ItemId: 12, TypeId: 951, LocationId: corporationID, Runs: int64(max(page, 1))}}, 4, nil
+}
+
+func (fakePublicESI) IndustryFacilities(context.Context) ([]esiapi.IndustryFacilitiesGetInner, error) {
+	return []esiapi.IndustryFacilitiesGetInner{{FacilityId: 60003760, OwnerId: 1000035, RegionId: 10000002, SolarSystemId: 30000142, TypeId: 2502}}, nil
+}
+
+func (fakePublicESI) IndustrySystems(context.Context) ([]esiapi.IndustrySystemsGetInner, error) {
+	return []esiapi.IndustrySystemsGetInner{{SolarSystemId: 30000142, CostIndices: []esiapi.IndustrySystemsGetInnerCostIndicesInner{{Activity: "manufacturing", CostIndex: 0.05}}}}, nil
+}
+
 func (fakeMemberESI) CharacterMining(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdMiningGetInner, int32, error) {
 	return []esiapi.CharactersCharacterIdMiningGetInner{{Date: "2026-08-01", Quantity: int64(max(page, 1)), SolarSystemId: 30000001, TypeId: 1230}}, 4, nil
 }
@@ -1107,6 +1140,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mining.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		build.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
@@ -1316,6 +1350,17 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"corporationId": 2, "characterId": 7, "observerId": 900, "page": 2}, `"typeName":"type 1230"`},
 		{"industry moon-extractions --corporation 2 --character 7", "list_corporation_mining_extractions",
 			map[string]any{"corporationId": 2, "characterId": 7}, `"moonName":"moon 40000001"`},
+		{"industry jobs --character 7", "list_character_industry_jobs", map[string]any{"characterId": 7},
+			`"blueprintTypeName":"type 587","duration":0`},
+		{"industry jobs --character 7 --include-completed", "list_character_industry_jobs", map[string]any{"characterId": 7, "includeCompleted": true},
+			`"status":"delivered"`},
+		{"industry jobs --corporation 2 --character 7 --page 3", "list_corporation_industry_jobs",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"page":3,"totalPages":4`},
+		{"industry blueprints --character 7", "list_character_blueprints", map[string]any{"characterId": 7}, `"typeName":"type 950"`},
+		{"industry blueprints --corporation 2 --character 7 --page 2", "list_corporation_blueprints",
+			map[string]any{"corporationId": 2, "characterId": 7, "page": 2}, `"typeName":"type 951"`},
+		{"industry facilities", "list_industry_facilities", map[string]any{}, `"regionName":"region 10000002","solarSystemId":30000142,"solarSystemName":"system 30000142"`},
+		{"industry systems", "list_industry_systems", map[string]any{}, `"solarSystemName":"system 30000142"`},
 		{"mercenary-den list --character 7", "list_character_mercenary_dens", map[string]any{"characterId": 7}, `"planetName":"planet 40000001"`},
 		{"mercenary-den get --character 7 --mercenary-den 1001", "get_character_mercenary_den",
 			map[string]any{"characterId": 7, "mercenaryDenId": 1001}, `"typeName":"type 85230"`},
@@ -1572,6 +1617,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
+		build.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
@@ -1618,6 +1664,8 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"incursion list", `"stagingSolarSystemId":30000001`},
 		{"insurance prices", `"name":"Standard"`},
 		{"killmail get --killmail 5 --killmail-hash abc", `"killmailId":5`},
+		{"industry facilities", `"typeName":"type 2502"`},
+		{"industry systems", `"costIndex":0.05`},
 		{"market prices", `"typeName":"type 34"`},
 		{"market history --region 10000002 --type 34", `"volume":1000`},
 		{"market groups", `"marketGroupIds":[1,2,3]`},
@@ -2197,6 +2245,128 @@ func TestCLI_KillmailListOwnerSelection(t *testing.T) {
 				t.Errorf("opened clients for characters %v, want [7]", opened)
 			}
 		})
+	}
+}
+
+// industryOps builds the build operations over fakes that record which
+// character's client each call opened.
+func industryOps(t *testing.T, store interface {
+	Load() (config.Config, error)
+	Update(func(*config.Config) error) ([]config.Change, error)
+}) (ops []operation.Operation, opened *[]int32) {
+	t.Helper()
+	opened = new([]int32)
+	open := func(_ context.Context, id int32) (fakeMemberESI, error) {
+		*opened = append(*opened, id)
+		return fakeMemberESI{}, nil
+	}
+	return build.New(open, func() fakePublicESI { return fakePublicESI{} }, store, numberedNames{}, numberedNames{}).Operations(), opened
+}
+
+// industry jobs and industry blueprints are one command each for a character
+// and a corporation: --character alone runs the character's, and with
+// --corporation it is the acting character whose roles read the corporation's.
+func TestCLI_IndustryJobsAndBlueprintsOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"jobs, character", []string{"industry", "jobs", "--character", "7"}, `{"characterId":7,"includeCompleted":false,"jobs":[{"activityId":0,"blueprintId":0,"blueprintLocationId":0,"blueprintTypeId":587,"blueprintTypeName":"type 587",`},
+		{"jobs, corporation", []string{"industry", "jobs", "--corporation", "2", "--character", "7", "--include-completed"}, `"jobId":2,"locationId":1000000000001,`},
+		{"blueprints, character", []string{"industry", "blueprints", "--character", "7"}, `"typeId":950,"typeName":"type 950"`},
+		{"blueprints, corporation", []string{"industry", "blueprints", "--corporation", "2", "--character", "7"}, `"locationId":2,`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, opened := industryOps(t, onePilot{})
+			got := throughCLI(t, cli.DefaultTable(), ops, tc.args...)
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("output %s lacks %s", got, tc.want)
+			}
+			if !slices.Equal(*opened, []int32{7}) {
+				t.Errorf("opened clients for %v, want [7]", *opened)
+			}
+		})
+	}
+	// Each command runs the operation its owner flag names: the character's
+	// jobs have no totalPages, the corporation's do.
+	ops, _ := industryOps(t, onePilot{})
+	if got := throughCLI(t, cli.DefaultTable(), ops, "industry", "jobs", "--character", "7"); strings.Contains(got, "totalPages") {
+		t.Errorf("--character ran the corporation operation: %s", got)
+	}
+	if got := throughCLI(t, cli.DefaultTable(), ops, "industry", "jobs", "--corporation", "2", "--character", "7"); !strings.Contains(got, `"corporationId":2`) {
+		t.Errorf("--corporation did not run the corporation operation: %s", got)
+	}
+}
+
+// Neither owner flag, or --corporation without the acting --character, is a
+// usage error before any client is opened.
+func TestCLI_IndustryJobsAndBlueprintsWithoutAnOwnerIsUsageError(t *testing.T) {
+	for _, command := range []string{"jobs", "blueprints"} {
+		for _, args := range [][]string{nil, {"--page", "2"}, {"--corporation", "2"}} {
+			name := strings.TrimSpace(command + " " + strings.Join(args, " "))
+			t.Run(name, func(t *testing.T) {
+				ops, opened := industryOps(t, onePilot{})
+				stdout, stderr, code := exitOf(t, ops, append([]string{"industry", command}, args...)...)
+				if code != 2 || stdout != "" {
+					t.Errorf("exit %d, stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+				}
+				if !strings.Contains(stderr, "--character") {
+					t.Errorf("stderr %q does not name --character", stderr)
+				}
+				if len(*opened) != 0 {
+					t.Errorf("opened clients for %v, want none", *opened)
+				}
+			})
+		}
+	}
+}
+
+// profileStore is a config store holding facility profiles in memory.
+type profileStore struct {
+	cfg     config.Config
+	updates int
+}
+
+func (p *profileStore) Load() (config.Config, error) { return p.cfg, nil }
+
+func (p *profileStore) Update(change func(*config.Config) error) ([]config.Change, error) {
+	p.updates++
+	next := p.cfg
+	next.FacilityProfiles = slices.Clone(p.cfg.FacilityProfiles)
+	if err := change(&next); err != nil {
+		return nil, err
+	}
+	p.cfg = next
+	return nil, nil
+}
+
+func TestCLI_IndustryProfileListAndDelete(t *testing.T) {
+	store := &profileStore{cfg: config.Config{FacilityProfiles: []config.FacilityProfile{
+		{Name: "Home", Kind: "upwell", SystemID: 30000142}, {Name: "Away", Kind: "npc_station", SystemID: 30000144},
+	}}}
+	ops, opened := industryOps(t, store)
+	table := cli.DefaultTable()
+	if got, want := throughCLI(t, table, ops, "industry", "profile", "list"),
+		`{"profiles":[{"kind":"upwell","name":"Home","systemId":30000142},{"kind":"npc_station","name":"Away","systemId":30000144}]}`; got != want {
+		t.Errorf("list = %s, want %s", got, want)
+	}
+	if got, want := throughCLI(t, table, ops, "industry", "profile", "delete", "--name", "Home"), `{"deleted":"Home"}`; got != want {
+		t.Errorf("delete = %s, want %s", got, want)
+	}
+	if len(store.cfg.FacilityProfiles) != 1 || store.cfg.FacilityProfiles[0].Name != "Away" {
+		t.Errorf("profiles = %+v, want only Away left", store.cfg.FacilityProfiles)
+	}
+	// A name that isn't saved is the caller's mistake: exit 2, nothing changed.
+	stdout, stderr, code := exitOf(t, ops, "industry", "profile", "delete", "--name", "Nope")
+	if code != 2 || stdout != "" || !strings.Contains(stderr, `no profile named \"Nope\"`) {
+		t.Errorf("delete of an unknown profile: exit %d, stdout %q, stderr %q, want 2, nothing and the missing name", code, stdout, stderr)
+	}
+	if len(store.cfg.FacilityProfiles) != 1 {
+		t.Errorf("profiles = %+v, want Away unchanged", store.cfg.FacilityProfiles)
+	}
+	if len(*opened) != 0 {
+		t.Errorf("profile commands opened clients for %v, want none", *opened)
 	}
 }
 
