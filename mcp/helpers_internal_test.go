@@ -22,8 +22,9 @@ func (noTypesSDE) Type(context.Context, string, int64) (sde.Type, bool, error) {
 	return sde.Type{}, false, nil
 }
 
-// storeWithCharacter returns a config store holding one known character, ID 7.
-func storeWithCharacter(t *testing.T) *config.Store {
+// newTestStoreWithCharacter is a config store holding one logged-in character,
+// 7 "Test Pilot", with the keychain mocked.
+func newTestStoreWithCharacter(t *testing.T) *config.Store {
 	t.Helper()
 	keyring.MockInit()
 	store := config.NewStoreAt(t.TempDir() + "/config.json")

@@ -25,6 +25,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/asset"
+	"github.com/rusher2004/new-eden-agent-toolkit/calendar"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/cli"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
@@ -37,11 +38,13 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/factionwarfare"
 	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
 	"github.com/rusher2004/new-eden-agent-toolkit/freelancejob"
+	"github.com/rusher2004/new-eden-agent-toolkit/game"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
+	"github.com/rusher2004/new-eden-agent-toolkit/mail"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/militarycampaign"
@@ -52,6 +55,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/server"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
+	"github.com/rusher2004/new-eden-agent-toolkit/skinr"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
@@ -334,6 +338,43 @@ func (fakePublicESI) InsurancePrices(context.Context) ([]esiapi.InsurancePricesG
 }
 
 type fakeMemberESI struct{ *esi.Client }
+
+func (fakeMemberESI) CalendarEvents(context.Context) ([]esiapi.CharactersCharacterIdCalendarGetInner, error) {
+	id, title := int64(456), "Fleet Op"
+	return []esiapi.CharactersCharacterIdCalendarGetInner{{EventId: &id, Title: &title}}, nil
+}
+
+func (fakeMemberESI) CalendarEventDetail(_ context.Context, eventID int64) (*esiapi.CharactersCharacterIdCalendarEventIdGet, error) {
+	return &esiapi.CharactersCharacterIdCalendarEventIdGet{OwnerName: "Test Corp", Title: "Event " + strconv.FormatInt(eventID, 10)}, nil
+}
+
+func (fakeMemberESI) CalendarEventAttendees(context.Context, int64) ([]esiapi.CharactersCharacterIdCalendarEventIdAttendeesGetInner, error) {
+	id := int64(998877)
+	return []esiapi.CharactersCharacterIdCalendarEventIdAttendeesGetInner{{CharacterId: &id}}, nil
+}
+
+func (fakeMemberESI) CharacterMailHeaders(context.Context, []int64, int64) ([]esiapi.CharactersCharacterIdMailGetInner, error) {
+	id1, id2 := int64(200), int64(100)
+	return []esiapi.CharactersCharacterIdMailGetInner{{MailId: &id1}, {MailId: &id2}}, nil
+}
+
+func (fakeMemberESI) CharacterMailLabels(context.Context) (*esiapi.CharactersCharacterIdMailLabelsGet, error) {
+	total := int64(9)
+	return &esiapi.CharactersCharacterIdMailLabelsGet{TotalUnreadCount: &total}, nil
+}
+
+func (fakeMemberESI) CharacterMailLists(context.Context) ([]esiapi.CharactersCharacterIdMailListsGetInner, error) {
+	return []esiapi.CharactersCharacterIdMailListsGetInner{{MailingListId: 1, Name: "Test List"}}, nil
+}
+
+func (fakeMemberESI) CharacterMail(context.Context, int64) (*esiapi.CharactersCharacterIdMailMailIdGet, error) {
+	body := "Hello there"
+	return &esiapi.CharactersCharacterIdMailMailIdGet{Body: &body}, nil
+}
+
+func (fakeMemberESI) CharacterCSPACost(context.Context, []int64) (float64, error) {
+	return 1000000, nil
+}
 
 func (fakeMemberESI) AccessLists(context.Context) ([]esiapi.CharactersAccessListsListingAccesslist, error) {
 	return []esiapi.CharactersAccessListsListingAccesslist{{Id: 31}, {Id: 32}}, nil
@@ -770,6 +811,64 @@ func (fakeMemberESI) CorporationFreelanceJobParticipants(_ context.Context, corp
 	return []esiapi.CorporationsFreelanceJobsParticipantsParticipant{{Id: 998879, Name: name, State: "committed", Contributed: 250}}, nextCursor(after), nil
 }
 
+// numberedSkinrSDE names every SKINR component and slot after its number.
+type numberedSkinrSDE struct{}
+
+func (numberedSkinrSDE) SkinrComponent(_ context.Context, _ string, id int64) (sde.SkinrComponent, bool, error) {
+	return sde.SkinrComponent{ID: id, Name: "component " + strconv.FormatInt(id, 10)}, true, nil
+}
+
+func (numberedSkinrSDE) SkinrSlot(_ context.Context, _ string, id int64) (sde.SkinrSlot, bool, error) {
+	return sde.SkinrSlot{ID: id, Name: "slot " + strconv.FormatInt(id, 10)}, true, nil
+}
+
+func (fakePublicESI) SkinrDetail(_ context.Context, skinrID string) (*esiapi.CosmeticsSkinr, error) {
+	return &esiapi.CosmeticsSkinr{
+		Id: skinrID, Name: "Skin " + skinrID, ShipTypeId: 587, Tier: esiapi.CosmeticsSkinrTier{Level: 3},
+		Layout: esiapi.CosmeticsSkinrLayout{PatternBlendMode: "normal", Slots: []esiapi.CosmeticsSkinrLayoutslot{
+			{Id: 1, Configuration: esiapi.CosmeticsSkinrLayoutslotConfiguration{Nanocoating: &esiapi.Nanocoating{Nanocoating: &esiapi.CosmeticsSkinrSlotnanocoating{Id: 1254}}}},
+		}},
+	}, nil
+}
+
+func (fakePublicESI) ParagonHubSkinrListings(_ context.Context, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("public/%s/%s/%d", after, before, limit)
+	return []esiapi.ParagonHubSkinrInternalItem{{Id: id, SkinrId: "s-1", Price: esiapi.CharactersParagonHubSkinrItemPrice{Plex: &esiapi.Plex{Plex: new(int64(100))}}}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) CharacterSkinrLicenses(context.Context) ([]esiapi.CharactersCosmeticsSkinrItem, error) {
+	return []esiapi.CharactersCosmeticsSkinrItem{{SkinrId: "skin-1", Activated: true, Unactivated: 2}}, nil
+}
+
+func (fakeMemberESI) CharacterSkinrComponentLicenses(context.Context) ([]esiapi.CharactersCosmeticsSkinrComponentsItem, error) {
+	return []esiapi.CharactersCosmeticsSkinrComponentsItem{
+		{ComponentId: 1254, Type: "material", Runs: esiapi.CharactersCosmeticsSkinrComponentsItemRuns{Remaining: &esiapi.Remaining{Remaining: new(int64(3))}}},
+	}, nil
+}
+
+func (fakeMemberESI) CharacterParagonHubSkinrListings(_ context.Context, after, before string, limit int64) ([]esiapi.CharactersParagonHubSkinrItem, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("posted/%s/%s/%d", after, before, limit)
+	return []esiapi.CharactersParagonHubSkinrItem{{
+		Id: id, Price: esiapi.CharactersParagonHubSkinrItemPrice{Isk: &esiapi.Isk{Isk: new(1000.0)}},
+		Target: esiapi.CharactersParagonHubSkinrItemTarget{Public: &esiapi.Public{Public: new(true)}},
+	}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) ParagonHubSkinrListingsForAlliance(_ context.Context, allianceID int64, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("alliance %d/%s/%s/%d", allianceID, after, before, limit)
+	return []esiapi.ParagonHubSkinrInternalItem{{Id: id}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) ParagonHubSkinrListingsForCorporation(_ context.Context, corporationID int64, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("corporation %d/%s/%s/%d", corporationID, after, before, limit)
+	return []esiapi.ParagonHubSkinrInternalItem{{Id: id}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) ParagonHubSkinrListingsForCharacter(_ context.Context, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("character/%s/%s/%d", after, before, limit)
+	return []esiapi.ParagonHubSkinrInternalItem{{Id: id}}, nextCursor(after), nil
+}
+
 // numberedNames names every ID after its number.
 type numberedNames struct{}
 
@@ -967,6 +1066,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		factionwarfare.New(member, public, onePilot{}, numberedNames{}).Operations(),
 		militarycampaign.New(member, public, onePilot{}).Operations(),
 		freelancejob.New(member, public, onePilot{}).Operations(),
+		skinr.New(member, public, onePilot{}, numberedNames{}, numberedSkinrSDE{}, "test-agent").Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -979,6 +1079,8 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			func() *esi.Client { return nil }, onePilot{}, numberedNames{}).Operations(),
 		contact.New(member, onePilot{}).Operations(),
 		fitting.New(member, onePilot{}, numberedNames{}).Operations(),
+		calendar.New(member, onePilot{}).Operations(),
+		mail.New(member, onePilot{}).Operations(),
 		project.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		skill.New(member, onePilot{}).Operations(),
 		clone.New(member, onePilot{}).Operations(),
@@ -1067,6 +1169,18 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"characterId": 7, "jobId": "job-9"}, `"contributed":500`},
 		{"freelance-job participants --corporation 2 --character 7 --job job-9 --limit 10", "list_corporation_freelance_job_participants",
 			map[string]any{"corporationId": 2, "characterId": 7, "jobId": "job-9", "limit": 10}, `"name":"job-9///10"`},
+		{"skinr licenses --character 7", "list_character_skinr_licenses", map[string]any{"characterId": 7}, `"activated":true,"skinrId":"skin-1","unactivated":2`},
+		{"skinr component-licenses --character 7", "list_character_skinr_component_licenses", map[string]any{"characterId": 7}, `"componentName":"component 1254"`},
+		{"skinr get --skinr s9", "get_skinr", map[string]any{"skinrId": "s9"}, `"componentId":1254,"componentName":"component 1254","kind":"nanocoating","slotId":1,"slotName":"slot 1"`},
+		{"skinr public-listings --after a --limit 20", "list_paragon_hub_skinr_listings", map[string]any{"after": "a", "limit": 20},
+			`"listingId":"public/a//20"`},
+		{"skinr posted-listings --character 7 --before b", "list_character_paragon_hub_skinr_listings", map[string]any{"characterId": 7, "before": "b"},
+			`"listingId":"posted//b/0"`},
+		{"skinr listings --character 7", "list_paragon_hub_skinr_listings_for_character", map[string]any{"characterId": 7}, `"listingId":"character///0"`},
+		{"skinr listings --corporation 2 --character 7 --after a", "list_paragon_hub_skinr_listings_for_corporation",
+			map[string]any{"corporationId": 2, "characterId": 7, "after": "a"}, `"listingId":"corporation 2/a//0"`},
+		{"skinr listings --alliance 3 --character 7 --limit 5", "list_paragon_hub_skinr_listings_for_alliance",
+			map[string]any{"allianceId": 3, "characterId": 7, "limit": 5}, `"listingId":"alliance 3///5"`},
 		{"sovereignty campaigns", "list_sovereignty_campaigns", map[string]any{}, `"constellation 20000001"`},
 		{"sovereignty systems", "list_sovereignty_systems", map[string]any{}, `"faction 500001"`},
 		{"incursion list", "list_incursions", map[string]any{}, `"infestedSolarSystemNames":["system 30000001","system 30000002"]`},
@@ -1083,6 +1197,17 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"killmail get --killmail 5 --killmail-hash abc", "get_killmail",
 			map[string]any{"killmailId": 5, "killmailHash": "abc"}, `"moonName":"moon 40000001"`},
 		{"fitting list --character 7", "list_character_fittings", map[string]any{"characterId": 7}, `"typeName":"type 588"`},
+		{"calendar list --character 7", "list_calendar_events", map[string]any{"characterId": 7}, `"title":"Fleet Op"`},
+		{"calendar get --character 7 --event 456", "get_calendar_event", map[string]any{"characterId": 7, "eventId": 456}, `"ownerName":"Test Corp"`},
+		{"calendar attendees --character 7 --event 456", "list_calendar_event_attendees", map[string]any{"characterId": 7, "eventId": 456}, `"characterId":998877`},
+		{"mail list --character 7", "list_character_mail", map[string]any{"characterId": 7}, `"nextLastMailId":100`},
+		{"mail list --character 7 --label-ids 1 --label-ids 2 --last-mail 300", "list_character_mail",
+			map[string]any{"characterId": 7, "labelIds": []int64{1, 2}, "lastMailId": 300}, `"nextLastMailId":100`},
+		{"mail get --character 7 --mail 123", "get_character_mail", map[string]any{"characterId": 7, "mailId": 123}, `"body":"Hello there"`},
+		{"mail label list --character 7", "get_character_mail_labels", map[string]any{"characterId": 7}, `"totalUnreadCount":9`},
+		{"mail mailing-lists --character 7", "list_character_mail_lists", map[string]any{"characterId": 7}, `"mailingListId":1`},
+		{"mail cspa-cost --character 7 --target-character-ids 998878", "get_character_cspa_cost",
+			map[string]any{"characterId": 7, "targetCharacterIds": []int64{998878}}, `"cost":1000000`},
 		{"project list --corporation 2 --character 7 --state Closed --after a --limit 5", "list_corporation_projects",
 			map[string]any{"corporationId": 2, "characterId": 7, "state": "Closed", "after": "a", "limit": 5}, `"nextAfter":"next-a"`},
 		{"project get --corporation 2 --character 7 --project abc", "get_corporation_project_detail",
@@ -1416,6 +1541,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		factionwarfare.New(noCharacter, public, emptyRegistry{t}, numberedNames{}).Operations(),
 		militarycampaign.New(noCharacter, public, emptyRegistry{t}).Operations(),
 		freelancejob.New(noCharacter, public, emptyRegistry{t}).Operations(),
+		skinr.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedSkinrSDE{}, "test-agent").Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
@@ -1458,6 +1584,8 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"freelance-job find", `"name":"board///0/0"`},
 		{"freelance-job find --corporation 98000001", `"name":"board///0/98000001"`},
 		{"freelance-job get --job job-9", `"name":"Detail job-9"`},
+		{"skinr get --skinr s9", `"componentName":"component 1254"`},
+		{"skinr public-listings", `"listingId":"public///0"`},
 		{"sovereignty campaigns", `"campaignId":12345`},
 		{"sovereignty systems", `"kind":"faction"`},
 		{"incursion list", `"stagingSolarSystemId":30000001`},
@@ -3882,7 +4010,7 @@ func TestCLI_WarCommandsNeedTheirIDs(t *testing.T) {
 }
 
 // areaESI is the character and public ESI client of the faction warfare,
-// military campaign and freelance job services. It records each call with the
+// military campaign, freelance job and SKINR services. It records each call with the
 // arguments that reached ESI, so a test sees which operation a command ran.
 type areaESI struct{ calls *[]string }
 
@@ -3935,6 +4063,46 @@ func (a areaESI) CorporationFreelanceJobParticipants(_ context.Context, corporat
 	return nil, nextCursor(after), nil
 }
 
+func (a areaESI) CharacterSkinrLicenses(context.Context) ([]esiapi.CharactersCosmeticsSkinrItem, error) {
+	a.rec("CharacterSkinrLicenses")
+	return nil, nil
+}
+
+func (a areaESI) CharacterSkinrComponentLicenses(context.Context) ([]esiapi.CharactersCosmeticsSkinrComponentsItem, error) {
+	a.rec("CharacterSkinrComponentLicenses")
+	return nil, nil
+}
+
+func (a areaESI) SkinrDetail(_ context.Context, skinrID string) (*esiapi.CosmeticsSkinr, error) {
+	a.rec("SkinrDetail %s", skinrID)
+	return &esiapi.CosmeticsSkinr{}, nil
+}
+
+func (a areaESI) ParagonHubSkinrListings(_ context.Context, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	a.rec("ParagonHubSkinrListings after=%q before=%q limit=%d", after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) CharacterParagonHubSkinrListings(_ context.Context, after, before string, limit int64) ([]esiapi.CharactersParagonHubSkinrItem, *esiapi.Cursor, error) {
+	a.rec("CharacterParagonHubSkinrListings after=%q before=%q limit=%d", after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) ParagonHubSkinrListingsForCharacter(_ context.Context, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	a.rec("ParagonHubSkinrListingsForCharacter after=%q before=%q limit=%d", after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) ParagonHubSkinrListingsForCorporation(_ context.Context, corporationID int64, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	a.rec("ParagonHubSkinrListingsForCorporation %d after=%q before=%q limit=%d", corporationID, after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) ParagonHubSkinrListingsForAlliance(_ context.Context, allianceID int64, after, before string, limit int64) ([]esiapi.ParagonHubSkinrInternalItem, *esiapi.Cursor, error) {
+	a.rec("ParagonHubSkinrListingsForAlliance %d after=%q before=%q limit=%d", allianceID, after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
 func (a areaESI) FwLeaderboards(context.Context) (*esiapi.FwLeaderboardsGet, error) {
 	return &esiapi.FwLeaderboardsGet{}, nil
 }
@@ -3973,7 +4141,7 @@ func (a areaESI) FreelanceJobDetail(context.Context, string) (*esiapi.FreelanceJ
 	return &esiapi.FreelanceJobsDetail{}, nil
 }
 
-// areaOps builds the three services over a recording client, returning what
+// areaOps builds the four services over a recording client, returning what
 // each command did: the ESI calls it made and the characters it opened a
 // client for.
 func areaOps(t *testing.T) (ops []operation.Operation, calls *[]string, opened *[]int32) {
@@ -3989,6 +4157,7 @@ func areaOps(t *testing.T) (ops []operation.Operation, calls *[]string, opened *
 		factionwarfare.New(open, public, onePilot{}, numberedNames{}).Operations(),
 		militarycampaign.New(open, public, onePilot{}).Operations(),
 		freelancejob.New(open, public, onePilot{}).Operations(),
+		skinr.New(open, public, onePilot{}, numberedNames{}, numberedSkinrSDE{}, "test-agent").Operations(),
 	)
 	return ops, calls, opened
 }
@@ -4249,5 +4418,789 @@ func TestCLI_CampaignAndJobCommandsNeedTheirIDs(t *testing.T) {
 	}
 	if !slices.Equal(*opened, []int32{7}) {
 		t.Errorf("opened clients for %v, want [7]", *opened)
+	}
+}
+
+// skinr listings is one command for three operations: --character browses the
+// listings visible to the character, and --corporation or --alliance those
+// visible to that entity, as the acting --character. Cursor flags reach ESI
+// only when given, and an absent next cursor stays absent.
+func TestCLI_SkinrListingsOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		wantCalls  []string
+		wantOpened []int32
+		wantJSON   string
+		wantNext   bool
+	}{
+		{"character", []string{"--character", "7"},
+			[]string{`ParagonHubSkinrListingsForCharacter after="" before="" limit=0`}, []int32{7}, `{"characterId":7,"listings":[]}`, false},
+		{"corporation", []string{"--corporation", "2", "--character", "7"},
+			[]string{`ParagonHubSkinrListingsForCorporation 2 after="" before="" limit=0`}, []int32{7}, `{"characterId":7,"corporationId":2,"listings":[]}`, false},
+		{"alliance", []string{"--alliance", "3", "--character", "7"},
+			[]string{`ParagonHubSkinrListingsForAlliance 3 after="" before="" limit=0`}, []int32{7}, `{"allianceId":3,"characterId":7,"listings":[]}`, false},
+		{"character with every cursor flag", []string{"--character", "7", "--after", "a", "--before", "b", "--limit", "40"},
+			[]string{`ParagonHubSkinrListingsForCharacter after="a" before="b" limit=40`}, []int32{7}, `"nextAfter":"next-a"`, true},
+		{"corporation with every cursor flag", []string{"--corporation", "2", "--character", "7", "--after", "a", "--before", "b", "--limit", "40"},
+			[]string{`ParagonHubSkinrListingsForCorporation 2 after="a" before="b" limit=40`}, []int32{7}, `"nextAfter":"next-a"`, true},
+		{"alliance with every cursor flag", []string{"--alliance", "3", "--character", "7", "--after", "a", "--before", "b", "--limit", "40"},
+			[]string{`ParagonHubSkinrListingsForAlliance 3 after="a" before="b" limit=40`}, []int32{7}, `"nextAfter":"next-a"`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"skinr", "listings"}, tc.args...)...)
+			if !strings.Contains(got, tc.wantJSON) {
+				t.Errorf("output %s lacks %s", got, tc.wantJSON)
+			}
+			if has := strings.Contains(got, "nextAfter"); has != tc.wantNext {
+				t.Errorf("output %s: next cursor present = %v, want %v", got, has, tc.wantNext)
+			}
+			if strings.Contains(got, "null") {
+				t.Errorf("output %s has a null, want absent fields to stay absent", got)
+			}
+			if !slices.Equal(*calls, tc.wantCalls) {
+				t.Errorf("ESI calls %v, want %v", *calls, tc.wantCalls)
+			}
+			if !slices.Equal(*opened, tc.wantOpened) {
+				t.Errorf("opened clients for %v, want %v", *opened, tc.wantOpened)
+			}
+		})
+	}
+}
+
+func TestCLI_SkinrListingsWithTwoOwnersOrNoneIsUsageError(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		names []string
+	}{
+		{"no owner", nil, []string{"--character", "--corporation", "--alliance"}},
+		{"no owner, a cursor", []string{"--after", "a"}, []string{"--character", "--corporation", "--alliance"}},
+		{"corporation and alliance", []string{"--corporation", "2", "--alliance", "3", "--character", "7"}, []string{"--corporation", "--alliance"}},
+		{"corporation without the acting character", []string{"--corporation", "2"}, []string{"--character"}},
+		{"alliance without the acting character", []string{"--alliance", "3"}, []string{"--character"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			stdout, stderr, code := exitOf(t, ops, append([]string{"skinr", "listings"}, tc.args...)...)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d, stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			for _, want := range tc.names {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %s", stderr, want)
+				}
+			}
+			if len(*calls) != 0 || len(*opened) != 0 {
+				t.Errorf("made calls %v and opened %v, want none", *calls, *opened)
+			}
+		})
+	}
+}
+
+// The other skinr commands send cursor flags only when given, and the public
+// ones open no client.
+func TestCLI_SkinrCommandsForwardOnlyTheFlagsGiven(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		wantCalls  []string
+		wantOpened []int32
+	}{
+		{"public-listings", []string{"public-listings"}, []string{`ParagonHubSkinrListings after="" before="" limit=0`}, nil},
+		{"public-listings with every flag", []string{"public-listings", "--after", "a", "--before", "b", "--limit", "50"},
+			[]string{`ParagonHubSkinrListings after="a" before="b" limit=50`}, nil},
+		{"posted-listings", []string{"posted-listings", "--character", "7"}, []string{`CharacterParagonHubSkinrListings after="" before="" limit=0`}, []int32{7}},
+		{"posted-listings with a limit", []string{"posted-listings", "--character", "7", "--limit", "10"},
+			[]string{`CharacterParagonHubSkinrListings after="" before="" limit=10`}, []int32{7}},
+		{"get", []string{"get", "--skinr", "abc"}, []string{`SkinrDetail abc`}, nil},
+		{"licenses", []string{"licenses", "--character", "7"}, []string{`CharacterSkinrLicenses`}, []int32{7}},
+		{"component-licenses", []string{"component-licenses", "--character", "7"}, []string{`CharacterSkinrComponentLicenses`}, []int32{7}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			throughCLI(t, cli.DefaultTable(), ops, append([]string{"skinr"}, tc.args...)...)
+			if !slices.Equal(*calls, tc.wantCalls) {
+				t.Errorf("ESI calls %v, want %v", *calls, tc.wantCalls)
+			}
+			if !slices.Equal(*opened, tc.wantOpened) {
+				t.Errorf("opened clients for %v, want %v", *opened, tc.wantOpened)
+			}
+		})
+	}
+}
+
+func TestCLI_SkinrCommandsNeedTheirInputs(t *testing.T) {
+	for _, args := range [][]string{
+		{"skinr", "get"},
+		{"skinr", "licenses"},
+		{"skinr", "component-licenses"},
+		{"skinr", "posted-listings"},
+	} {
+		ops, calls, opened := areaOps(t)
+		if _, stderr, code := exitOf(t, ops, args...); code != 2 {
+			t.Errorf("%v: exit %d, stderr %q, want 2", args, code, stderr)
+		}
+		if len(*calls) != 0 || len(*opened) != 0 {
+			t.Errorf("%v: made calls %v and opened %v, want none", args, *calls, *opened)
+		}
+	}
+}
+
+// echoIn has every kind of optional input the plan's ruling 6 is about: a
+// pointer to a number, a pointer to a boolean, a list and plain scalars.
+type echoIn struct {
+	Name  string  `json:"name,omitempty" jsonschema:"a name"`
+	Count int64   `json:"count,omitempty" jsonschema:"a count"`
+	Cost  *int64  `json:"cost,omitempty" jsonschema:"a cost"`
+	Read  *bool   `json:"read,omitempty" jsonschema:"a flag"`
+	Ids   []int64 `json:"ids,omitempty" jsonschema:"some IDs"`
+}
+
+// The CLI builds the input from the flags the user set and nothing else, so
+// an optional input left out reaches the operation absent, not as 0 or false,
+// and one set to 0 or false reaches it as given. Plan 3c's ruling 6 relies on
+// it for mail's approved cost and read flag and the fleet writes' IDs.
+func TestCLI_UnsetFlagsAreAbsentFromTheInput(t *testing.T) {
+	table := cli.Table{
+		Commands: map[string]cli.Command{"echo_input": {Path: []string{"echo", "input"}}},
+		Groups:   map[string]string{"echo": "echo the input"},
+	}
+	ops := []operation.Operation{operation.New("echo_input", "Echo the input it was given.", operation.Read,
+		func(_ context.Context, in echoIn) (echoIn, error) { return in, nil })}
+	for _, tc := range []struct{ args, want string }{
+		{"echo input", `{}`},
+		{"echo input --name x", `{"name":"x"}`},
+		{"echo input --cost 0", `{"cost":0}`},
+		{"echo input --cost 5", `{"cost":5}`},
+		{"echo input --read=false", `{"read":false}`},
+		{"echo input --read", `{"read":true}`},
+		{"echo input --ids 1 --ids 2", `{"ids":[1,2]}`},
+		{"echo input --name x --cost 0 --read=false", `{"cost":0,"name":"x","read":false}`},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			if got := throughCLI(t, table, ops, strings.Fields(tc.args)...); got != tc.want {
+				t.Errorf("output %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// recordingMailESI answers the mail and calendar calls and records every call,
+// with its arguments, in order.
+type recordingMailESI struct{ calls []string }
+
+func (r *recordingMailESI) record(call string, args ...any) {
+	parts := make([]string, len(args))
+	for i, a := range args {
+		switch v := a.(type) {
+		case *int64:
+			parts[i] = "nil"
+			if v != nil {
+				parts[i] = "&" + strconv.FormatInt(*v, 10)
+			}
+		case *bool:
+			parts[i] = "nil"
+			if v != nil {
+				parts[i] = "&" + strconv.FormatBool(*v)
+			}
+		case *string:
+			parts[i] = "nil"
+			if v != nil {
+				parts[i] = "&" + *v
+			}
+		default:
+			parts[i] = fmt.Sprintf("%v", a)
+		}
+	}
+	r.calls = append(r.calls, call+"("+strings.Join(parts, "|")+")")
+}
+
+func (r *recordingMailESI) CharacterMailHeaders(_ context.Context, labelIDs []int64, lastMailID int64) ([]esiapi.CharactersCharacterIdMailGetInner, error) {
+	r.record("CharacterMailHeaders", labelIDs, lastMailID)
+	return nil, nil
+}
+
+func (r *recordingMailESI) CharacterMailLabels(context.Context) (*esiapi.CharactersCharacterIdMailLabelsGet, error) {
+	r.record("CharacterMailLabels")
+	return &esiapi.CharactersCharacterIdMailLabelsGet{}, nil
+}
+
+func (r *recordingMailESI) CharacterMailLists(context.Context) ([]esiapi.CharactersCharacterIdMailListsGetInner, error) {
+	r.record("CharacterMailLists")
+	return nil, nil
+}
+
+func (r *recordingMailESI) CharacterMail(_ context.Context, mailID int64) (*esiapi.CharactersCharacterIdMailMailIdGet, error) {
+	r.record("CharacterMail", mailID)
+	return &esiapi.CharactersCharacterIdMailMailIdGet{}, nil
+}
+
+func (r *recordingMailESI) SendCharacterMail(_ context.Context, subject, body string, recipients []esiapi.PostCharactersCharacterIdMailRequestRecipientsInner, approvedCost *int64) (int64, error) {
+	r.record("SendCharacterMail", subject, body, recipients, approvedCost)
+	return 789, nil
+}
+
+func (r *recordingMailESI) CreateCharacterMailLabel(_ context.Context, name string, color *string) (int64, error) {
+	r.record("CreateCharacterMailLabel", name, color)
+	return 42, nil
+}
+
+func (r *recordingMailESI) UpdateCharacterMail(_ context.Context, mailID int64, labels []int64, read *bool) error {
+	r.record("UpdateCharacterMail", mailID, labels, read)
+	return nil
+}
+
+func (r *recordingMailESI) DeleteCharacterMail(_ context.Context, mailID int64) error {
+	r.record("DeleteCharacterMail", mailID)
+	return nil
+}
+
+func (r *recordingMailESI) DeleteCharacterMailLabel(_ context.Context, labelID int64) error {
+	r.record("DeleteCharacterMailLabel", labelID)
+	return nil
+}
+
+func (r *recordingMailESI) CharacterCSPACost(_ context.Context, targets []int64) (float64, error) {
+	r.record("CharacterCSPACost", targets)
+	return 1, nil
+}
+
+func (r *recordingMailESI) CalendarEvents(context.Context) ([]esiapi.CharactersCharacterIdCalendarGetInner, error) {
+	r.record("CalendarEvents")
+	return nil, nil
+}
+
+func (r *recordingMailESI) CalendarEventDetail(_ context.Context, eventID int64) (*esiapi.CharactersCharacterIdCalendarEventIdGet, error) {
+	r.record("CalendarEventDetail", eventID)
+	return &esiapi.CharactersCharacterIdCalendarEventIdGet{}, nil
+}
+
+func (r *recordingMailESI) CalendarEventAttendees(_ context.Context, eventID int64) ([]esiapi.CharactersCharacterIdCalendarEventIdAttendeesGetInner, error) {
+	r.record("CalendarEventAttendees", eventID)
+	return nil, nil
+}
+
+func (r *recordingMailESI) RespondToCalendarEvent(_ context.Context, eventID int64, response string) error {
+	r.record("RespondToCalendarEvent", eventID, response)
+	return nil
+}
+
+// mailOps builds the mail and calendar operations over r; opened records the
+// characters whose client was built.
+func mailOps(r *recordingMailESI, opened *[]int32) []operation.Operation {
+	open := func(_ context.Context, id int32) (*recordingMailESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}
+	return slices.Concat(mail.New(open, onePilot{}).Operations(), calendar.New(open, onePilot{}).Operations())
+}
+
+// Each write, through the CLI and through MCP over the same recording fake,
+// answers the same JSON and makes the same ESI calls with the same arguments.
+func TestCLIAndMCPMailAndCalendarWritesTheSame(t *testing.T) {
+	const recipients = `[{"recipientId":90000002,"recipientType":"character"},{"recipientId":5,"recipientType":"mailing_list"}]`
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		tool  string
+		input map[string]any
+		want  []string
+	}{
+		{"send, no approved cost", []string{"mail", "send", "--json", `{"characterId":7,"subject":"Hi","body":"Hello","recipients":` + recipients + `}`},
+			"send_character_mail", map[string]any{"characterId": 7, "subject": "Hi", "body": "Hello", "recipients": []any{
+				map[string]any{"recipientId": 90000002, "recipientType": "character"}, map[string]any{"recipientId": 5, "recipientType": "mailing_list"}}},
+			[]string{"SendCharacterMail(Hi|Hello|[{90000002 character} {5 mailing_list}]|nil)"}},
+		{"send, approved cost 0", []string{"mail", "send", "--json", `{"characterId":7,"subject":"Hi","body":"Hello","recipients":` + recipients + `,"approvedCost":0}`},
+			"send_character_mail", map[string]any{"characterId": 7, "subject": "Hi", "body": "Hello", "approvedCost": 0, "recipients": []any{
+				map[string]any{"recipientId": 90000002, "recipientType": "character"}, map[string]any{"recipientId": 5, "recipientType": "mailing_list"}}},
+			[]string{"SendCharacterMail(Hi|Hello|[{90000002 character} {5 mailing_list}]|&0)"}},
+		{"update, read false and labels", []string{"mail", "update", "--character", "7", "--mail", "123", "--read=false", "--labels", "1", "--labels", "2"},
+			"update_character_mail", map[string]any{"characterId": 7, "mailId": 123, "read": false, "labels": []int64{1, 2}},
+			[]string{"UpdateCharacterMail(123|[1 2]|&false)"}},
+		{"update, labels only", []string{"mail", "update", "--character", "7", "--mail", "123", "--labels", "3"},
+			"update_character_mail", map[string]any{"characterId": 7, "mailId": 123, "labels": []int64{3}},
+			[]string{"UpdateCharacterMail(123|[3]|nil)"}},
+		{"update, read only", []string{"mail", "update", "--character", "7", "--mail", "123", "--read"},
+			"update_character_mail", map[string]any{"characterId": 7, "mailId": 123, "read": true},
+			[]string{"UpdateCharacterMail(123|[]|&true)"}},
+		{"update, nothing to change", []string{"mail", "update", "--character", "7", "--mail", "123"},
+			"update_character_mail", map[string]any{"characterId": 7, "mailId": 123},
+			[]string{"UpdateCharacterMail(123|[]|nil)"}},
+		{"delete", []string{"mail", "delete", "--character", "7", "--mail", "123"},
+			"delete_character_mail", map[string]any{"characterId": 7, "mailId": 123}, []string{"DeleteCharacterMail(123)"}},
+		{"label create with color", []string{"mail", "label", "create", "--character", "7", "--name", "Important", "--color", "#ffffff"},
+			"create_character_mail_label", map[string]any{"characterId": 7, "name": "Important", "color": "#ffffff"},
+			[]string{"CreateCharacterMailLabel(Important|&#ffffff)"}},
+		{"label create without color", []string{"mail", "label", "create", "--character", "7", "--name", "Important"},
+			"create_character_mail_label", map[string]any{"characterId": 7, "name": "Important"},
+			[]string{"CreateCharacterMailLabel(Important|nil)"}},
+		{"label delete", []string{"mail", "label", "delete", "--character", "7", "--label", "55"},
+			"delete_character_mail_label", map[string]any{"characterId": 7, "labelId": 55}, []string{"DeleteCharacterMailLabel(55)"}},
+		{"calendar respond", []string{"calendar", "respond", "--character", "7", "--event", "456", "--response", "declined"},
+			"respond_calendar_event", map[string]any{"characterId": 7, "eventId": 456, "response": "declined"},
+			[]string{"RespondToCalendarEvent(456|declined)"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingMailESI
+			var openedCLI, openedMCP []int32
+			fromCLI := throughCLI(t, cli.DefaultTable(), mailOps(&viaCLI, &openedCLI), tc.args...)
+			fromMCP := throughMCP(t, mailOps(&viaMCP, &openedMCP), tc.tool, tc.input)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+			}
+			if !slices.Equal(viaCLI.calls, tc.want) || !slices.Equal(viaMCP.calls, tc.want) {
+				t.Errorf("ESI calls: CLI %v, MCP %v, want %v", viaCLI.calls, viaMCP.calls, tc.want)
+			}
+			if !slices.Equal(openedCLI, []int32{7}) || !slices.Equal(openedMCP, []int32{7}) {
+				t.Errorf("clients opened: CLI %v, MCP %v, want character 7 once each", openedCLI, openedMCP)
+			}
+		})
+	}
+}
+
+// The reads keep their paging: labels and the cursor reach ESI as given, and
+// the next cursor is the lowest mail ID.
+func TestCLI_MailListPassesLabelsAndCursor(t *testing.T) {
+	var opened []int32
+	r := &recordingMailESI{}
+	got := throughCLI(t, cli.DefaultTable(), mailOps(r, &opened), "mail", "list", "--character", "7", "--label-ids", "1", "--label-ids", "2", "--last-mail", "300")
+	if want := `{"characterId":7,"mail":[]}`; got != want {
+		t.Errorf("output %s, want %s", got, want)
+	}
+	if want := []string{"CharacterMailHeaders([1 2]|300)"}; !slices.Equal(r.calls, want) {
+		t.Errorf("ESI calls %v, want %v", r.calls, want)
+	}
+}
+
+// An invalid calendar response is the caller's mistake: exit 2, a JSON error
+// saying what it always said, and no client opened or ESI call made.
+func TestCLI_CalendarRespondInvalidResponseIsExit2(t *testing.T) {
+	var opened []int32
+	r := &recordingMailESI{}
+	stdout, stderr, code := exitOf(t, mailOps(r, &opened), "calendar", "respond", "--character", "7", "--event", "456", "--response", "maybe")
+	if code != 2 || stdout != "" {
+		t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+	}
+	lines := jsonLines(t, stderr)
+	if want := `respond to calendar event: invalid response "maybe", must be one of accepted, declined, tentative`; len(lines) != 1 || lines[0]["error"] != want {
+		t.Errorf("stderr = %q, want one error %q", stderr, want)
+	}
+	if len(opened) != 0 || len(r.calls) != 0 {
+		t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+	}
+}
+
+// Required inputs left out are usage errors before anything is opened or
+// sent, for the writes and the reads alike.
+func TestCLI_MailWritesNeedTheirRequiredInputs(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"mail", "send", "--character", "7", "--subject", "Hi", "--body", "Hello"}, "recipients"},
+		{[]string{"mail", "delete", "--character", "7"}, "--mail"},
+		{[]string{"mail", "update", "--character", "7"}, "--mail"},
+		{[]string{"mail", "label", "create", "--character", "7"}, "--name"},
+		{[]string{"mail", "label", "delete", "--character", "7"}, "--label"},
+		{[]string{"calendar", "respond", "--character", "7", "--event", "456"}, "--response"},
+		{[]string{"calendar", "respond", "--character", "7", "--response", "accepted"}, "--event"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var opened []int32
+			r := &recordingMailESI{}
+			stdout, stderr, code := exitOf(t, mailOps(r, &opened), tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d stdout %q stderr %q, want 2, nothing and %q named", code, stdout, stderr, tc.want)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// An unknown character fails every mail and calendar command with the
+// character-not-found error, and no client is opened.
+func TestCLI_MailAndCalendarUnknownCharacter(t *testing.T) {
+	for _, args := range [][]string{
+		{"calendar", "list"},
+		{"calendar", "get", "--event", "1"},
+		{"calendar", "attendees", "--event", "1"},
+		{"calendar", "respond", "--event", "1", "--response", "accepted"},
+		{"mail", "list"},
+		{"mail", "get", "--mail", "1"},
+		{"mail", "send", "--json", `{"characterId":999,"subject":"s","body":"b","recipients":[]}`},
+		{"mail", "update", "--mail", "1"},
+		{"mail", "delete", "--mail", "1"},
+		{"mail", "label", "list"},
+		{"mail", "label", "create", "--name", "n"},
+		{"mail", "label", "delete", "--label", "1"},
+		{"mail", "mailing-lists"},
+		{"mail", "cspa-cost", "--target-character-ids", "1"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			if args[len(args)-2] != "--json" {
+				args = append(slices.Clone(args), "--character", "999")
+			}
+			var opened []int32
+			r := &recordingMailESI{}
+			stdout, stderr, code := exitOf(t, mailOps(r, &opened), args...)
+			if code != 1 || stdout != "" || !strings.Contains(stderr, "for character 999: "+character.ErrNotFound.Error()) {
+				t.Errorf("exit %d stdout %q stderr %q, want 1, nothing and a character-not-found error", code, stdout, stderr)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// Help of the mail and calendar writes shows what they change on EVE's server
+// and opens nothing: HOME is a file, so touching ~/.neat would fail. Texts
+// that named another tool name its command, and none shows a placeholder.
+func TestCLI_MailAndCalendarHelp(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.WriteFile(home, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("write HOME file: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"mail", "send"}, "This changes state on EVE's server."},
+		{[]string{"mail", "send"}, "(see neat mail cspa-cost)"},
+		{[]string{"mail", "send"}, "the only way to give recipients"},
+		{[]string{"mail", "update"}, "This changes state on EVE's server."},
+		{[]string{"mail", "delete"}, "This changes state on EVE's server."},
+		{[]string{"mail", "label", "create"}, "This changes state on EVE's server."},
+		{[]string{"mail", "label", "delete"}, "This changes state on EVE's server."},
+		{[]string{"mail", "get"}, "from a neat mail list result"},
+		{[]string{"calendar", "respond"}, "changes your RSVP status on EVE's server"},
+		{[]string{"calendar", "get"}, "from neat calendar list"},
+		{[]string{"calendar", "attendees"}, "from neat calendar list"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, append(slices.Clone(tc.args), "--help")...)
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if !strings.Contains(stdout, tc.want) {
+				t.Errorf("help lacks %q:\n%s", tc.want, stdout)
+			}
+			if strings.Contains(stdout, "{{") || strings.Contains(stdout, "confirm") {
+				t.Errorf("help shows a placeholder or mentions a confirmation:\n%s", stdout)
+			}
+		})
+	}
+}
+
+// The mail and calendar writes keep the MCP texts and the Write kind they had
+// as tools, and the reads stay reads.
+func TestMCP_MailAndCalendarDescriptionsAndKinds(t *testing.T) {
+	var opened []int32
+	write := map[string]string{
+		"send_character_mail":         "Send a new mail as a logged-in EVE Online character. This changes state on EVE's server.",
+		"create_character_mail_label": "Create a new mail label for a logged-in EVE Online character. This changes state on EVE's server.",
+		"update_character_mail":       "Update the read status and/or labels of one of a logged-in EVE Online character's mails. This changes state on EVE's server.",
+		"delete_character_mail":       "Delete one of a logged-in EVE Online character's mails. This changes state on EVE's server.",
+		"delete_character_mail_label": "Delete one of a logged-in EVE Online character's mail labels. This changes state on EVE's server.",
+		"respond_calendar_event":      "Respond to a calendar event invite (accepted/declined/tentative) — this changes your RSVP status on EVE's server.",
+	}
+	reads := map[string]bool{"list_character_mail": true, "get_character_mail": true, "get_character_mail_labels": true,
+		"list_character_mail_lists": true, "get_character_cspa_cost": true, "list_calendar_events": true,
+		"get_calendar_event": true, "list_calendar_event_attendees": true}
+	for _, op := range mailOps(&recordingMailESI{}, &opened) {
+		if text, ok := write[op.Name]; ok {
+			if op.Description != text || op.Kind != operation.Write {
+				t.Errorf("%s: description %q kind %v, want %q and Write", op.Name, op.Description, op.Kind, text)
+			}
+			delete(write, op.Name)
+			continue
+		}
+		if !reads[op.Name] || op.Kind != operation.Read {
+			t.Errorf("%s: kind %v, want a known read", op.Name, op.Kind)
+		}
+		delete(reads, op.Name)
+	}
+	for name := range write {
+		t.Errorf("no operation %s", name)
+	}
+	for name := range reads {
+		t.Errorf("no operation %s", name)
+	}
+}
+
+// recordingGameESI answers the in-game user interface calls and records every
+// call, with its arguments, in order.
+type recordingGameESI struct{ calls []string }
+
+func int64Arg(p *int64) string {
+	if p == nil {
+		return "nil"
+	}
+	return "&" + strconv.FormatInt(*p, 10)
+}
+
+func (r *recordingGameESI) SetAutopilotWaypoint(_ context.Context, destinationID int64, addToBeginning, clearOtherWaypoints bool) error {
+	r.calls = append(r.calls, fmt.Sprintf("SetAutopilotWaypoint(%d|%v|%v)", destinationID, addToBeginning, clearOtherWaypoints))
+	return nil
+}
+
+func (r *recordingGameESI) OpenContractWindow(_ context.Context, contractID int64) error {
+	r.calls = append(r.calls, fmt.Sprintf("OpenContractWindow(%d)", contractID))
+	return nil
+}
+
+func (r *recordingGameESI) OpenInformationWindow(_ context.Context, targetID int64) error {
+	r.calls = append(r.calls, fmt.Sprintf("OpenInformationWindow(%d)", targetID))
+	return nil
+}
+
+func (r *recordingGameESI) OpenMarketDetailsWindow(_ context.Context, typeID int64) error {
+	r.calls = append(r.calls, fmt.Sprintf("OpenMarketDetailsWindow(%d)", typeID))
+	return nil
+}
+
+func (r *recordingGameESI) OpenNewMailWindow(_ context.Context, recipients []int64, subject, body string, toCorpOrAllianceID, toMailingListID *int64) error {
+	r.calls = append(r.calls, fmt.Sprintf("OpenNewMailWindow(%v|%s|%s|%s|%s)", recipients, subject, body, int64Arg(toCorpOrAllianceID), int64Arg(toMailingListID)))
+	return nil
+}
+
+// gameOps builds the game operations over r; opened records the characters
+// whose client was built.
+func gameOps(r *recordingGameESI, opened *[]int32) []operation.Operation {
+	return game.New(func(_ context.Context, id int32) (*recordingGameESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}, onePilot{}).Operations()
+}
+
+// Each game write, through the CLI and through MCP over the same recording
+// fake, answers the same JSON and makes the same ESI calls.
+func TestCLIAndMCPGameWritesTheSame(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		tool  string
+		input map[string]any
+		want  string
+	}{
+		{"contract", []string{"game", "open", "contract", "--character", "7", "--contract", "5001"},
+			"open_contract_window", map[string]any{"characterId": 7, "contractId": 5001}, "OpenContractWindow(5001)"},
+		{"information", []string{"game", "open", "information", "--character", "7", "--target", "98000001"},
+			"open_information_window", map[string]any{"characterId": 7, "targetId": 98000001}, "OpenInformationWindow(98000001)"},
+		{"market details", []string{"game", "open", "market-details", "--character", "7", "--type", "587"},
+			"open_market_details_window", map[string]any{"characterId": 7, "typeId": 587}, "OpenMarketDetailsWindow(587)"},
+		{"new mail, corporation", []string{"game", "open", "new-mail", "--json", `{"characterId":7,"recipients":[12345],"subject":"S","body":"B","toCorpOrAllianceId":1000035}`},
+			"open_new_mail_window", map[string]any{"characterId": 7, "recipients": []int64{12345}, "subject": "S", "body": "B", "toCorpOrAllianceId": 1000035},
+			"OpenNewMailWindow([12345]|S|B|&1000035|nil)"},
+		{"new mail, mailing list", []string{"game", "open", "new-mail", "--character", "7", "--subject", "S", "--body", "B", "--to-mailing-list", "2", "--recipients", "12345"},
+			"open_new_mail_window", map[string]any{"characterId": 7, "recipients": []int64{12345}, "subject": "S", "body": "B", "toMailingListId": 2},
+			"OpenNewMailWindow([12345]|S|B|nil|&2)"},
+		{"new mail, neither group", []string{"game", "open", "new-mail", "--json", `{"characterId":7,"recipients":[12345],"subject":"S","body":"B"}`},
+			"open_new_mail_window", map[string]any{"characterId": 7, "recipients": []int64{12345}, "subject": "S", "body": "B"},
+			"OpenNewMailWindow([12345]|S|B|nil|nil)"},
+		{"waypoint, true and false", []string{"game", "waypoint", "--character", "7", "--destination", "30000142", "--add-to-beginning", "--clear-other-waypoints=false"},
+			"set_autopilot_waypoint", map[string]any{"characterId": 7, "destinationId": 30000142, "addToBeginning": true, "clearOtherWaypoints": false},
+			"SetAutopilotWaypoint(30000142|true|false)"},
+		{"waypoint, false and true", []string{"game", "waypoint", "--character", "7", "--destination", "30000142", "--add-to-beginning=false", "--clear-other-waypoints"},
+			"set_autopilot_waypoint", map[string]any{"characterId": 7, "destinationId": 30000142, "addToBeginning": false, "clearOtherWaypoints": true},
+			"SetAutopilotWaypoint(30000142|false|true)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingGameESI
+			var openedCLI, openedMCP []int32
+			fromCLI := throughCLI(t, cli.DefaultTable(), gameOps(&viaCLI, &openedCLI), tc.args...)
+			fromMCP := throughMCP(t, gameOps(&viaMCP, &openedMCP), tc.tool, tc.input)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+			}
+			want := []string{tc.want}
+			if !slices.Equal(viaCLI.calls, want) || !slices.Equal(viaMCP.calls, want) {
+				t.Errorf("ESI calls: CLI %v, MCP %v, want %v", viaCLI.calls, viaMCP.calls, want)
+			}
+			if !slices.Equal(openedCLI, []int32{7}) || !slices.Equal(openedMCP, []int32{7}) {
+				t.Errorf("clients opened: CLI %v, MCP %v, want character 7 once each", openedCLI, openedMCP)
+			}
+		})
+	}
+}
+
+// The waypoint schema requires both booleans, so leaving either flag out is a
+// usage error before anything is opened or sent.
+func TestCLI_WaypointNeedsBothBooleans(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"game", "waypoint", "--character", "7", "--destination", "1", "--clear-other-waypoints"}, "--add-to-beginning"},
+		{[]string{"game", "waypoint", "--character", "7", "--destination", "1", "--add-to-beginning"}, "--clear-other-waypoints"},
+		{[]string{"game", "waypoint", "--character", "7", "--destination", "1"}, "--add-to-beginning"},
+		{[]string{"game", "waypoint", "--character", "7", "--add-to-beginning", "--clear-other-waypoints"}, "--destination"},
+		{[]string{"game", "open", "contract", "--character", "7"}, "--contract"},
+		{[]string{"game", "open", "information", "--character", "7"}, "--target"},
+		{[]string{"game", "open", "market-details", "--character", "7"}, "--type"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var opened []int32
+			r := &recordingGameESI{}
+			stdout, stderr, code := exitOf(t, gameOps(r, &opened), tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d stdout %q stderr %q, want 2, nothing and %q named", code, stdout, stderr, tc.want)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// Giving both mailing groups to new-mail exits 2 with the flags' names; MCP
+// keeps the field names it always used. No client is opened and nothing is sent.
+func TestGameNewMail_BothMailingGroupsIsBadInput(t *testing.T) {
+	var opened []int32
+	r := &recordingGameESI{}
+	stdout, stderr, code := exitOf(t, gameOps(r, &opened), "game", "open", "new-mail", "--character", "7", "--subject", "S", "--body", "B",
+		"--to-corp-or-alliance", "1000035", "--to-mailing-list", "2", "--recipients", "1")
+	if code != 2 || stdout != "" {
+		t.Fatalf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+	}
+	lines := jsonLines(t, stderr)
+	const want = "open new mail window: --to-corp-or-alliance and --to-mailing-list are mutually exclusive, set at most one"
+	if len(lines) != 1 || lines[0]["error"] != want {
+		t.Errorf("stderr = %q, want one error %q", stderr, want)
+	}
+	if len(opened) != 0 || len(r.calls) != 0 {
+		t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+	}
+
+	var mcpOpened []int32
+	mcpR := &recordingGameESI{}
+	text := mcpErrorText(t, gameOps(mcpR, &mcpOpened), "open_new_mail_window", map[string]any{
+		"characterId": 7, "recipients": []int64{1}, "subject": "S", "body": "B", "toCorpOrAllianceId": 1000035, "toMailingListId": 2})
+	const wantMCP = "open new mail window: toCorpOrAllianceId and toMailingListId are mutually exclusive, set at most one"
+	if text != wantMCP {
+		t.Errorf("MCP error text = %q, want %q", text, wantMCP)
+	}
+	if len(mcpOpened) != 0 || len(mcpR.calls) != 0 {
+		t.Errorf("MCP opened %v and called %v, want nothing", mcpOpened, mcpR.calls)
+	}
+}
+
+// mcpErrorText calls tool on a server holding ops and returns the text of its
+// error result.
+func mcpErrorText(t *testing.T, ops []operation.Operation, tool string, args map[string]any) string {
+	t.Helper()
+	ctx := context.Background()
+	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
+	mcp.Register(s, ops)
+	st, ct := mcpsdk.NewInMemoryTransports()
+	ss, err := s.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatalf("server connect: %v", err)
+	}
+	cs, err := mcpsdk.NewClient(&mcpsdk.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatalf("client connect: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := cs.Close(); err != nil {
+			t.Errorf("close client: %v", err)
+		}
+		waitServer(t, ss)
+	})
+	res, err := cs.CallTool(ctx, &mcpsdk.CallToolParams{Name: tool, Arguments: args})
+	if err != nil {
+		t.Fatalf("CallTool %s: %v", tool, err)
+	}
+	if !res.IsError || len(res.Content) != 1 {
+		t.Fatalf("CallTool %s result = %+v, want one error content", tool, res)
+	}
+	text, ok := res.Content[0].(*mcpsdk.TextContent)
+	if !ok {
+		t.Fatalf("%s: content is %T, want *TextContent", tool, res.Content[0])
+	}
+	return text.Text
+}
+
+// An unknown character fails every game command with the character-not-found
+// error (exit 1), and no client is opened.
+func TestCLI_GameUnknownCharacter(t *testing.T) {
+	for _, args := range [][]string{
+		{"game", "waypoint", "--destination", "1", "--add-to-beginning=false", "--clear-other-waypoints=false"},
+		{"game", "open", "contract", "--contract", "1"},
+		{"game", "open", "information", "--target", "1"},
+		{"game", "open", "market-details", "--type", "1"},
+		{"game", "open", "new-mail", "--subject", "s", "--body", "b", "--recipients", "1"},
+	} {
+		t.Run(strings.Join(args[:min(3, len(args))], " "), func(t *testing.T) {
+			args = append(slices.Clone(args), "--character", "999")
+			var opened []int32
+			r := &recordingGameESI{}
+			stdout, stderr, code := exitOf(t, gameOps(r, &opened), args...)
+			if code != 1 || stdout != "" || !strings.Contains(stderr, "for character 999: "+character.ErrNotFound.Error()) {
+				t.Errorf("exit %d stdout %q stderr %q, want 1, nothing and a character-not-found error", code, stdout, stderr)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// Help of the game commands says they change state on EVE's server, opens
+// nothing (HOME is a file, so touching ~/.neat would fail) and shows no
+// placeholder.
+func TestCLI_GameHelp(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.WriteFile(home, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("write HOME file: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"game", "waypoint"}, "this changes the character's active autopilot route"},
+		{[]string{"game", "open", "contract"}, "this changes what's displayed on the character's screen"},
+		{[]string{"game", "open", "information"}, "this changes what's displayed on the character's screen"},
+		{[]string{"game", "open", "market-details"}, "this changes what's displayed on the character's screen"},
+		{[]string{"game", "open", "new-mail"}, "--to-mailing-list"},
+		{[]string{"game", "open"}, "new-mail"},
+		{[]string{"game"}, "waypoint"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, append(slices.Clone(tc.args), "--help")...)
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if !strings.Contains(stdout, tc.want) {
+				t.Errorf("help lacks %q:\n%s", tc.want, stdout)
+			}
+			if strings.Contains(stdout, "{{") {
+				t.Errorf("help shows a placeholder:\n%s", stdout)
+			}
+		})
+	}
+}
+
+// The game operations are all writes.
+func TestMCP_GameOperationsAreWrites(t *testing.T) {
+	var opened []int32
+	ops := gameOps(&recordingGameESI{}, &opened)
+	if len(ops) != 5 {
+		t.Fatalf("%d game operations, want 5", len(ops))
+	}
+	for _, op := range ops {
+		if op.Kind != operation.Write {
+			t.Errorf("%s: kind %v, want Write", op.Name, op.Kind)
+		}
 	}
 }

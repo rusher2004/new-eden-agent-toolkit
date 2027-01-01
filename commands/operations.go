@@ -7,6 +7,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/asset"
+	"github.com/rusher2004/new-eden-agent-toolkit/calendar"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/contact"
@@ -15,12 +16,14 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/factionwarfare"
 	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
 	"github.com/rusher2004/new-eden-agent-toolkit/freelancejob"
+	"github.com/rusher2004/new-eden-agent-toolkit/game"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/loyalty"
+	"github.com/rusher2004/new-eden-agent-toolkit/mail"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/militarycampaign"
@@ -30,6 +33,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/server"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
+	"github.com/rusher2004/new-eden-agent-toolkit/skinr"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
@@ -57,6 +61,7 @@ func Operations(d toolDeps) []operation.Operation {
 	return slices.Concat(
 		accesslist.New(d.openESI, d.store).Operations(),
 		alliance.New(d.openPublicESI, names).Operations(),
+		calendar.New(d.openESI, d.store).Operations(),
 		character.NewAccounts(login, d.store, sso.RemoveCharacter).Operations(),
 		character.NewInfo(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		clone.New(d.openESI, d.store).Operations(),
@@ -66,16 +71,19 @@ func Operations(d toolDeps) []operation.Operation {
 		factionwarfare.New(d.openESI, d.openPublicESI, d.store, names).Operations(),
 		fitting.New(d.openESI, d.store, types).Operations(),
 		freelancejob.New(d.openESI, d.openPublicESI, d.store).Operations(),
+		game.New(d.openESI, d.store).Operations(),
 		incursion.New(d.openPublicESI, names).Operations(),
 		insurance.New(d.openPublicESI, types).Operations(),
 		itemstats.New(d.openPublicESI, types).Operations(),
 		killmail.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		location.New(d.openESI, d.store, types, names).Operations(),
 		loyalty.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
+		mail.New(d.openESI, d.store).Operations(),
 		project.New(d.openESI, d.store, types, names).Operations(),
 		search.New(d.openESI, d.store, types).Operations(),
 		server.New(d.openPublicESI).Operations(),
 		skill.New(d.openESI, d.store).Operations(),
+		skinr.New(d.openESI, d.openPublicESI, d.store, types, d.sde, d.userAgent).Operations(),
 		sovereignty.New(d.openPublicESI, names).Operations(),
 		planet.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		wallet.New(d.openESI, d.store, types).Operations(),
