@@ -11,6 +11,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 )
 
 // Modules whose fitting restrictions say which hulls can cloak and warp, and
@@ -20,38 +21,6 @@ const (
 	covertOpsCloakTypeID        int64 = 11578 // Covert Ops Cloaking Device II
 	interdictionNullifierTypeID int64 = 58919 // Interdiction Nullifier I
 )
-
-// fitList reads a module's fitting restrictions: the ship groups and types
-// it can be fitted to.
-func fitList(attrs map[int64]float64) (groups, types []int64) {
-	for _, a := range sde.AttrCanFitShipGroups {
-		if g := int64(attrs[a]); g != 0 {
-			groups = append(groups, g)
-		}
-	}
-	for _, a := range sde.AttrCanFitShipTypes {
-		if t := int64(attrs[a]); t != 0 {
-			types = append(types, t)
-		}
-	}
-	return groups, types
-}
-
-// fits reports whether a module's fitting restrictions allow a hull.
-type fitRule struct{ groups, types []int64 }
-
-func (f fitRule) allows(typeID, groupID int64) bool {
-	return slices.Contains(f.groups, groupID) || slices.Contains(f.types, typeID)
-}
-
-func (p *planner) fitRule(ctx context.Context, moduleID int64) (fitRule, error) {
-	attrs, err := p.sde.TypeAttributes(ctx, p.ua(), moduleID)
-	if err != nil {
-		return fitRule{}, fmt.Errorf("attributes of module %d: %w", moduleID, err)
-	}
-	g, t := fitList(attrs)
-	return fitRule{g, t}, nil
-}
 
 // --- compare_haul_hulls ---
 
@@ -89,7 +58,7 @@ func AddCompareHaulHulls[C plannerClient, P plannerPublicClient](s *mcpsdk.Serve
 func compareHaulHullsHandler[C plannerClient, P plannerPublicClient](userAgent string, openESI func(ctx context.Context, characterID int32) (C, error), openPublicESI func() P, store plannerConfig, sdeStore plannerSDE) mcpsdk.ToolHandlerFor[CompareHaulHullsInput, CompareHaulHullsOutput] {
 	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in CompareHaulHullsInput) (*mcpsdk.CallToolResult, CompareHaulHullsOutput, error) {
 		p := newPlanner(userAgent, plannerOpener(openESI), plannerPublicOpener(openPublicESI), store, sdeStore)
-		classTypes, err := sdeStore.PublishedTypesInGroups(ctx, p.ua(), hullClassGroups)
+		classTypes, err := sdeStore.PublishedTypesInGroups(ctx, p.ua(), ship.HullClassGroups)
 		if err != nil {
 			return nil, CompareHaulHullsOutput{}, fmt.Errorf("hull classes: %w", err)
 		}
@@ -136,7 +105,7 @@ func compareHaulHullsHandler[C plannerClient, P plannerPublicClient](userAgent s
 				return nil, CompareHaulHullsOutput{}, fmt.Errorf("hull types: %w", err)
 			}
 			for _, id := range want {
-				if b := basics[id]; b.CategoryID != shipCategoryID {
+				if b := basics[id]; b.CategoryID != ship.ShipCategoryID {
 					return nil, CompareHaulHullsOutput{}, fmt.Errorf("%s isn't a ship", b.Name)
 				} else {
 					types = append(types, b)
@@ -159,11 +128,11 @@ func compareHaulHullsHandler[C plannerClient, P plannerPublicClient](userAgent s
 				return nil, CompareHaulHullsOutput{}, err
 			}
 		}
-		cloak, err := p.fitRule(ctx, covertOpsCloakTypeID)
+		cloak, err := ship.ReadFitRule(ctx, p.sde, p.ua(), covertOpsCloakTypeID)
 		if err != nil {
 			return nil, CompareHaulHullsOutput{}, err
 		}
-		nullifier, err := p.fitRule(ctx, interdictionNullifierTypeID)
+		nullifier, err := ship.ReadFitRule(ctx, p.sde, p.ua(), interdictionNullifierTypeID)
 		if err != nil {
 			return nil, CompareHaulHullsOutput{}, err
 		}
@@ -182,7 +151,7 @@ func compareHaulHullsHandler[C plannerClient, P plannerPublicClient](userAgent s
 
 // haulHull gathers one hull's SDE data and describes it, with the pilot's
 // view when skills are given.
-func (p *planner) haulHull(ctx context.Context, t sde.TypeBasic, cloak, nullifier fitRule, skills map[int64]int) (HaulHull, error) {
+func (p *planner) haulHull(ctx context.Context, t sde.TypeBasic, cloak, nullifier ship.FitRule, skills map[int64]int) (HaulHull, error) {
 	typ, _, err := p.sde.Type(ctx, p.ua(), t.TypeID)
 	if err != nil {
 		return HaulHull{}, fmt.Errorf("type %s: %w", t.Name, err)
@@ -203,20 +172,20 @@ func (p *planner) haulHull(ctx context.Context, t sde.TypeBasic, cloak, nullifie
 		capacity = *typ.Capacity
 	}
 	facts := nav.DescribeHull(nav.HullInput{TypeID: t.TypeID, Name: t.Name, GroupID: t.GroupID, GroupName: t.GroupName, MassKg: mass, Attrs: attrs, Effects: effects,
-		CovertCloakFits: cloak.allows(t.TypeID, t.GroupID), NullifierFits: nullifier.allows(t.TypeID, t.GroupID)})
+		CovertCloakFits: cloak.Allows(t.TypeID, t.GroupID), NullifierFits: nullifier.Allows(t.TypeID, t.GroupID)})
 	h := HaulHull{HullFacts: facts, HoldsM3: cargo.Holds(capacity, attrs)}
 	if facts.Jump != nil {
 		h.FuelName = p.typeName(ctx, facts.Jump.FuelTypeID)
 	}
 	if skills != nil {
-		can := nav.Trained(skills, requiredSkills(attrs))
+		can := nav.Trained(skills, ship.RequiredSkills(attrs))
 		h.PilotCanFly = &can
 		if facts.Jump != nil {
-			drive, err := p.jumpDrive(ctx, t.TypeID)
+			drive, err := ship.JumpDrive(ctx, p.sde, p.ua(), t.TypeID)
 			if err != nil {
 				return HaulHull{}, err
 			}
-			js := nav.JumpSkills{JumpDriveCalibration: skills[skillJumpDriveCalibration], JumpFuelConservation: skills[skillJumpFuelConservation], JumpFreighters: skills[skillJumpFreighters]}
+			js := nav.JumpSkills{JumpDriveCalibration: skills[ship.SkillJumpDriveCalibration], JumpFuelConservation: skills[ship.SkillJumpFuelConservation], JumpFreighters: skills[ship.SkillJumpFreighters]}
 			h.PilotRangeLY, h.PilotFuelPerLY = nav.JumpRange(drive, js), nav.FuelPerLY(drive, js)
 		}
 	}

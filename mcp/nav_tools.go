@@ -16,33 +16,10 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 )
-
-// cargoFuelBayAttr is a hull's fuel bay capacity (specialFuelBayCapacity).
-const cargoFuelBayAttr int64 = 1549
-
-// Jump skill type IDs (verified against the SDE 2026-11-18).
-const (
-	skillJumpDriveCalibration int64 = 21611
-	skillJumpFuelConservation int64 = 21610
-	skillJumpFreighters       int64 = 29029
-)
-
-// jumpDrive reads a hull's jump drive from SDE dogma.
-func (p *planner) jumpDrive(ctx context.Context, shipTypeID int64) (nav.JumpDrive, error) {
-	attrs, err := p.sde.TypeAttributes(ctx, p.ua(), shipTypeID)
-	if err != nil {
-		return nav.JumpDrive{}, err
-	}
-	return nav.JumpDrive{
-		ShipTypeID: shipTypeID, ShipName: p.typeName(ctx, shipTypeID),
-		BaseRangeLY: attrs[sde.AttrJumpDriveRange], FuelPerLY: attrs[sde.AttrJumpDriveConsumption],
-		FuelTypeID: int64(attrs[sde.AttrJumpDriveConsumptionType]), SkillBonusPerLevel: attrs[sde.AttrJumpFreighterFuelBonus],
-		FatigueMultiplier: attrs[sde.AttrJumpFatigueMultiplier],
-	}, nil
-}
 
 // routePrefs resolves saved preferences into system sets, fetching
 // sovereignty, contacts, incursions and recent kills only when needed.
@@ -254,17 +231,17 @@ func saveHaulProfileHandler[C plannerClient, P plannerPublicClient](userAgent st
 			return nil, config.HaulProfile{}, fmt.Errorf("save haul profile: name is required")
 		}
 		if in.ShipItemID != 0 {
-			resolved, err := p.resolveShip(ctx, ShipSpec{ShipItemID: in.ShipItemID, OwnerID: in.ShipOwnerID}, int32(in.PilotID))
+			resolved, err := p.ships().Resolve(ctx, ship.Spec{ShipItemID: in.ShipItemID, OwnerID: in.ShipOwnerID}, int32(in.PilotID))
 			if err != nil {
 				return nil, config.HaulProfile{}, fmt.Errorf("save haul profile: %w", err)
 			}
 			if in.Ship == "" {
-				in.Ship = resolved.hullName
-			} else if !strings.EqualFold(strings.TrimSpace(in.Ship), resolved.hullName) {
-				return nil, config.HaulProfile{}, fmt.Errorf("save haul profile: ship %q doesn't match shipItemId %d, which is a %s", in.Ship, in.ShipItemID, resolved.hullName)
+				in.Ship = resolved.HullName
+			} else if !strings.EqualFold(strings.TrimSpace(in.Ship), resolved.HullName) {
+				return nil, config.HaulProfile{}, fmt.Errorf("save haul profile: ship %q doesn't match shipItemId %d, which is a %s", in.Ship, in.ShipItemID, resolved.HullName)
 			}
 			if in.HoldM3 <= 0 {
-				_, f, err := p.shipHold(ctx, resolved, int32(in.PilotID))
+				_, f, err := p.ships().Hold(ctx, resolved, int32(in.PilotID))
 				if err != nil {
 					return nil, config.HaulProfile{}, fmt.Errorf("save haul profile: %w", err)
 				}
@@ -412,7 +389,7 @@ func structurePlaces(cfg config.Config) []nav.Place {
 }
 
 func (p *planner) planRoute(ctx context.Context, prof config.HaulProfile, from, to int64, pinned []int64, prefOverride *config.RoutePrefs) (PlanJumpRouteOutput, *nav.RouteGraph, nav.RouteRequest, error) {
-	drive, err := p.jumpDrive(ctx, prof.ShipTypeID)
+	drive, err := ship.JumpDrive(ctx, p.sde, p.ua(), prof.ShipTypeID)
 	if err != nil {
 		return PlanJumpRouteOutput{}, nil, nav.RouteRequest{}, err
 	}
@@ -441,7 +418,7 @@ func (p *planner) planRoute(ctx context.Context, prof config.HaulProfile, from, 
 		return PlanJumpRouteOutput{}, nil, nav.RouteRequest{}, err
 	}
 	req := nav.RouteRequest{From: from, To: to, Drive: drive, Prefs: prefs, CanUseHighsec: attrs[nav.AttrDisallowInHighSec] == 0,
-		Skills: nav.JumpSkills{JumpDriveCalibration: s[skillJumpDriveCalibration], JumpFuelConservation: s[skillJumpFuelConservation], JumpFreighters: s[skillJumpFreighters]}}
+		Skills: nav.JumpSkills{JumpDriveCalibration: s[ship.SkillJumpDriveCalibration], JumpFuelConservation: s[ship.SkillJumpFuelConservation], JumpFreighters: s[ship.SkillJumpFreighters]}}
 	out := PlanJumpRouteOutput{Ship: drive.ShipName, RangeLY: nav.JumpRange(drive, req.Skills), FuelPerLY: nav.FuelPerLY(drive, req.Skills), FuelName: b[drive.FuelTypeID].Name, Notes: notes}
 	if len(pinned) > 0 {
 		rt, err := g.ValidateRoute(req, pinned)
@@ -475,7 +452,7 @@ func (p *planner) planRoute(ctx context.Context, prof config.HaulProfile, from, 
 	for _, rt := range out.Routes {
 		out.Checks = append(out.Checks, RouteChecks{
 			Landings: nav.CheckLandings(g, rt, group, places),
-			Fuel:     nav.FuelFit(rt.Fuel, attrs[cargoFuelBayAttr], b[drive.FuelTypeID].Volume),
+			Fuel:     nav.FuelFit(rt.Fuel, attrs[ship.CargoFuelBayAttr], b[drive.FuelTypeID].Volume),
 		})
 	}
 	return out, g, req, nil

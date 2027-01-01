@@ -16,6 +16,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
@@ -348,6 +349,10 @@ func (p *planner) resolveType(ctx context.Context, name string) (int64, error) {
 }
 
 func (p *planner) ua() string { return p.userAgent }
+
+// ships returns the ship service over the planner's sources, for the
+// planners that read an owned ship or work out a hold.
+func (p *planner) ships() *ship.Service { return ship.New(p.esi, p.store, p.sde, p.userAgent) }
 
 // esi opens a character's authenticated ESI client. The opener's error
 // already says which character, so it is returned as is.

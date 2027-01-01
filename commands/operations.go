@@ -37,6 +37,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/server"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/skinr"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
@@ -90,6 +91,7 @@ func Operations(d toolDeps) []operation.Operation {
 		project.New(d.openESI, d.store, types, names).Operations(),
 		route.New(d.openPublicESI, names).Operations(),
 		search.New(d.openESI, d.store, types).Operations(),
+		ship.New(d.openESI, d.store, d.sde, d.userAgent).Operations(),
 		server.New(d.openPublicESI).Operations(),
 		skill.New(d.openESI, d.store).Operations(),
 		skinr.New(d.openESI, d.openPublicESI, d.store, types, d.sde, d.userAgent).Operations(),

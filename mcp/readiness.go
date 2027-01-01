@@ -13,44 +13,11 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 )
 
 // now is overridable in tests.
 var now = time.Now
-
-// hullClassGroups are the ship groups list_character_capabilities and
-// get_logistics_overview report flyable hulls for, and compare_haul_hulls
-// compares by default: the ones that matter when moving cargo, capitals and
-// fleets. This picks what to show, not a game rule.
-var hullClassGroups = []int64{
-	28,   // Hauler
-	902,  // Jump Freighter
-	513,  // Freighter
-	380,  // Deep Space Transport
-	1202, // Blockade Runner
-	941,  // Industrial Command Ship
-	4902, // Expedition Command Ship
-	883,  // Capital Industrial Ship
-	898,  // Black Ops
-	547,  // Carrier
-	5120, // Command Carrier
-	485,  // Dreadnought
-	4594, // Lancer Dreadnought
-	1538, // Force Auxiliary
-	659,  // Supercarrier
-	30,   // Titan
-}
-
-// requiredSkills reads a type's required skills from its dogma attributes.
-func requiredSkills(attrs map[int64]float64) []nav.SkillReq {
-	var out []nav.SkillReq
-	for _, pair := range sde.AttrRequiredSkills {
-		if id := int64(attrs[pair[0]]); id != 0 {
-			out = append(out, nav.SkillReq{SkillID: id, Level: int(attrs[pair[1]])})
-		}
-	}
-	return out
-}
 
 // hulls turns SDE types into hulls with their required skills.
 func (p *planner) hulls(ctx context.Context, types []sde.TypeBasic) ([]nav.Hull, error) {
@@ -60,7 +27,7 @@ func (p *planner) hulls(ctx context.Context, types []sde.TypeBasic) ([]nav.Hull,
 		if err != nil {
 			return nil, fmt.Errorf("attributes of %s: %w", t.Name, err)
 		}
-		out = append(out, nav.Hull{TypeID: t.TypeID, Name: t.Name, GroupID: t.GroupID, Requires: requiredSkills(attrs)})
+		out = append(out, nav.Hull{TypeID: t.TypeID, Name: t.Name, GroupID: t.GroupID, Requires: ship.RequiredSkills(attrs)})
 	}
 	return out, nil
 }
@@ -72,7 +39,7 @@ func (p *planner) moduleAbility(ctx context.Context, kind, variant string, modul
 	if err != nil {
 		return nav.Ability{}, fmt.Errorf("attributes of module %d: %w", moduleID, err)
 	}
-	groups, types := fitList(attrs)
+	groups, types := ship.FitList(attrs)
 	inGroups, err := p.sde.PublishedTypesInGroups(ctx, p.ua(), groups)
 	if err != nil {
 		return nav.Ability{}, fmt.Errorf("hulls that module %d fits by group: %w", moduleID, err)
@@ -95,7 +62,7 @@ func (p *planner) moduleAbility(ctx context.Context, kind, variant string, modul
 	if err != nil {
 		return nav.Ability{}, fmt.Errorf("hulls for module %d: %w", moduleID, err)
 	}
-	return nav.Ability{Kind: kind, Variant: variant, Module: p.typeName(ctx, moduleID), Requires: requiredSkills(attrs), Hulls: hulls}, nil
+	return nav.Ability{Kind: kind, Variant: variant, Module: p.typeName(ctx, moduleID), Requires: ship.RequiredSkills(attrs), Hulls: hulls}, nil
 }
 
 // abilityCatalog lists every cyno, bridge and conduit ability, built from
@@ -136,14 +103,7 @@ func (p *planner) abilityCatalog(ctx context.Context) ([]nav.Ability, error) {
 
 // skillLabel names a skill requirement, such as "Cynosural Field Theory V".
 func (p *planner) skillLabel(ctx context.Context, r nav.SkillReq) string {
-	return fmt.Sprintf("%s %s", p.typeName(ctx, r.SkillID), romanLevel(r.Level))
-}
-
-func romanLevel(l int) string {
-	if l >= 1 && l <= 5 {
-		return []string{"I", "II", "III", "IV", "V"}[l-1]
-	}
-	return fmt.Sprint(l)
+	return ship.SkillLabel(p.typeName(ctx, r.SkillID), r)
 }
 
 // targetCharacters is the characters a tool runs for: the ones asked for,
@@ -231,7 +191,7 @@ func listCharacterCapabilitiesHandler[C plannerClient, P plannerPublicClient](us
 		if err != nil {
 			return nil, ListCharacterCapabilitiesOutput{}, fmt.Errorf("ability catalog: %w", err)
 		}
-		classTypes, err := sdeStore.PublishedTypesInGroups(ctx, p.ua(), hullClassGroups)
+		classTypes, err := sdeStore.PublishedTypesInGroups(ctx, p.ua(), ship.HullClassGroups)
 		if err != nil {
 			return nil, ListCharacterCapabilitiesOutput{}, fmt.Errorf("hull classes: %w", err)
 		}
@@ -266,7 +226,7 @@ func listCharacterCapabilitiesHandler[C plannerClient, P plannerPublicClient](us
 			for _, h := range nav.FlyableHulls(skills, classHulls) {
 				byGroup[h.GroupID] = append(byGroup[h.GroupID], h.Name)
 			}
-			for _, g := range hullClassGroups {
+			for _, g := range ship.HullClassGroups {
 				if len(byGroup[g]) > 0 {
 					cc.Hulls = append(cc.Hulls, HullClass{Class: groupName[g], Hulls: byGroup[g]})
 				}

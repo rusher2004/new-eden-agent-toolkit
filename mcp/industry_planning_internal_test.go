@@ -27,7 +27,7 @@ func industryTestEnv(t *testing.T) (*config.Store, *planner) {
 	if err := store.Save(config.Config{Characters: []config.Character{{ID: testPilot, Name: "Test Pilot"}}}); err != nil {
 		t.Fatal(err)
 	}
-	sdeStore := sdetest.NewStore(t, "testdata/industry_fixture.sql")
+	sdeStore := sdetest.NewStore(t, sdetest.Fixture("industry"))
 	openESI, openPublicESI := noESI()
 	return store, newPlanner("test", openESI, openPublicESI, store, sdeStore)
 }

@@ -12,10 +12,8 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/asset"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 )
-
-// shipCategoryID is the SDE category of ships.
-const shipCategoryID = 6
 
 // cynoClass is the class list_haul_ships gives a ship that's in none of the
 // hull classes but has a cyno generator fitted.
@@ -116,7 +114,7 @@ func listHaulShipsHandler[C plannerClient, P plannerPublicClient](userAgent stri
 		}
 		p := newPlanner(userAgent, plannerOpener(openESI), plannerPublicOpener(openPublicESI), store, sdeStore)
 
-		classTypes, err := sdeStore.PublishedTypesInGroups(ctx, p.ua(), hullClassGroups)
+		classTypes, err := sdeStore.PublishedTypesInGroups(ctx, p.ua(), ship.HullClassGroups)
 		if err != nil {
 			return nil, ListHaulShipsOutput{}, fmt.Errorf("hull classes: %w", err)
 		}
@@ -133,7 +131,7 @@ func listHaulShipsHandler[C plannerClient, P plannerPublicClient](userAgent stri
 			}
 			if !known {
 				var names []string
-				for _, g := range hullClassGroups {
+				for _, g := range ship.HullClassGroups {
 					if n := className[g]; n != "" {
 						names = append(names, n)
 					}
@@ -143,7 +141,7 @@ func listHaulShipsHandler[C plannerClient, P plannerPublicClient](userAgent stri
 			want[c] = true
 		}
 		generators := map[int64]bool{}
-		for _, g := range cynoGenerators {
+		for _, g := range ship.CynoGenerators {
 			generators[g] = true
 		}
 
@@ -219,14 +217,14 @@ func (p *planner) haulShips(ctx context.Context, cfg config.Config, o haulShipOw
 	}
 	fitted := map[int64][]int64{} // ship item ID -> fitted module types
 	for _, a := range o.assets {
-		if isFittedFlag(a.LocationFlag) && basics[a.TypeID].CategoryID != chargeCategoryID {
+		if ship.IsFittedFlag(a.LocationFlag) && basics[a.TypeID].CategoryID != ship.ChargeCategoryID {
 			fitted[a.LocationID] = append(fitted[a.LocationID], a.TypeID)
 		}
 	}
 
 	for _, a := range o.assets {
 		b := basics[a.TypeID]
-		if !a.IsSingleton || b.CategoryID != shipCategoryID {
+		if !a.IsSingleton || b.CategoryID != ship.ShipCategoryID {
 			continue
 		}
 		s := HaulShip{OwnerID: o.id, Owner: o.name, ItemID: a.ItemID, Type: b.Name, Class: className[b.GroupID]}
@@ -308,10 +306,10 @@ func (p *planner) haulShips(ctx context.Context, cfg config.Config, o haulShipOw
 	}
 
 	order := map[string]int{}
-	for i, g := range hullClassGroups {
+	for i, g := range ship.HullClassGroups {
 		order[className[g]] = i
 	}
-	order[cynoClass] = len(hullClassGroups)
+	order[cynoClass] = len(ship.HullClassGroups)
 	sort.SliceStable(ships, func(i, j int) bool {
 		if order[ships[i].Class] != order[ships[j].Class] {
 			return order[ships[i].Class] < order[ships[j].Class]

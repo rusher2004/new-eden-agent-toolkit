@@ -16,6 +16,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde/sdetest"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 )
 
@@ -34,7 +35,7 @@ func readinessEnv(t *testing.T) (*config.Store, *planner) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	sdeStore := sdetest.NewStore(t, "testdata/industry_fixture.sql", "testdata/readiness_fixture.sql")
+	sdeStore := sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"))
 	openESI, openPublicESI := noESI()
 	return store, newPlanner("test", openESI, openPublicESI, store, sdeStore)
 }
@@ -49,7 +50,7 @@ func requirementsOf(t *testing.T, p *planner, extra map[int64]int64, typeIDs ...
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, r := range requiredSkills(attrs) {
+		for _, r := range ship.RequiredSkills(attrs) {
 			levels[r.SkillID] = max(levels[r.SkillID], int64(r.Level))
 		}
 	}

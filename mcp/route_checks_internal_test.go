@@ -31,7 +31,7 @@ func routeChecksEnv(t *testing.T) (*config.Store, *planner) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	s := sdetest.NewStore(t, "testdata/industry_fixture.sql", "testdata/readiness_fixture.sql")
+	s := sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"))
 	return store, newPlanner("test", openFakeESI(fakeIndustryESI()), openFakePublicESI(fakeIndustryESI()), store, s)
 }
 

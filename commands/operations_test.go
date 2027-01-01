@@ -24,7 +24,7 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 	want := []string{
 		"add_character", "add_character_contacts", "compare_trade_hubs", "create_character_fitting", "create_character_mail_label", "create_fleet_squad",
 		"create_fleet_wing", "delete_character_fitting", "delete_character_mail", "delete_character_mail_label", "delete_facility_profile", "delete_fleet_squad",
-		"delete_fleet_wing", "delete_hub_profile", "delete_structure", "get_access_list", "get_alliance", "get_alliance_icons", "get_asset_locations", "get_asset_names",
+		"delete_fleet_wing", "delete_hub_profile", "delete_structure", "estimate_cyno", "estimate_ship_hold", "get_access_list", "get_alliance", "get_alliance_icons", "get_asset_locations", "get_asset_names",
 		"get_calendar_event", "get_character", "get_character_affiliations", "get_character_attributes", "get_character_clones", "get_character_cspa_cost",
 		"get_character_fatigue", "get_character_fleet", "get_character_freelance_job_participation", "get_character_fw_stats", "get_character_location",
 		"get_character_mail", "get_character_mail_labels", "get_character_mercenary_den", "get_character_military_campaign_objective_participation",

@@ -57,8 +57,10 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
 	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde/sdetest"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/server"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/skinr"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
@@ -683,6 +685,41 @@ func (fakePublicESI) Route(_ context.Context, origin, destination int64, _ []int
 	return []int64{origin, destination}, nil
 }
 
+// shipMember is a character who owns an Ark (item 500) with two Expanded
+// Cargohold IIs fitted and 100 Liquid Ozone in its hold.
+type shipMember struct{ fakeMemberESI }
+
+func (shipMember) Assets(context.Context, int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
+	item := func(id, typeID, location int64, flag string, quantity int64, singleton bool) esiapi.CharactersCharacterIdAssetsGetInner {
+		return esiapi.CharactersCharacterIdAssetsGetInner{ItemId: id, TypeId: typeID, LocationId: location, LocationFlag: flag, Quantity: quantity, IsSingleton: singleton}
+	}
+	return []esiapi.CharactersCharacterIdAssetsGetInner{
+		item(500, 28850, 60003760, "Hangar", 1, true),
+		item(501, 1319, 500, "LoSlot0", 1, true),
+		item(502, 1319, 500, "LoSlot1", 1, true),
+		item(503, 16273, 500, "Cargo", 100, false),
+	}, 1, nil
+}
+
+// shipOps builds the ship operations over a fixture SDE and a character who
+// owns an Ark, recording which characters' clients were opened.
+func shipOps(t *testing.T) (ops []operation.Operation, opened *[]int32) {
+	t.Helper()
+	opened = new([]int32)
+	store := sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("dogma"))
+	open := func(_ context.Context, id int32) (shipMember, error) {
+		*opened = append(*opened, id)
+		return shipMember{}, nil
+	}
+	// The asset operations are here only so the item ID's text can name
+	// list_location_assets and list_assets.
+	return slices.Concat(
+		ship.New(open, onePilot{}, store, "test-agent").Operations(),
+		logistics.New(open, onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
+		asset.New(open, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+	), opened
+}
+
 // inventoryMember is a character whose assets sit at station 60003760: a
 // Rifter in its hangar and ten thousand Tritanium in the Rifter's cargo hold,
 // and for a corporation one more Rifter.
@@ -1133,6 +1170,8 @@ func TestCLI_MarketOrderHistoryOwnerSelection(t *testing.T) {
 func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
 	public := func() fakePublicESI { return fakePublicESI{} }
+	shipParityOps := ship.New(func(context.Context, int32) (shipMember, error) { return shipMember{}, nil }, onePilot{},
+		sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("dogma")), "test-agent").Operations()
 	ops := slices.Concat(
 		alliance.New(public, numberedNames{}).Operations(),
 		planet.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -1168,6 +1207,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		mining.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		build.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		route.New(public, numberedNames{}).Operations(),
+		shipParityOps,
 		logistics.New(func(context.Context, int32) (inventoryMember, error) { return inventoryMember{}, nil },
 			onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
@@ -1401,6 +1441,12 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"logistics inventory --location 60003760 --character-ids 7 --corporation 98000001 --character 7", "list_location_assets",
 			map[string]any{"locationId": 60003760, "characterIds": []int32{7}, "corporationId": 98000001, "corporationCharacterId": 7},
 			`"owner":"corporation 98000001"`},
+		{"ship estimate-hold --ship-type Venture --pilot 7", "estimate_ship_hold", map[string]any{"shipType": "Venture", "pilotId": 7},
+			`"pilot":"Test Pilot","ship":"Venture"`},
+		{"ship estimate-hold --ship-item 500 --owner 7", "estimate_ship_hold", map[string]any{"shipItemId": 500, "ownerId": 7},
+			`"shipName":"ship [500]"`},
+		{"ship estimate-cyno --ship-type Venture --lighter 7 --cyno industrial --lights 2", "estimate_cyno",
+			map[string]any{"shipType": "Venture", "lighterId": 7, "cyno": "industrial", "lights": 2}, `"missingSkills":["Cynosural Field Theory I"]`},
 		{"mercenary-den list --character 7", "list_character_mercenary_dens", map[string]any{"characterId": 7}, `"planetName":"planet 40000001"`},
 		{"mercenary-den get --character 7 --mercenary-den 1001", "get_character_mercenary_den",
 			map[string]any{"characterId": 7, "mercenaryDenId": 1001}, `"typeName":"type 85230"`},
@@ -1803,9 +1849,15 @@ func TestMCPTextHasNoPlaceholdersOrCommands(t *testing.T) {
 // allowedUntilMigrated lists the MCP tools whose names a CLI command's help
 // still mentions because the tool has not moved to the CLI yet (its name stays
 // literal in the text of a moved tool). The key is the tool, the value the
-// command whose help mentions it. Every area task deletes the entries its move
-// clears; an entry that no longer appears in help fails the test.
-var allowedUntilMigrated = map[string]string{}
+// commands whose help mention it (a shared input can name it in several). Every
+// area task deletes the entries its move clears; a command listed for a tool
+// whose help no longer names it fails the test.
+var allowedUntilMigrated = map[string][]string{
+	// ShipSpec's item ID names the tools that list a player's ships until
+	// haul and logistics move.
+	"list_haul_ships":        {"neat ship estimate-hold", "neat ship estimate-cyno"},
+	"get_logistics_overview": {"neat ship estimate-hold", "neat ship estimate-cyno"},
+}
 
 // What the CLI's help says never names an MCP tool, migrated or not, and no
 // placeholder reaches it: checked on the help of every command of the real
@@ -1860,7 +1912,7 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 		}
 	}
 
-	mentioned := map[string]bool{}
+	mentioned := map[[2]string]bool{}
 	for _, path := range paths {
 		command := strings.Join(append([]string{"neat"}, path...), " ")
 		t.Run(command, func(t *testing.T) {
@@ -1877,19 +1929,23 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 				t.Errorf("help shows an unrendered placeholder:\n%s", stdout)
 			}
 			for _, name := range toolNamesIn(stdout, names) {
-				if want, ok := allowedUntilMigrated[name]; ok && want == command {
-					mentioned[name] = true
+				if commands, ok := allowedUntilMigrated[name]; ok && slices.Contains(commands, command) {
+					mentioned[[2]string{name, command}] = true
 					continue
 				}
 				t.Errorf("help names the tool %s:\n%s", name, stdout)
 			}
 		})
 	}
-	for name, command := range allowedUntilMigrated {
+	for name, commands := range allowedUntilMigrated {
 		if !names[name] {
 			t.Errorf("allowedUntilMigrated lists %s, which is not a tool", name)
-		} else if !mentioned[name] {
-			t.Errorf("allowedUntilMigrated lists %s for %q, whose help no longer names it: delete the entry", name, command)
+			continue
+		}
+		for _, command := range commands {
+			if !mentioned[[2]string{name, command}] {
+				t.Errorf("allowedUntilMigrated lists %s for %q, whose help no longer names it: delete the entry", name, command)
+			}
 		}
 	}
 }
@@ -2570,6 +2626,81 @@ func TestCLI_InventoryNeedsALocationAndAKnownCharacter(t *testing.T) {
 	}
 	if len(*opened) != 0 {
 		t.Errorf("opened clients for %v, want none", *opened)
+	}
+}
+
+// ship estimate-hold: --ship-item reads the ship from its owner's assets and
+// wins over --ship-type and --modules, which are then ignored even when they
+// name nothing real, exactly as the MCP tool does; no error is added for the
+// conflict.
+func TestCLI_ShipItemWinsOverShipTypeAndModules(t *testing.T) {
+	ops, opened := shipOps(t)
+	got := throughCLI(t, cli.DefaultTable(), ops, "ship", "estimate-hold", "--ship-item", "500", "--owner", "7",
+		"--ship-type", "Rhea", "--modules", "Nope")
+	for _, want := range []string{`"ship":"Ark"`, `"shipName":"ship [500]"`, `"modules":["Expanded Cargohold II","Expanded Cargohold II"]`, `"cargoUsedM3":40`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output %s lacks %s", got, want)
+		}
+	}
+	// One client for the owner's assets and one for the pilot's skills, the
+	// owner being the pilot.
+	if !slices.Equal(*opened, []int32{7, 7}) {
+		t.Errorf("opened clients for %v, want the owner's only", *opened)
+	}
+}
+
+// --modules is repeatable: each flag is one module by name, in order, and a
+// name with spaces stays one module.
+func TestCLI_ShipModulesRepeat(t *testing.T) {
+	ops, opened := shipOps(t)
+	got := throughCLI(t, cli.DefaultTable(), ops, "ship", "estimate-hold", "--ship-type", "Venture",
+		"--modules", "Expanded Cargohold II", "--modules", "Small Cargohold Optimization I")
+	if !strings.Contains(got, `"modules":["Expanded Cargohold II","Small Cargohold Optimization I"]`) {
+		t.Errorf("output %s lacks both modules in order", got)
+	}
+	if len(*opened) != 0 {
+		t.Errorf("opened clients for %v, want none for an untrained pilot", *opened)
+	}
+}
+
+// ship estimate-cyno lists the skill the lighter lacks and says the generator
+// doesn't fit a hull that can't carry it.
+func TestCLI_ShipEstimateCynoMissingSkill(t *testing.T) {
+	ops, _ := shipOps(t)
+	got := throughCLI(t, cli.DefaultTable(), ops, "ship", "estimate-cyno", "--ship-type", "Ark", "--lighter", "7", "--cyno", "industrial")
+	for _, want := range []string{`"missingSkills":["Cynosural Field Theory I"]`, `"generatorDoesntFit":true`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output %s lacks %s", got, want)
+		}
+	}
+}
+
+// What is wrong with a ship's input is a usage error (exit 2) before a
+// character's client is opened, whichever ship command finds it.
+func TestCLI_ShipUsageErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"hold: no ship", []string{"ship", "estimate-hold"}, "give shipItemId, or shipType with its modules"},
+		{"hold: modules alone", []string{"ship", "estimate-hold", "--modules", "Expanded Cargohold II"}, "give shipItemId, or shipType with its modules"},
+		{"hold: item without an owner or pilot", []string{"ship", "estimate-hold", "--ship-item", "500"}, "needs ownerId or a pilot"},
+		{"hold: unknown module", []string{"ship", "estimate-hold", "--ship-type", "Venture", "--modules", "Nope"}, "unknown type"},
+		{"cyno: unknown kind", []string{"ship", "estimate-cyno", "--ship-type", "Venture", "--lighter", "7", "--cyno", "big"}, "cyno must be standard, industrial or covert, not"},
+		{"cyno: no lighter", []string{"ship", "estimate-cyno", "--ship-type", "Venture", "--cyno", "industrial"}, "--lighter"},
+		{"cyno: no kind", []string{"ship", "estimate-cyno", "--ship-type", "Venture", "--lighter", "7"}, "--cyno"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, opened := shipOps(t)
+			stdout, stderr, code := exitOf(t, ops, tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want 2, nothing and %q", code, stdout, stderr, tc.want)
+			}
+			if len(*opened) != 0 {
+				t.Errorf("opened clients for %v, want none", *opened)
+			}
+		})
 	}
 }
 

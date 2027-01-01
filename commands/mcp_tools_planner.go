@@ -28,8 +28,6 @@ func addLogisticsReadinessTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddListJumpClones(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
 	mcp.AddListHaulShips(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
 	mcp.AddCompareHaulHulls(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddEstimateShipHold(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddEstimateCyno(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
 }
 
 // addIndustryPlanningTools registers the facility profile and industry

@@ -187,6 +187,9 @@ func DefaultTable() Table {
 
 			"list_location_assets": {Path: []string{"logistics", "inventory"}, Flags: map[string]string{"corporationCharacterId": "character"}},
 
+			"estimate_ship_hold": {Path: []string{"ship", "estimate-hold"}},
+			"estimate_cyno":      {Path: []string{"ship", "estimate-cyno"}},
+
 			"get_character_mercenary_den":        {Path: []string{"mercenary-den", "get"}},
 			"get_mercenary_tactical_operation":   {Path: []string{"mercenary-den", "operation"}},
 			"list_character_mercenary_dens":      {Path: []string{"mercenary-den", "list"}},
@@ -374,6 +377,7 @@ func DefaultTable() Table {
 			"search":                      "find characters, corporations, systems, items and more by name",
 			"server":                      "whether the game server is up and how many pilots are online, and ESI's own status, changelog, names and compatibility dates",
 			"server esi":                  "ESI's own status, changelog, names and compatibility dates",
+			"ship":                        "a ship's fitted holds, warp speed and jump range for a pilot, and what lighting cynos with it takes",
 			"skinr":                       "SKINRs (ship skins): a character's licenses, one SKINR's design and the Paragon Hub listings",
 			"skill":                       "a character's trained skills, neural attributes and skill training queue",
 			"sovereignty":                 "active sovereignty campaigns and every system's sovereignty claim",

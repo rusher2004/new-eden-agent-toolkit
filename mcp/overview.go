@@ -17,6 +17,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 )
 
@@ -209,7 +210,7 @@ func getLogisticsOverviewHandler[C overviewClient, P plannerPublicClient](userAg
 		if err != nil {
 			return nil, GetLogisticsOverviewOutput{}, err
 		}
-		classTypes, err := sdeStore.PublishedTypesInGroups(ctx, p.ua(), hullClassGroups)
+		classTypes, err := sdeStore.PublishedTypesInGroups(ctx, p.ua(), ship.HullClassGroups)
 		if err != nil {
 			return nil, GetLogisticsOverviewOutput{}, fmt.Errorf("hull classes: %w", err)
 		}
@@ -284,7 +285,7 @@ func getLogisticsOverviewHandler[C overviewClient, P plannerPublicClient](userAg
 				for _, h := range nav.FlyableHulls(skills, classHulls) {
 					byGroup[h.GroupID] = append(byGroup[h.GroupID], h.Name)
 				}
-				for _, g := range hullClassGroups {
+				for _, g := range ship.HullClassGroups {
 					if len(byGroup[g]) > 0 {
 						oc.Hulls = append(oc.Hulls, HullClass{Class: groupName[g], Hulls: byGroup[g]})
 					}
