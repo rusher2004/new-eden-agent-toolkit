@@ -7,14 +7,14 @@ import (
 	"fmt"
 )
 
-// TypeDogmaAttribute mirrors mcp/dogma.go's DynamicItemAttribute shape, as
-// its own sde-owned type -- sde/ does not import mcp/.
+// TypeDogmaAttribute mirrors itemstats/'s DynamicItemAttribute shape, as
+// its own sde-owned type -- sde/ does not import itemstats/.
 type TypeDogmaAttribute struct {
 	AttributeID int64
 	Value       float64
 }
 
-// TypeDogmaEffect mirrors mcp/dogma.go's DynamicItemEffect shape.
+// TypeDogmaEffect mirrors itemstats/'s DynamicItemEffect shape.
 type TypeDogmaEffect struct {
 	EffectID  int64
 	IsDefault bool

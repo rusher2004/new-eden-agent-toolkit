@@ -37,6 +37,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/factionwarfare"
 	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
+	"github.com/rusher2004/new-eden-agent-toolkit/fleet"
 	"github.com/rusher2004/new-eden-agent-toolkit/freelancejob"
 	"github.com/rusher2004/new-eden-agent-toolkit/game"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
@@ -5202,5 +5203,469 @@ func TestMCP_GameOperationsAreWrites(t *testing.T) {
 		if op.Kind != operation.Write {
 			t.Errorf("%s: kind %v, want Write", op.Name, op.Kind)
 		}
+	}
+}
+
+// recordingFleetESI answers the fleet calls and records every call, with its
+// arguments, in order (through recordingMailESI's recorder); err, when set, is
+// every call's failure.
+type recordingFleetESI struct {
+	recordingMailESI
+	err error
+}
+
+func (r *recordingFleetESI) CharacterFleet(context.Context) (*esiapi.CharactersCharacterIdFleetGet, error) {
+	r.record("CharacterFleet")
+	return &esiapi.CharactersCharacterIdFleetGet{FleetId: 1000, FleetBossId: 100, Role: "fleet_commander", SquadId: 10, WingId: 20}, r.err
+}
+
+func (r *recordingFleetESI) FleetInfo(_ context.Context, fleetID int64) (*esiapi.FleetsFleetIdGet, error) {
+	r.record("FleetInfo", fleetID)
+	return &esiapi.FleetsFleetIdGet{IsFreeMove: true, Motd: "Form up"}, r.err
+}
+
+func (r *recordingFleetESI) UpdateFleet(_ context.Context, fleetID int64, isFreeMove *bool, motd *string) error {
+	r.record("UpdateFleet", fleetID, isFreeMove, motd)
+	return r.err
+}
+
+func (r *recordingFleetESI) FleetMembers(_ context.Context, fleetID int64) ([]esiapi.FleetsFleetIdMembersGetInner, error) {
+	r.record("FleetMembers", fleetID)
+	station := int64(60003760)
+	return []esiapi.FleetsFleetIdMembersGetInner{
+		{CharacterId: 100, Role: "squad_member", ShipTypeId: 587, SolarSystemId: 30000142, StationId: &station},
+		{CharacterId: 101, Role: "fleet_commander", ShipTypeId: 999, SolarSystemId: 30000999},
+	}, r.err
+}
+
+func (r *recordingFleetESI) InviteFleetMember(_ context.Context, fleetID, characterID int64, role string, wingID, squadID *int64) error {
+	r.record("InviteFleetMember", fleetID, characterID, role, wingID, squadID)
+	return r.err
+}
+
+func (r *recordingFleetESI) MoveFleetMember(_ context.Context, fleetID, memberID int64, role string, wingID, squadID *int64) error {
+	r.record("MoveFleetMember", fleetID, memberID, role, wingID, squadID)
+	return r.err
+}
+
+func (r *recordingFleetESI) KickFleetMember(_ context.Context, fleetID, memberID int64) error {
+	r.record("KickFleetMember", fleetID, memberID)
+	return r.err
+}
+
+func (r *recordingFleetESI) FleetWings(_ context.Context, fleetID int64) ([]esiapi.FleetsFleetIdWingsGetInner, error) {
+	r.record("FleetWings", fleetID)
+	return []esiapi.FleetsFleetIdWingsGetInner{
+		{Id: 20, Name: "Wing One", Squads: []esiapi.FleetsFleetIdWingsGetInnerSquadsInner{{Id: 10, Name: "Squad One"}, {Id: 11, Name: "Squad Two"}}},
+		{Id: 21, Name: "Wing Two"},
+	}, r.err
+}
+
+func (r *recordingFleetESI) CreateFleetWing(_ context.Context, fleetID int64) (int64, error) {
+	r.record("CreateFleetWing", fleetID)
+	return 20, r.err
+}
+
+func (r *recordingFleetESI) RenameFleetWing(_ context.Context, fleetID, wingID int64, name string) error {
+	r.record("RenameFleetWing", fleetID, wingID, name)
+	return r.err
+}
+
+func (r *recordingFleetESI) DeleteFleetWing(_ context.Context, fleetID, wingID int64) error {
+	r.record("DeleteFleetWing", fleetID, wingID)
+	return r.err
+}
+
+func (r *recordingFleetESI) CreateFleetSquad(_ context.Context, fleetID, wingID int64) (int64, error) {
+	r.record("CreateFleetSquad", fleetID, wingID)
+	return 10, r.err
+}
+
+func (r *recordingFleetESI) RenameFleetSquad(_ context.Context, fleetID, squadID int64, name string) error {
+	r.record("RenameFleetSquad", fleetID, squadID, name)
+	return r.err
+}
+
+func (r *recordingFleetESI) DeleteFleetSquad(_ context.Context, fleetID, squadID int64) error {
+	r.record("DeleteFleetSquad", fleetID, squadID)
+	return r.err
+}
+
+// fleetPlaces names one ship, system and station; every other ID is a miss.
+type fleetPlaces struct{}
+
+func (fleetPlaces) TypeNames(context.Context, []int64) map[int64]string {
+	return map[int64]string{587: "Rifter"}
+}
+
+func (fleetPlaces) SystemNames(context.Context, []int64) map[int64]string {
+	return map[int64]string{30000142: "Jita"}
+}
+
+func (fleetPlaces) StationNames(context.Context, []int64) map[int64]string {
+	return map[int64]string{60003760: "Jita IV - Moon 4"}
+}
+
+// fleetOps builds the fleet operations over r; opened records the characters
+// whose client was built.
+func fleetOps(r *recordingFleetESI, opened *[]int32) []operation.Operation {
+	return fleet.New(func(_ context.Context, id int32) (*recordingFleetESI, error) {
+		*opened = append(*opened, id)
+		return r, nil
+	}, onePilot{}, fleetPlaces{}, fleetPlaces{}).Operations()
+}
+
+// Each fleet operation, through the CLI and through MCP over the same
+// recording fake, answers the same JSON and makes the same ESI calls with the
+// same arguments. Settings and IDs left out reach ESI absent, never as zero.
+func TestCLIAndMCPFleetTheSame(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		tool  string
+		input map[string]any
+		want  []string
+	}{
+		{"get, character alone", []string{"fleet", "get", "--character", "7"},
+			"get_character_fleet", map[string]any{"characterId": 7}, []string{"CharacterFleet()"}},
+		{"get, fleet with its acting character", []string{"fleet", "get", "--fleet", "1000", "--character", "7"},
+			"get_fleet", map[string]any{"characterId": 7, "fleetId": 1000}, []string{"FleetInfo(1000)"}},
+		{"update, only motd", []string{"fleet", "update", "--character", "7", "--fleet", "1000", "--motd", "Hi"},
+			"update_fleet", map[string]any{"characterId": 7, "fleetId": 1000, "motd": "Hi"}, []string{"UpdateFleet(1000|nil|&Hi)"}},
+		{"update, only free move", []string{"fleet", "update", "--character", "7", "--fleet", "1000", "--is-free-move"},
+			"update_fleet", map[string]any{"characterId": 7, "fleetId": 1000, "isFreeMove": true}, []string{"UpdateFleet(1000|&true|nil)"}},
+		{"update, free move off", []string{"fleet", "update", "--character", "7", "--fleet", "1000", "--is-free-move=false"},
+			"update_fleet", map[string]any{"characterId": 7, "fleetId": 1000, "isFreeMove": false}, []string{"UpdateFleet(1000|&false|nil)"}},
+		{"update, both", []string{"fleet", "update", "--character", "7", "--fleet", "1000", "--is-free-move=false", "--motd", "Hi"},
+			"update_fleet", map[string]any{"characterId": 7, "fleetId": 1000, "isFreeMove": false, "motd": "Hi"}, []string{"UpdateFleet(1000|&false|&Hi)"}},
+		{"member list", []string{"fleet", "member", "list", "--character", "7", "--fleet", "1000"},
+			"list_fleet_members", map[string]any{"characterId": 7, "fleetId": 1000}, []string{"FleetMembers(1000)"}},
+		{"member add, fleet commander without wing or squad", []string{"fleet", "member", "add", "--character", "7", "--fleet", "1000", "--invite-character", "200", "--role", "fleet_commander"},
+			"invite_fleet_member", map[string]any{"characterId": 7, "fleetId": 1000, "inviteCharacterId": 200, "role": "fleet_commander"},
+			[]string{"InviteFleetMember(1000|200|fleet_commander|nil|nil)"}},
+		{"member add, wing commander", []string{"fleet", "member", "add", "--character", "7", "--fleet", "1000", "--invite-character", "200", "--role", "wing_commander", "--wing", "20"},
+			"invite_fleet_member", map[string]any{"characterId": 7, "fleetId": 1000, "inviteCharacterId": 200, "role": "wing_commander", "wingId": 20},
+			[]string{"InviteFleetMember(1000|200|wing_commander|&20|nil)"}},
+		{"member add, squad commander", []string{"fleet", "member", "add", "--character", "7", "--fleet", "1000", "--invite-character", "200", "--role", "squad_commander", "--wing", "20", "--squad", "10"},
+			"invite_fleet_member", map[string]any{"characterId": 7, "fleetId": 1000, "inviteCharacterId": 200, "role": "squad_commander", "wingId": 20, "squadId": 10},
+			[]string{"InviteFleetMember(1000|200|squad_commander|&20|&10)"}},
+		{"member add, squad member", []string{"fleet", "member", "add", "--character", "7", "--fleet", "1000", "--invite-character", "200", "--role", "squad_member", "--wing", "20", "--squad", "10"},
+			"invite_fleet_member", map[string]any{"characterId": 7, "fleetId": 1000, "inviteCharacterId": 200, "role": "squad_member", "wingId": 20, "squadId": 10},
+			[]string{"InviteFleetMember(1000|200|squad_member|&20|&10)"}},
+		{"member remove", []string{"fleet", "member", "remove", "--character", "7", "--fleet", "1000", "--member", "200"},
+			"kick_fleet_member", map[string]any{"characterId": 7, "fleetId": 1000, "memberId": 200}, []string{"KickFleetMember(1000|200)"}},
+		{"member update, fleet commander", []string{"fleet", "member", "update", "--character", "7", "--fleet", "1000", "--member", "200", "--role", "fleet_commander"},
+			"move_fleet_member", map[string]any{"characterId": 7, "fleetId": 1000, "memberId": 200, "role": "fleet_commander"},
+			[]string{"MoveFleetMember(1000|200|fleet_commander|nil|nil)"}},
+		{"member update, wing commander", []string{"fleet", "member", "update", "--character", "7", "--fleet", "1000", "--member", "200", "--role", "wing_commander", "--wing", "20"},
+			"move_fleet_member", map[string]any{"characterId": 7, "fleetId": 1000, "memberId": 200, "role": "wing_commander", "wingId": 20},
+			[]string{"MoveFleetMember(1000|200|wing_commander|&20|nil)"}},
+		{"member update, squad commander", []string{"fleet", "member", "update", "--character", "7", "--fleet", "1000", "--member", "200", "--role", "squad_commander", "--wing", "20", "--squad", "10"},
+			"move_fleet_member", map[string]any{"characterId": 7, "fleetId": 1000, "memberId": 200, "role": "squad_commander", "wingId": 20, "squadId": 10},
+			[]string{"MoveFleetMember(1000|200|squad_commander|&20|&10)"}},
+		{"member update, squad member without squad", []string{"fleet", "member", "update", "--character", "7", "--fleet", "1000", "--member", "200", "--role", "squad_member", "--wing", "20"},
+			"move_fleet_member", map[string]any{"characterId": 7, "fleetId": 1000, "memberId": 200, "role": "squad_member", "wingId": 20},
+			[]string{"MoveFleetMember(1000|200|squad_member|&20|nil)"}},
+		{"wing list", []string{"fleet", "wing", "list", "--character", "7", "--fleet", "1000"},
+			"list_fleet_wings", map[string]any{"characterId": 7, "fleetId": 1000}, []string{"FleetWings(1000)"}},
+		{"wing create", []string{"fleet", "wing", "create", "--character", "7", "--fleet", "1000"},
+			"create_fleet_wing", map[string]any{"characterId": 7, "fleetId": 1000}, []string{"CreateFleetWing(1000)"}},
+		{"wing update", []string{"fleet", "wing", "update", "--character", "7", "--fleet", "1000", "--wing", "20", "--name", "Interceptor Wing"},
+			"rename_fleet_wing", map[string]any{"characterId": 7, "fleetId": 1000, "wingId": 20, "name": "Interceptor Wing"},
+			[]string{"RenameFleetWing(1000|20|Interceptor Wing)"}},
+		{"wing delete", []string{"fleet", "wing", "delete", "--character", "7", "--fleet", "1000", "--wing", "20"},
+			"delete_fleet_wing", map[string]any{"characterId": 7, "fleetId": 1000, "wingId": 20}, []string{"DeleteFleetWing(1000|20)"}},
+		{"squad create", []string{"fleet", "squad", "create", "--character", "7", "--fleet", "1000", "--wing", "20"},
+			"create_fleet_squad", map[string]any{"characterId": 7, "fleetId": 1000, "wingId": 20}, []string{"CreateFleetSquad(1000|20)"}},
+		{"squad update", []string{"fleet", "squad", "update", "--character", "7", "--fleet", "1000", "--squad", "10", "--name", "Alpha Squad"},
+			"rename_fleet_squad", map[string]any{"characterId": 7, "fleetId": 1000, "squadId": 10, "name": "Alpha Squad"},
+			[]string{"RenameFleetSquad(1000|10|Alpha Squad)"}},
+		{"squad delete", []string{"fleet", "squad", "delete", "--character", "7", "--fleet", "1000", "--squad", "10"},
+			"delete_fleet_squad", map[string]any{"characterId": 7, "fleetId": 1000, "squadId": 10}, []string{"DeleteFleetSquad(1000|10)"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var viaCLI, viaMCP recordingFleetESI
+			var openedCLI, openedMCP []int32
+			fromCLI := throughCLI(t, cli.DefaultTable(), fleetOps(&viaCLI, &openedCLI), tc.args...)
+			fromMCP := throughMCP(t, fleetOps(&viaMCP, &openedMCP), tc.tool, tc.input)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from MCP JSON %s", fromCLI, fromMCP)
+			}
+			if !slices.Equal(viaCLI.calls, tc.want) || !slices.Equal(viaMCP.calls, tc.want) {
+				t.Errorf("ESI calls: CLI %v, MCP %v, want %v", viaCLI.calls, viaMCP.calls, tc.want)
+			}
+			if !slices.Equal(openedCLI, []int32{7}) || !slices.Equal(openedMCP, []int32{7}) {
+				t.Errorf("clients opened: CLI %v, MCP %v, want character 7 once each", openedCLI, openedMCP)
+			}
+		})
+	}
+}
+
+// The outputs of the fleet reads, in full: which variant answered, and the
+// members' names with a miss left out.
+func TestCLI_FleetReadsPrintTheirOutput(t *testing.T) {
+	for _, tc := range []struct{ args, want string }{
+		{"fleet get --character 7", `{"characterId":7,"fleetBossId":100,"fleetId":1000,"role":"fleet_commander","squadId":10,"wingId":20}`},
+		{"fleet get --fleet 1000 --character 7", `{"characterId":7,"fleetId":1000,"isFreeMove":true,"isRegistered":false,"isVoiceEnabled":false,"motd":"Form up"}`},
+		{"fleet member list --character 7 --fleet 1000", `{"characterId":7,"fleetId":1000,"members":[` +
+			`{"characterId":100,"joinTime":"0001-01-01T00:00:00Z","role":"squad_member","roleName":"","shipTypeId":587,"shipTypeName":"Rifter","solarSystemId":30000142,"solarSystemName":"Jita","squadId":0,"stationId":60003760,"stationName":"Jita IV - Moon 4","takesFleetWarp":false,"wingId":0},` +
+			`{"characterId":101,"joinTime":"0001-01-01T00:00:00Z","role":"fleet_commander","roleName":"","shipTypeId":999,"solarSystemId":30000999,"squadId":0,"takesFleetWarp":false,"wingId":0}]}`},
+		{"fleet wing list --character 7 --fleet 1000", `{"characterId":7,"fleetId":1000,"wings":[` +
+			`{"name":"Wing One","squads":[{"name":"Squad One","squadId":10},{"name":"Squad Two","squadId":11}],"wingId":20},` +
+			`{"name":"Wing Two","squads":[],"wingId":21}]}`},
+		{"fleet wing create --character 7 --fleet 1000", `{"characterId":7,"fleetId":1000,"wingId":20}`},
+		{"fleet wing update --character 7 --fleet 1000 --wing 20 --name Interceptor", `{"characterId":7,"fleetId":1000,"name":"Interceptor","wingId":20}`},
+		{"fleet wing delete --character 7 --fleet 1000 --wing 20", `{"characterId":7,"fleetId":1000,"wingId":20}`},
+		{"fleet squad create --character 7 --fleet 1000 --wing 20", `{"characterId":7,"fleetId":1000,"squadId":10,"wingId":20}`},
+		{"fleet squad update --character 7 --fleet 1000 --squad 10 --name Alpha", `{"characterId":7,"fleetId":1000,"name":"Alpha","squadId":10}`},
+		{"fleet squad delete --character 7 --fleet 1000 --squad 10", `{"characterId":7,"fleetId":1000,"squadId":10}`},
+		{"fleet update --character 7 --fleet 1000 --motd Hi", `{"characterId":7,"fleetId":1000,"motd":"Hi"}`},
+		{"fleet member add --character 7 --fleet 1000 --invite-character 200 --role fleet_commander", `{"characterId":7,"fleetId":1000,"inviteCharacterId":200,"role":"fleet_commander"}`},
+		{"fleet member remove --character 7 --fleet 1000 --member 200", `{"characterId":7,"fleetId":1000,"memberId":200}`},
+		{"fleet member update --character 7 --fleet 1000 --member 200 --role squad_member --wing 20 --squad 10", `{"characterId":7,"fleetId":1000,"memberId":200,"role":"squad_member"}`},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			var opened []int32
+			if got := throughCLI(t, cli.DefaultTable(), fleetOps(&recordingFleetESI{}, &opened), strings.Fields(tc.args)...); got != tc.want {
+				t.Errorf("output\n got %s\nwant %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// --fleet names the fleet's settings and needs the character acting in it: on
+// its own it is a usage error, and so is neither flag. Nothing is opened.
+func TestCLI_FleetGetNeedsACharacter(t *testing.T) {
+	for _, args := range [][]string{{"fleet", "get", "--fleet", "1000"}, {"fleet", "get"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var opened []int32
+			r := &recordingFleetESI{}
+			stdout, stderr, code := exitOf(t, fleetOps(r, &opened), args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, "--character") {
+				t.Errorf("exit %d stdout %q stderr %q, want 2, nothing and --character named", code, stdout, stderr)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// An invalid role is the caller's mistake: exit 2, a JSON error saying what it
+// always said, and no client opened or ESI call made.
+func TestCLI_FleetInvalidRoleIsExit2(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"fleet", "member", "add", "--character", "7", "--fleet", "1000", "--invite-character", "200", "--role", "boss"},
+			`invite fleet member: invalid role "boss", must be one of fleet_commander, wing_commander, squad_commander, squad_member`},
+		{[]string{"fleet", "member", "update", "--character", "7", "--fleet", "1000", "--member", "200", "--role", "boss"},
+			`move fleet member: invalid role "boss", must be one of fleet_commander, wing_commander, squad_commander, squad_member`},
+	} {
+		t.Run(tc.args[2], func(t *testing.T) {
+			var opened []int32
+			r := &recordingFleetESI{}
+			stdout, stderr, code := exitOf(t, fleetOps(r, &opened), tc.args...)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			if lines := jsonLines(t, stderr); len(lines) != 1 || lines[0]["error"] != tc.want {
+				t.Errorf("stderr = %q, want one error %q", stderr, tc.want)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// Required inputs left out are usage errors before anything is opened or sent.
+func TestCLI_FleetCommandsNeedTheirRequiredInputs(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"fleet", "update", "--character", "7"}, "--fleet"},
+		{[]string{"fleet", "member", "list", "--character", "7"}, "--fleet"},
+		{[]string{"fleet", "member", "add", "--character", "7", "--fleet", "1", "--role", "squad_member"}, "--invite-character"},
+		{[]string{"fleet", "member", "add", "--character", "7", "--fleet", "1", "--invite-character", "2"}, "--role"},
+		{[]string{"fleet", "member", "remove", "--character", "7", "--fleet", "1"}, "--member"},
+		{[]string{"fleet", "member", "update", "--character", "7", "--fleet", "1", "--role", "squad_member"}, "--member"},
+		{[]string{"fleet", "member", "update", "--character", "7", "--fleet", "1", "--member", "2"}, "--role"},
+		{[]string{"fleet", "wing", "list", "--character", "7"}, "--fleet"},
+		{[]string{"fleet", "wing", "create", "--character", "7"}, "--fleet"},
+		{[]string{"fleet", "wing", "update", "--character", "7", "--fleet", "1", "--name", "X"}, "--wing"},
+		{[]string{"fleet", "wing", "update", "--character", "7", "--fleet", "1", "--wing", "2"}, "--name"},
+		{[]string{"fleet", "wing", "delete", "--character", "7", "--fleet", "1"}, "--wing"},
+		{[]string{"fleet", "squad", "create", "--character", "7", "--fleet", "1"}, "--wing"},
+		{[]string{"fleet", "squad", "update", "--character", "7", "--fleet", "1", "--name", "X"}, "--squad"},
+		{[]string{"fleet", "squad", "update", "--character", "7", "--fleet", "1", "--squad", "2"}, "--name"},
+		{[]string{"fleet", "squad", "delete", "--character", "7", "--fleet", "1"}, "--squad"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			var opened []int32
+			r := &recordingFleetESI{}
+			stdout, stderr, code := exitOf(t, fleetOps(r, &opened), tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d stdout %q stderr %q, want 2, nothing and %q named", code, stdout, stderr, tc.want)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// An unknown character fails every fleet command with the character-not-found
+// error, and no client is opened.
+func TestCLI_FleetUnknownCharacter(t *testing.T) {
+	for _, args := range [][]string{
+		{"fleet", "get"},
+		{"fleet", "get", "--fleet", "1"},
+		{"fleet", "update", "--fleet", "1"},
+		{"fleet", "member", "list", "--fleet", "1"},
+		{"fleet", "member", "add", "--fleet", "1", "--invite-character", "2", "--role", "squad_member"},
+		{"fleet", "member", "remove", "--fleet", "1", "--member", "2"},
+		{"fleet", "member", "update", "--fleet", "1", "--member", "2", "--role", "squad_member"},
+		{"fleet", "wing", "list", "--fleet", "1"},
+		{"fleet", "wing", "create", "--fleet", "1"},
+		{"fleet", "wing", "update", "--fleet", "1", "--wing", "2", "--name", "X"},
+		{"fleet", "wing", "delete", "--fleet", "1", "--wing", "2"},
+		{"fleet", "squad", "create", "--fleet", "1", "--wing", "2"},
+		{"fleet", "squad", "update", "--fleet", "1", "--squad", "2", "--name", "X"},
+		{"fleet", "squad", "delete", "--fleet", "1", "--squad", "2"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var opened []int32
+			r := &recordingFleetESI{}
+			stdout, stderr, code := exitOf(t, fleetOps(r, &opened), append(slices.Clone(args), "--character", "999")...)
+			if code != 1 || stdout != "" || !strings.Contains(stderr, "for character 999: "+character.ErrNotFound.Error()) {
+				t.Errorf("exit %d stdout %q stderr %q, want 1, nothing and a character-not-found error", code, stdout, stderr)
+			}
+			if len(opened) != 0 || len(r.calls) != 0 {
+				t.Errorf("opened %v and called %v, want nothing", opened, r.calls)
+			}
+		})
+	}
+}
+
+// ESI refusing a fleet command (a 403 for a character that isn't the fleet's
+// boss) is an ordinary failure: exit 1 with ESI's words, nothing on stdout.
+func TestCLI_FleetESIRefusalIsExit1(t *testing.T) {
+	forbidden := errors.New("403 Forbidden: the character is not the fleet boss")
+	for _, args := range [][]string{
+		{"fleet", "get", "--character", "7"},
+		{"fleet", "get", "--fleet", "1", "--character", "7"},
+		{"fleet", "update", "--character", "7", "--fleet", "1", "--motd", "Hi"},
+		{"fleet", "member", "list", "--character", "7", "--fleet", "1"},
+		{"fleet", "member", "add", "--character", "7", "--fleet", "1", "--invite-character", "2", "--role", "squad_commander"},
+		{"fleet", "member", "remove", "--character", "7", "--fleet", "1", "--member", "2"},
+		{"fleet", "member", "update", "--character", "7", "--fleet", "1", "--member", "2", "--role", "squad_member"},
+		{"fleet", "wing", "list", "--character", "7", "--fleet", "1"},
+		{"fleet", "wing", "create", "--character", "7", "--fleet", "1"},
+		{"fleet", "wing", "update", "--character", "7", "--fleet", "1", "--wing", "2", "--name", "X"},
+		{"fleet", "wing", "delete", "--character", "7", "--fleet", "1", "--wing", "2"},
+		{"fleet", "squad", "create", "--character", "7", "--fleet", "1", "--wing", "2"},
+		{"fleet", "squad", "update", "--character", "7", "--fleet", "1", "--squad", "2", "--name", "X"},
+		{"fleet", "squad", "delete", "--character", "7", "--fleet", "1", "--squad", "2"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			var opened []int32
+			stdout, stderr, code := exitOf(t, fleetOps(&recordingFleetESI{err: forbidden}, &opened), args...)
+			if code != 1 || stdout != "" || !strings.Contains(stderr, forbidden.Error()) {
+				t.Errorf("exit %d stdout %q stderr %q, want 1, nothing and the ESI error", code, stdout, stderr)
+			}
+		})
+	}
+}
+
+// Help of the fleet commands shows what the writes change on EVE's server and
+// opens nothing: HOME is a file, so touching ~/.neat would fail. Texts that
+// named another tool name its command, and none shows a placeholder.
+func TestCLI_FleetHelp(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.WriteFile(home, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("write HOME file: %v", err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"fleet", "update"}, "this changes state on EVE's server."},
+		{[]string{"fleet", "update"}, "from neat fleet get"},
+		{[]string{"fleet", "member", "add"}, "this changes state on EVE's server."},
+		{[]string{"fleet", "member", "remove"}, "this changes state on EVE's server."},
+		{[]string{"fleet", "member", "remove"}, "from neat fleet member list"},
+		{[]string{"fleet", "member", "update"}, "this changes state on EVE's server."},
+		{[]string{"fleet", "member", "list"}, "from neat fleet get"},
+		{[]string{"fleet", "get"}, "from neat fleet get"},
+		{[]string{"fleet", "wing", "list"}, "from neat fleet get"},
+		{[]string{"fleet", "wing", "create"}, "this changes state on EVE's server."},
+		{[]string{"fleet", "wing", "update"}, "this changes state on EVE's server."},
+		{[]string{"fleet", "wing", "update"}, "from neat fleet wing list"},
+		{[]string{"fleet", "wing", "delete"}, "this changes state on EVE's server."},
+		{[]string{"fleet", "wing", "delete"}, "from neat fleet wing list"},
+		{[]string{"fleet", "squad", "create"}, "this changes state on EVE's server."},
+		{[]string{"fleet", "squad", "create"}, "from neat fleet wing list"},
+		{[]string{"fleet", "squad", "update"}, "this changes state on EVE's server."},
+		{[]string{"fleet", "squad", "update"}, "from neat fleet wing list"},
+		{[]string{"fleet", "squad", "delete"}, "this changes state on EVE's server."},
+		{[]string{"fleet", "squad", "delete"}, "from neat fleet wing list"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			stdout, stderr, code := runNeat(t, append(slices.Clone(tc.args), "--help")...)
+			if code != 0 || stderr != "" {
+				t.Fatalf("exit %d, stderr %q", code, stderr)
+			}
+			if !strings.Contains(stdout, tc.want) {
+				t.Errorf("help lacks %q:\n%s", tc.want, stdout)
+			}
+			if strings.Contains(stdout, "{{") || strings.Contains(stdout, "confirm") || strings.Contains(stdout, "_fleet") {
+				t.Errorf("help shows a placeholder, a confirmation or an MCP tool name:\n%s", stdout)
+			}
+		})
+	}
+}
+
+// The fleet operations keep the MCP descriptions and kinds they had as tools
+// (their schemas are pinned by the tool list golden file).
+func TestMCP_FleetDescriptionsAndKinds(t *testing.T) {
+	var opened []int32
+	want := map[string]struct {
+		description string
+		kind        operation.Kind
+	}{
+		"get_character_fleet": {"Get a logged-in EVE Online character's current fleet membership.", operation.Read},
+		"get_fleet":           {"Get a fleet's settings, using a logged-in character's fleet membership to authorize.", operation.Read},
+		"update_fleet":        {"Update a fleet's settings — this changes state on EVE's server.", operation.Write},
+		"list_fleet_members":  {"List a fleet's members, using a logged-in character's fleet membership to authorize.", operation.Read},
+		"invite_fleet_member": {"Invite a character into a fleet — this changes state on EVE's server.", operation.Write},
+		"kick_fleet_member":   {"Remove a member from a fleet — this changes state on EVE's server.", operation.Write},
+		"move_fleet_member":   {"Move a fleet member to a new role, wing, or squad — this changes state on EVE's server.", operation.Write},
+		"list_fleet_wings":    {"List a fleet's wings and their nested squads, using a logged-in character's fleet membership to authorize.", operation.Read},
+		"create_fleet_wing":   {"Create a new wing in a fleet — this changes state on EVE's server.", operation.Write},
+		"rename_fleet_wing":   {"Rename a fleet wing — this changes state on EVE's server.", operation.Write},
+		"delete_fleet_wing":   {"Delete a fleet wing — this changes state on EVE's server.", operation.Write},
+		"create_fleet_squad":  {"Create a new squad within a fleet wing — this changes state on EVE's server.", operation.Write},
+		"rename_fleet_squad":  {"Rename a fleet squad — this changes state on EVE's server.", operation.Write},
+		"delete_fleet_squad":  {"Delete a fleet squad — this changes state on EVE's server.", operation.Write},
+	}
+	for _, op := range fleetOps(&recordingFleetESI{}, &opened) {
+		w, ok := want[op.Name]
+		if !ok {
+			t.Errorf("unexpected operation %s", op.Name)
+			continue
+		}
+		if op.Description != w.description || op.Kind != w.kind {
+			t.Errorf("%s: description %q kind %v, want %q and %v", op.Name, op.Description, op.Kind, w.description, w.kind)
+		}
+		delete(want, op.Name)
+	}
+	for name := range want {
+		t.Errorf("no operation %s", name)
 	}
 }

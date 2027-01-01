@@ -54,7 +54,6 @@ func NewMCPServer(version, clientID string, store *config.Store, sdeStore *sde.S
 // them.
 func addConvertedTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.Register(s, Operations(d))
-	addFleetTools(s, d)
 	addRouteTools(s, d)
 	addAssetTools(s, d)
 	addBlueprintAndJobTools(s, d)
