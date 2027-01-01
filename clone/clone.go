@@ -1,6 +1,6 @@
 // Package clone answers questions about a logged-in character's clones: its
 // jump clones and home location, and the implants plugged into its current
-// clone. Its operations are exposed by the MCP server and the CLI through
+// clone, and when and where from it can clone jump. Its operations are exposed by the MCP server and the CLI through
 // operation.Operation.
 package clone
 
@@ -14,12 +14,17 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 )
 
 // characterESI is the ESI calls Service makes as a logged-in character.
 type characterESI interface {
 	characterClonesESI
 	characterImplantsESI
+	// CharacterSkills is what skill.ActiveLevels calls.
+	CharacterSkills(ctx context.Context) (*esiapi.CharactersSkills, error)
+	// CharacterLocation is what location.ReadLocation calls.
+	CharacterLocation(ctx context.Context) (*esiapi.CharactersLocation, error)
 }
 
 // characterClonesESI is the ESI call List and Read make.
@@ -32,26 +37,42 @@ type characterImplantsESI interface {
 	CharacterImplants(ctx context.Context) ([]int64, error)
 }
 
-// loader is the config call the logged-in check makes. *config.Store
-// satisfies it.
+// loader is the config call the logged-in check makes, which also gives
+// list_jump_clones the characters and saved structures. *config.Store satisfies
+// it.
 type loader interface {
 	Load() (config.Config, error)
+}
+
+// typeBasics is the SDE call that names implants for list_jump_clones.
+type typeBasics interface {
+	TypeBasics(ctx context.Context, userAgent string, ids []int64) (map[int64]sde.TypeBasic, error)
 }
 
 // Service holds the clone operations.
 type Service struct {
 	openCharacter func(ctx context.Context, characterID int32) (characterESI, error)
 	characters    loader
+	names         stationNames
+	sde           typeBasics
+	userAgent     string
+	now           func() time.Time
 }
 
-// New returns a Service. openCharacter builds a character's ESI client and
-// store is the logged-in character registry. It is generic so callers outside
-// the package can pass concrete values without naming the unexported
-// interfaces.
-func New[C characterESI, L loader](
-	openCharacter func(ctx context.Context, characterID int32) (C, error), store L,
+// Option changes how a Service is built.
+type Option func(*Service)
+
+// WithClock replaces time.Now as the clock clone jump cooldowns are judged by.
+func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+
+// New returns a Service. openCharacter builds a character's ESI client, store
+// is the logged-in character registry, names resolves station names and static
+// is the SDE. It is generic so callers outside the package can pass concrete
+// values without naming the unexported interfaces.
+func New[C characterESI, L loader, N stationNames, S typeBasics](
+	openCharacter func(ctx context.Context, characterID int32) (C, error), store L, names N, static S, userAgent string, opts ...Option,
 ) *Service {
-	return &Service{
+	s := &Service{
 		openCharacter: func(ctx context.Context, characterID int32) (characterESI, error) {
 			c, err := openCharacter(ctx, characterID)
 			if err != nil {
@@ -61,7 +82,15 @@ func New[C characterESI, L loader](
 			return c, nil
 		},
 		characters: store,
+		names:      names,
+		sde:        static,
+		userAgent:  userAgent,
+		now:        time.Now,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Operations wraps each method as an operation.Operation.
@@ -73,6 +102,9 @@ func (s *Service) Operations() []operation.Operation {
 		operation.New("list_character_implants",
 			"List a logged-in EVE Online character's currently active implant type IDs.",
 			operation.Read, s.Implants),
+		operation.New("list_jump_clones",
+			"For each logged-in character, their jump clones (where, and which implants each carries), the implants in the clone they're in now, their home station, when they can next clone jump, worked out from their last clone jump and Infomorph Synchronizing, and whether they can start one where they're docked now (jumpFromHere: yes, no, unknown or not_docked, from structures.yaml and every character's jump clones; readyNow needs both the cooldown and a known clone bay there), with how many jump clones their skills allow. Check it before planning gate travel to get a character somewhere: a clone jump is often faster.",
+			operation.Read, s.ListJumpClones),
 	}
 }
 

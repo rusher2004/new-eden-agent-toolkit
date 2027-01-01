@@ -186,7 +186,7 @@ func TestOperations_NameKindAndPlaceholders(t *testing.T) {
 				t.Errorf("%s has no %s property", op.Name, name)
 			}
 		}
-		want := "an assembled ship the user owns, by item ID (from {{op list_haul_ships}}, {{op list_location_assets}}, {{op list_assets}} or get_logistics_overview); its fit and cargo are read from the owner's assets"
+		want := "an assembled ship the user owns, by item ID (from {{op list_haul_ships}}, {{op list_location_assets}}, {{op list_assets}} or {{op get_logistics_overview}}); its fit and cargo are read from the owner's assets"
 		if got := props["shipItemId"].Description; got != want {
 			t.Errorf("%s shipItemId = %q, want %q", op.Name, got, want)
 		}

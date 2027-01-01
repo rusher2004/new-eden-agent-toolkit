@@ -10,10 +10,7 @@ import (
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
-	"github.com/rusher2004/new-eden-agent-toolkit/asset"
-	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
-	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
@@ -31,14 +28,9 @@ type fakeESI struct {
 	fakeAssetsESI
 	fakeCharacterAffiliationsESI
 	fakeCharacterBlueprintsESI
-	fakeCharacterClonesESI
 	fakeCharacterContactsESI
-	fakeCharacterFatigueESI
 	fakeCharacterImplantsESI
 	fakeCharacterIndustryJobsESI
-	fakeCharacterLocationESI
-	fakeCharacterOnlineESI
-	fakeCharacterShipESI
 	fakeCharacterSkillsESI
 	fakeCorporationAssetNamesESI
 	fakeCorporationAssetsESI
@@ -76,24 +68,6 @@ func openFakePublicESI(f fakeESI) func() plannerPublicClient {
 // failOpenESI is an opener whose clients can't be built.
 func failOpenESI(err error) plannerOpen {
 	return func(context.Context, int32) (plannerClient, error) { return nil, err }
-}
-
-// fakeOpener opens the fakeESI values p's opener opens, for handlers whose
-// client interface is wider than the planner's.
-func fakeOpener(p *planner) func(context.Context, int32) (fakeESI, error) {
-	return func(ctx context.Context, characterID int32) (fakeESI, error) {
-		c, err := p.openESI(ctx, characterID)
-		if err != nil {
-			return fakeESI{}, err
-		}
-		return c.(fakeESI), nil
-	}
-}
-
-// openFakeFor opens the fake f returns for each character, as the fake
-// itself rather than a planner interface.
-func openFakeFor(f func(characterID int32) fakeESI) func(context.Context, int32) (fakeESI, error) {
-	return func(_ context.Context, characterID int32) (fakeESI, error) { return f(characterID), nil }
 }
 
 // fakeCharacterIndustryJobsESI fakes characterIndustryJobsESI; a nil characterIndustryJobs fails as an unfaked call.
@@ -154,144 +128,6 @@ func (f fakeCorporationBlueprintsESI) CorporationBlueprints(ctx context.Context,
 		return nil, 0, errNotFaked
 	}
 	return f.corporationBlueprints(ctx, corporationID, page)
-}
-
-// openNarrow opens c for every character, standing in for the opener
-// commands passes a tool's Add function.
-func openNarrow[C any](c C) func(context.Context, int32) (C, error) {
-	return func(context.Context, int32) (C, error) { return c, nil }
-}
-
-// failNarrow is a narrow opener whose clients can't be built.
-func failNarrow[C any](err error) func(context.Context, int32) (C, error) {
-	return func(context.Context, int32) (C, error) {
-		var zero C
-		return zero, err
-	}
-}
-
-// noNarrow is a narrow opener a test expects never to be called, such as
-// for a character that isn't logged in.
-func noNarrow[C any](t interface{ Fatal(...any) }) func(context.Context, int32) (C, error) {
-	return func(context.Context, int32) (C, error) {
-		t.Fatal("no ESI client should be opened")
-		var zero C
-		return zero, nil
-	}
-}
-
-// publicNarrow opens c for public calls.
-func publicNarrow[C any](c C) func() C {
-	return func() C { return c }
-}
-
-// addESILayer makes p's characters' clients go through layer too: each
-// opened client is the one before with layer's edits, so tests can stub
-// skills, locations and clones apart. p's opener must open fakeESI values.
-func addESILayer(p *planner, layer func(characterID int32, f *fakeESI)) {
-	prev := p.openESI
-	p.openESI = func(ctx context.Context, characterID int32) (plannerClient, error) {
-		c, err := prev(ctx, characterID)
-		if err != nil {
-			return nil, err
-		}
-		f := c.(fakeESI)
-		layer(characterID, &f)
-		return f, nil
-	}
-}
-
-// stubClones answers each character's clones with clones(characterID),
-// written the way get_character_clones reports them.
-func stubClones(p *planner, clones func(characterID int32) (clone.ListOutput, error)) {
-	addESILayer(p, func(id int32, f *fakeESI) {
-		f.characterClones = func(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
-			c, err := clones(id)
-			if err != nil {
-				return nil, err
-			}
-			out := &esiapi.CharactersCharacterIdClonesGet{LastCloneJumpDate: c.LastCloneJumpDate, LastStationChangeDate: c.LastStationChangeDate, JumpClones: []esiapi.CharactersCharacterIdClonesGetJumpClonesInner{}}
-			if c.HomeLocationID != nil || c.HomeLocationType != nil {
-				out.HomeLocation = &esiapi.CharactersCharacterIdClonesGetHomeLocation{LocationId: c.HomeLocationID, LocationType: c.HomeLocationType}
-			}
-			for _, jc := range c.JumpClones {
-				out.JumpClones = append(out.JumpClones, esiapi.CharactersCharacterIdClonesGetJumpClonesInner{JumpCloneId: jc.JumpCloneID, LocationId: jc.LocationID, LocationType: jc.LocationType, Name: jc.Name, Implants: jc.Implants})
-			}
-			return out, nil
-		}
-	})
-}
-
-// stubImplants answers each character's current implants with
-// implants(characterID).
-func stubImplants(p *planner, implants func(characterID int32) ([]int64, error)) {
-	addESILayer(p, func(id int32, f *fakeESI) {
-		f.characterImplants = func(context.Context) ([]int64, error) { return implants(id) }
-	})
-}
-
-// stubAssets answers each character's assets, one page, with
-// assets(characterID), written the way list_assets reports them.
-func stubAssets(p *planner, assets func(characterID int32) ([]asset.AssetItem, error)) {
-	addESILayer(p, func(id int32, f *fakeESI) {
-		f.assets = func(context.Context, int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
-			items, err := assets(id)
-			if err != nil {
-				return nil, 0, err
-			}
-			return toESIAssets(items), 1, nil
-		}
-	})
-}
-
-// toESIAssets writes assets the way ESI sends a character's.
-func toESIAssets(items []asset.AssetItem) []esiapi.CharactersCharacterIdAssetsGetInner {
-	if items == nil {
-		return nil
-	}
-	out := make([]esiapi.CharactersCharacterIdAssetsGetInner, len(items))
-	for i, a := range items {
-		out[i] = esiapi.CharactersCharacterIdAssetsGetInner{ItemId: a.ItemID, TypeId: a.TypeID, LocationId: a.LocationID, LocationType: a.LocationType,
-			LocationFlag: a.LocationFlag, Quantity: a.Quantity, IsSingleton: a.IsSingleton, IsBlueprintCopy: a.IsBlueprintCopy}
-	}
-	return out
-}
-
-// stubCorporationAssets answers a corporation's assets, one page, read
-// through any character.
-func stubCorporationAssets(p *planner, assets func(corporationID int64) ([]asset.AssetItem, error)) {
-	addESILayer(p, func(_ int32, f *fakeESI) {
-		f.corporationAssets = func(_ context.Context, corporationID int64, _ int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error) {
-			items, err := assets(corporationID)
-			if err != nil {
-				return nil, 0, err
-			}
-			out := make([]esiapi.CorporationsCorporationIdAssetsGetInner, len(items))
-			for i, a := range items {
-				out[i] = esiapi.CorporationsCorporationIdAssetsGetInner{ItemId: a.ItemID, TypeId: a.TypeID, LocationId: a.LocationID, LocationType: a.LocationType,
-					LocationFlag: a.LocationFlag, Quantity: a.Quantity, IsSingleton: a.IsSingleton, IsBlueprintCopy: a.IsBlueprintCopy}
-			}
-			return out, 1, nil
-		}
-	})
-}
-
-// stubAssetNames answers each character's item names with
-// names(characterID, itemIDs).
-func stubAssetNames(p *planner, names func(characterID int32, itemIDs []int64) ([]asset.AssetName, error)) {
-	addESILayer(p, func(id int32, f *fakeESI) {
-		f.assetNames = func(_ context.Context, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error) {
-			got, err := names(id, itemIDs)
-			if err != nil {
-				return nil, err
-			}
-			out := make([]esiapi.CharactersCharacterIdAssetsNamesPostInner, len(got))
-			for i, n := range got {
-				out[i] = esiapi.CharactersCharacterIdAssetsNamesPostInner{ItemId: n.ItemID, Name: n.Name}
-			}
-			return out, nil
-		}
-	})
 }
 
 // noESI is the openers for a test that makes no ESI call that succeeds:
@@ -382,20 +218,6 @@ func TestPlanners_ReadStructureHubsThroughTheirCharacterOrReadVia(t *testing.T) 
 	check(remembered)
 }
 
-// list_jump_clones names a character whose client can't be opened in its
-// warnings instead of failing.
-func TestListJumpClones_UnopenableClientIsAWarning(t *testing.T) {
-	store, p := readinessEnv(t)
-	p.openESI = failOpenESI(errors.New("no refresh token"))
-	_, out, err := listJumpClonesHandler("test", fakeOpener(p), p.openPublicESI, store, p.sde)(context.Background(), nil, ListJumpClonesInput{CharacterIDs: []int32{reconPilot}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out.Characters) != 0 || len(out.Warnings) != 2 || !strings.Contains(out.Warnings[0], "couldn't read Recon Pilot's clones: no refresh token") {
-		t.Errorf("out = %+v, want both characters' clones unread with the open error", out)
-	}
-}
-
 // fakeCharacterAffiliationsESI fakes the call character.Affiliations makes; a
 // nil characterAffiliations fails as an unfaked call.
 type fakeCharacterAffiliationsESI struct {
@@ -483,18 +305,6 @@ func (f fakeCharacterSkillsESI) CharacterSkills(ctx context.Context) (*esiapi.Ch
 	return f.characterSkills(ctx)
 }
 
-// fakeCharacterClonesESI fakes characterClonesESI; a nil characterClones fails as an unfaked call.
-type fakeCharacterClonesESI struct {
-	characterClones func(ctx context.Context) (*esiapi.CharactersCharacterIdClonesGet, error)
-}
-
-func (f fakeCharacterClonesESI) CharacterClones(ctx context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
-	if f.characterClones == nil {
-		return nil, errNotFaked
-	}
-	return f.characterClones(ctx)
-}
-
 // fakeCharacterImplantsESI fakes characterImplantsESI; a nil characterImplants fails as an unfaked call.
 type fakeCharacterImplantsESI struct {
 	characterImplants func(ctx context.Context) ([]int64, error)
@@ -505,54 +315,6 @@ func (f fakeCharacterImplantsESI) CharacterImplants(ctx context.Context) ([]int6
 		return nil, errNotFaked
 	}
 	return f.characterImplants(ctx)
-}
-
-// fakeCharacterLocationESI fakes characterLocationESI; a nil characterLocation fails as an unfaked call.
-type fakeCharacterLocationESI struct {
-	characterLocation func(ctx context.Context) (*esiapi.CharactersLocation, error)
-}
-
-func (f fakeCharacterLocationESI) CharacterLocation(ctx context.Context) (*esiapi.CharactersLocation, error) {
-	if f.characterLocation == nil {
-		return nil, errNotFaked
-	}
-	return f.characterLocation(ctx)
-}
-
-// fakeCharacterOnlineESI fakes characterOnlineESI; a nil characterOnline fails as an unfaked call.
-type fakeCharacterOnlineESI struct {
-	characterOnline func(ctx context.Context) (*esi.CharacterOnlineStatus, error)
-}
-
-func (f fakeCharacterOnlineESI) CharacterOnline(ctx context.Context) (*esi.CharacterOnlineStatus, error) {
-	if f.characterOnline == nil {
-		return nil, errNotFaked
-	}
-	return f.characterOnline(ctx)
-}
-
-// fakeCharacterShipESI fakes characterShipESI; a nil characterShip fails as an unfaked call.
-type fakeCharacterShipESI struct {
-	characterShip func(ctx context.Context) (*esiapi.CharactersShip, error)
-}
-
-func (f fakeCharacterShipESI) CharacterShip(ctx context.Context) (*esiapi.CharactersShip, error) {
-	if f.characterShip == nil {
-		return nil, errNotFaked
-	}
-	return f.characterShip(ctx)
-}
-
-// fakeCharacterFatigueESI fakes characterFatigueESI; a nil characterFatigue fails as an unfaked call.
-type fakeCharacterFatigueESI struct {
-	characterFatigue func(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error)
-}
-
-func (f fakeCharacterFatigueESI) CharacterFatigue(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error) {
-	if f.characterFatigue == nil {
-		return nil, errNotFaked
-	}
-	return f.characterFatigue(ctx)
 }
 
 // fakeAssetNamesESI fakes assetNamesESI; a nil assetNames fails as an unfaked call.

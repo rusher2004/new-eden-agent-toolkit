@@ -194,7 +194,7 @@ func (c *call) fit(ctx context.Context, hull int64, modules []int64, skills map[
 // character who owns it, so its real fit and cargo are read from assets) or
 // as a hull type with a list of modules.
 type Spec struct {
-	ShipItemID int64    `json:"shipItemId,omitempty" jsonschema:"an assembled ship the user owns, by item ID (from {{op list_haul_ships}}, {{op list_location_assets}}, {{op list_assets}} or get_logistics_overview); its fit and cargo are read from the owner's assets"`
+	ShipItemID int64    `json:"shipItemId,omitempty" jsonschema:"an assembled ship the user owns, by item ID (from {{op list_haul_ships}}, {{op list_location_assets}}, {{op list_assets}} or {{op get_logistics_overview}}); its fit and cargo are read from the owner's assets"`
 	OwnerID    int32    `json:"ownerId,omitempty" jsonschema:"the logged-in character who owns shipItemId; defaults to the pilot"`
 	ShipType   string   `json:"shipType,omitempty" jsonschema:"a hull by name, for a fit the user describes rather than owns"`
 	Modules    []string `json:"modules,omitempty" jsonschema:"with shipType: fitted modules and rigs by name, one entry per module (repeat a name for each copy)"`

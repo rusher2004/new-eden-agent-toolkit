@@ -731,7 +731,7 @@ type savedState interface {
 }
 
 // haulAndShipOps builds the haul and ship operations, with the route,
-// structure, logistics and asset operations their text names.
+// structure, logistics, clone, asset and account operations their text names.
 func haulAndShipOps(t *testing.T, open func(context.Context, int32) (shipMember, error), store savedState) []operation.Operation {
 	t.Helper()
 	static := gatedSDE{sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("dogma"))}
@@ -741,9 +741,37 @@ func haulAndShipOps(t *testing.T, open func(context.Context, int32) (shipMember,
 		ship.New(open, store, static, "test-agent").Operations(),
 		route.New(open, public, store, numberedNames{}, static, "test-agent").Operations(),
 		structure.New(open, public, store, numberedNames{}, numberedNames{}, static, "test-agent", time.Now).Operations(),
-		logistics.New(open, store, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
+		logistics.New(open, store, numberedNames{}, numberedNames{}, numberedNames{}, static, fixtureRouting(static), "test-agent").Operations(),
+		clone.New(open, store, numberedNames{}, static, "test-agent").Operations(),
+		character.NewAccounts(scopeCatalog{}, store, func(int32) error { return errNoLogin }).Operations(),
 		asset.New(open, store, numberedNames{}, numberedNames{}).Operations(),
 	)
+}
+
+// fixtureRouting looks systems up in static.
+func fixtureRouting(static gatedSDE) func() *route.Routing {
+	return func() *route.Routing { return route.NewRouting("test-agent", static) }
+}
+
+// moveClock is the clock the overview and the jump clones are judged by: an
+// hour before fakeMemberESI's jump fatigue runs out, and 16 hours after
+// cloneMember's clone jump.
+var moveClock = time.Date(2026, 11, 25, 11, 0, 0, 0, time.UTC)
+
+// cloneMember is inventoryMember with a jump clone where it is docked, which it
+// left by clone jump 16 hours before moveClock.
+type cloneMember struct{ inventoryMember }
+
+func (cloneMember) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
+	last := moveClock.Add(-16 * time.Hour)
+	home := int64(60003760)
+	return &esiapi.CharactersCharacterIdClonesGet{
+		LastCloneJumpDate: &last,
+		HomeLocation:      &esiapi.CharactersCharacterIdClonesGetHomeLocation{LocationId: &home},
+		JumpClones: []esiapi.CharactersCharacterIdClonesGetJumpClonesInner{
+			{JumpCloneId: 1, LocationId: 60008494, LocationType: "station", Implants: []int64{34}},
+			{JumpCloneId: 2, LocationId: 60003760, LocationType: "station"}},
+	}, nil
 }
 
 // inventoryMember is a character whose assets sit at station 60003760: a
@@ -1198,6 +1226,8 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 	public := func() fakePublicESI { return fakePublicESI{} }
 	shipSDE := sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("dogma"))
 	shipOwner := func(context.Context, int32) (shipMember, error) { return shipMember{}, nil }
+	moveMember := func(context.Context, int32) (cloneMember, error) { return cloneMember{}, nil }
+	moveNow := func() time.Time { return moveClock }
 	shipParityOps := ship.New(shipOwner, onePilot{}, shipSDE, "test-agent").Operations()
 	haulParityOps := haul.New(shipOwner, func() hubMarketESI { return hubMarketESI{} }, onePilot{}, numberedNames{}, shipSDE, "test-agent").Operations()
 	ops := slices.Concat(
@@ -1227,7 +1257,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		mail.New(member, onePilot{}).Operations(),
 		project.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		skill.New(member, onePilot{}).Operations(),
-		clone.New(member, onePilot{}).Operations(),
+		clone.New(moveMember, onePilot{}, numberedNames{}, shipSDE, "test-agent", clone.WithClock(moveNow)).Operations(),
 		location.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		wallet.New(member, onePilot{}, numberedNames{}).Operations(),
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -1237,8 +1267,8 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		route.New(member, public, onePilot{}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations(),
 		shipParityOps,
 		haulParityOps,
-		logistics.New(func(context.Context, int32) (inventoryMember, error) { return inventoryMember{}, nil },
-			onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
+		logistics.New(moveMember, onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}, shipSDE, fixtureRouting(gatedSDE{shipSDE}), "test-agent",
+			logistics.WithClock(moveNow)).Operations(),
 		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
@@ -1478,6 +1508,14 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"logistics inventory --location 60003760 --character-ids 7 --corporation 98000001 --character 7", "list_location_assets",
 			map[string]any{"locationId": 60003760, "characterIds": []int32{7}, "corporationId": 98000001, "corporationCharacterId": 7},
 			`"owner":"corporation 98000001"`},
+		{"logistics overview", "get_logistics_overview", map[string]any{}, `"readyNow":false},"fatigue":{"expiresAt":"2026-11-25T12:00:00Z","fatigued":true}`},
+		{"logistics overview --character-ids 7", "get_logistics_overview", map[string]any{"characterIds": []int32{7}},
+			`"nextCloneJump":"2026-11-25T19:00:00Z"`},
+		{"logistics capabilities", "list_character_capabilities", map[string]any{}, `{"characters":[{"abilities":[],"characterId":7,"characterName":"Test Pilot","hulls":[]}]}`},
+		{"logistics capabilities --character-ids 7 --include-missing", "list_character_capabilities",
+			map[string]any{"characterIds": []int32{7}, "includeMissing": true}, `"missingSkills":["Cynosural Field Theory V"]`},
+		{"clone jump-clones", "list_jump_clones", map[string]any{}, `"nextCloneJump":"2026-11-25T19:00:00Z"`},
+		{"clone jump-clones --character-ids 7", "list_jump_clones", map[string]any{"characterIds": []int32{7}}, `"implants":["Tritanium"]`},
 		{"ship estimate-hold --ship-type Venture --pilot 7", "estimate_ship_hold", map[string]any{"shipType": "Venture", "pilotId": 7},
 			`"pilot":"Test Pilot","ship":"Venture"`},
 		{"ship estimate-hold --ship-item 500 --owner 7", "estimate_ship_hold", map[string]any{"shipItemId": 500, "ownerId": 7},
@@ -1889,11 +1927,7 @@ func TestMCPTextHasNoPlaceholdersOrCommands(t *testing.T) {
 // commands whose help mention it (a shared input can name it in several). Every
 // area task deletes the entries its move clears; a command listed for a tool
 // whose help no longer names it fails the test.
-var allowedUntilMigrated = map[string][]string{
-	// ship.Spec's item ID names every tool that lists a player's ships; this
-	// one has not moved.
-	"get_logistics_overview": {"neat ship estimate-hold", "neat ship estimate-cyno"},
-}
+var allowedUntilMigrated = map[string][]string{}
 
 // What the CLI's help says never names an MCP tool, migrated or not, and no
 // placeholder reaches it: checked on the help of every command of the real
@@ -2739,10 +2773,12 @@ func inventoryOps() (ops []operation.Operation, opened *[]int32) {
 		*opened = append(*opened, id)
 		return inventoryMember{}, nil
 	}
-	// The asset operations are here only so the inventory's text can name list_assets.
+	// The asset and clone operations are here only so the logistics text can
+	// name list_assets and list_jump_clones.
 	return slices.Concat(
-		logistics.New(open, onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
+		logistics.New(open, onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}, (*sde.Store)(nil), fixtureRouting(gatedSDE{}), "test-agent").Operations(),
 		asset.New(open, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		clone.New(open, onePilot{}, numberedNames{}, (*sde.Store)(nil), "test-agent").Operations(),
 	), opened
 }
 
@@ -3062,6 +3098,46 @@ func TestMCP_HaulErrorsNameToolsAndFields(t *testing.T) {
 		if got := mcpErrorText(t, ops, tc.tool, tc.args); got != tc.want {
 			t.Errorf("%s: error = %q, want %q", tc.tool, got, tc.want)
 		}
+	}
+}
+
+// pairedPilots are two characters labelled as sharing an account.
+type pairedPilots struct{ onePilot }
+
+func (pairedPilots) Load() (config.Config, error) {
+	return config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot", Account: "Main"}, {ID: 8, Name: "Alt", Account: "Main"}}}, nil
+}
+
+// The overview and the jump clones tell the caller what to run next with the
+// CLI's commands, and over MCP with the tool names, in otherwise the same
+// result.
+func TestCLIAndMCP_MoveHintsNameTheAdaptersOwnCommands(t *testing.T) {
+	// Both pilots are online since July and docked where neither has a clone.
+	ops := haulAndShipOps(t, func(context.Context, int32) (shipMember, error) { return shipMember{}, nil }, pairedPilots{})
+	const cliSave, mcpSave = "save the answer with neat structure saved save", "save the answer with save_structure"
+	const cliLabel, mcpLabel = "fix the labels with neat character update.", "fix the labels with update_character_details."
+	for _, tc := range []struct {
+		args       []string
+		tool       string
+		inCLI, mcp []string
+	}{
+		{[]string{"logistics", "overview"}, "get_logistics_overview", []string{cliSave, cliLabel}, []string{mcpSave, mcpLabel}},
+		{[]string{"clone", "jump-clones"}, "list_jump_clones", []string{cliSave}, []string{mcpSave}},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			fromCLI := throughCLI(t, cli.DefaultTable(), ops, tc.args...)
+			fromMCP := throughMCP(t, ops, tc.tool, map[string]any{})
+			reworded := fromCLI
+			for i, hint := range tc.inCLI {
+				if !strings.Contains(fromCLI, hint) || !strings.Contains(fromMCP, tc.mcp[i]) {
+					t.Errorf("want %q in the CLI's %s and %q in MCP's %s", hint, fromCLI, tc.mcp[i], fromMCP)
+				}
+				reworded = strings.ReplaceAll(reworded, hint, tc.mcp[i])
+			}
+			if reworded != fromMCP {
+				t.Errorf("beyond the hints, CLI JSON %s differs from MCP's %s", fromCLI, fromMCP)
+			}
+		})
 	}
 }
 

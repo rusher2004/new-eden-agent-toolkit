@@ -189,7 +189,9 @@ func DefaultTable() Table {
 			"save_route":      {Path: []string{"route", "saved", "save"}},
 			"delete_route":    {Path: []string{"route", "saved", "delete"}},
 
-			"list_location_assets": {Path: []string{"logistics", "inventory"}, Flags: map[string]string{"corporationCharacterId": "character"}},
+			"get_logistics_overview":      {Path: []string{"logistics", "overview"}},
+			"list_character_capabilities": {Path: []string{"logistics", "capabilities"}},
+			"list_location_assets":        {Path: []string{"logistics", "inventory"}, Flags: map[string]string{"corporationCharacterId": "character"}},
 
 			"plan_haul":           {Path: []string{"haul", "plan"}},
 			"list_haul_ships":     {Path: []string{"haul", "ships"}, Flags: map[string]string{"corporationCharacterId": "character"}},
@@ -234,6 +236,7 @@ func DefaultTable() Table {
 
 			"get_character_clones":    {Path: []string{"clone", "list"}},
 			"list_character_implants": {Path: []string{"clone", "implants"}},
+			"list_jump_clones":        {Path: []string{"clone", "jump-clones"}},
 
 			"get_character_fatigue":  {Path: []string{"location", "fatigue"}},
 			"get_character_location": {Path: []string{"location", "get"}},
@@ -347,7 +350,7 @@ func DefaultTable() Table {
 			"asset names":                 "the custom names players gave their items",
 			"character":                   "log characters in and out; their details, roles, titles, medals, standings and notifications",
 			"character affiliations":      "which corporation, alliance and faction characters are in",
-			"clone":                       "a character's jump clones and the implants in its current clone",
+			"clone":                       "a character's jump clones and the implants in its current clone, and when and from where your characters can clone jump",
 			"contact":                     "a character's, corporation's or alliance's contacts and labels, and changing a character's contacts",
 			"contract":                    "a character's or corporation's contracts, their items and bids, and public contracts",
 			"contract public":             "the public contracts in a region, their items and bids",
@@ -376,7 +379,7 @@ func DefaultTable() Table {
 			"insurance":                   "insurance prices for every insurable ship",
 			"killmail":                    "recent killmails of a character or corporation, and one killmail's details",
 			"location":                    "where a character is, whether it is online, its ship and its jump fatigue",
-			"logistics":                   "what you own at a station or structure and the volume it takes to move it",
+			"logistics":                   "planning a move: where your characters are and what they can fly, light and open, and what you own at a station or structure and the volume it takes to move it",
 			"loyalty":                     "loyalty point balances and loyalty stores",
 			"military-campaign":           "military campaigns, their objectives and one character's contribution to each",
 			"mail":                        "a character's EVE mail: reading, sending, updating and deleting it, its labels and mailing lists, and what a CSPA charge costs",

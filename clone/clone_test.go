@@ -10,6 +10,8 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 )
 
 var errBoom = errors.New("boom")
@@ -26,8 +28,9 @@ func (r registry) Load() (config.Config, error) {
 
 // fakeESI answers the clone calls with fixed data; err fails every call.
 type fakeESI struct {
-	err   error
-	calls []string
+	*esi.Client // nil: the operations tested here make no other call
+	err         error
+	calls       []string
 }
 
 func (f *fakeESI) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
@@ -61,7 +64,7 @@ func service(client *fakeESI, opened *[]int32, openErr error) *clone.Service {
 			return nil, openErr
 		}
 		return client, nil
-	}, registry{ids: []int32{7}})
+	}, registry{ids: []int32{7}}, noNames{}, (*sde.Store)(nil), "test")
 }
 
 func TestList_MapsFields(t *testing.T) {

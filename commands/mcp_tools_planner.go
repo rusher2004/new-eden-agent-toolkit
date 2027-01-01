@@ -6,14 +6,6 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 )
 
-// addLogisticsReadinessTools registers the tools that read what the user's
-// characters and ships can do.
-func addLogisticsReadinessTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddGetLogisticsOverview(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddListCharacterCapabilities(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddListJumpClones(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-}
-
 // addIndustryPlanningTools registers the facility profile and industry
 // calculation tools.
 func addIndustryPlanningTools(s *mcpsdk.Server, d toolDeps) {

@@ -143,8 +143,6 @@ type plannerSDE interface {
 	CompressedOres(ctx context.Context, userAgent string) ([]sde.Ore, error)
 	IndustryModifiers(ctx context.Context, userAgent string, typeID int64) ([]sde.IndustryModifierSource, error)
 	NPCStationIndustryData(ctx context.Context, userAgent string, stationID int64) (sde.NPCStationIndustry, bool, error)
-	PublishedTypesInGroups(ctx context.Context, userAgent string, groupIDs []int64) ([]sde.TypeBasic, error)
-	PublishedTypesWithEffect(ctx context.Context, userAgent, effectName string) ([]sde.TypeBasic, error)
 	RigInfo(ctx context.Context, userAgent string, typeID int64) (sde.Rig, bool, error)
 	// RoutingSystems and StargateConnections are what route.Routing calls.
 	RoutingSystems(ctx context.Context, userAgent string) ([]sde.RoutingSystem, error)
@@ -341,11 +339,6 @@ func (p *planner) typeName(ctx context.Context, id int64) string {
 		return fmt.Sprintf("type %d", id)
 	}
 	return b[id].Name
-}
-
-// StationNames names stations from the SDE; location.PlaceName calls it.
-func (p *planner) StationNames(ctx context.Context, ids []int64) map[int64]string {
-	return resolveStationNames(ctx, p.sde, p.ua(), ids)
 }
 
 // skills reads and remembers a character's active skill levels.
