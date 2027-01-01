@@ -1,6 +1,6 @@
 # Tool-to-package assignment
 
-Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 162 tools (`accesslist`, `alliance`, `asset`, `character`, `clone`, `contact`, `contract`, `corporation`, `fitting`, `incursion`, `insurance`, `killmail`, `location`, `loyalty`, `mercenaryden`, `planet`, `project`, `search`, `skill`, `sovereignty`, `structure`, `trade`, `universe`, `wallet`), each marked in its row; 115 remain.
+Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 195 tools (`accesslist`, `alliance`, `asset`, `character`, `clone`, `contact`, `contract`, `corporation`, `factionwarfare`, `fitting`, `freelancejob`, `incursion`, `insurance`, `itemstats`, `killmail`, `location`, `loyalty`, `mercenaryden`, `militarycampaign`, `planet`, `project`, `search`, `server`, `skill`, `sovereignty`, `structure`, `trade`, `universe`, `wallet`, `war`), each marked in its row; 82 remain.
 
 Every MCP tool, its target domain package, its CLI command path, the owner flag that selects it where a path serves several operations, and whether it reads or writes. Inputs: the design spec `docs/superpowers/specs/2026-11-25-cli-interface-design.md` ("Domain packages", "The command tree") and the tool list in `commands/testdata/tools.golden.json`. Tool names, schemas and behavior don't change; only where the code lives and how the CLI reaches it.
 
@@ -492,22 +492,22 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_wars` | `neat war list` |  | --max-war | read | proposed |  |
-| `get_war` | `neat war get` |  | --war | read | proposed |  |
-| `list_war_killmails` | `neat war killmails` |  | --war, --page | read | decided | Package not obvious: killmail references, like killmail list. Alternative `killmail list --war`, which would make --war an owner flag the spec doesn't list. |
+| `list_wars` | `neat war list` |  | --max-war | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_war` | `neat war get` |  | --war | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_war_killmails` | `neat war killmails` |  | --war, --page | read | decided | Package not obvious: killmail references, like killmail list. Alternative `killmail list --war`, which would make --war an owner flag the spec doesn't list. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `factionwarfare` (8)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_character_fw_stats` | `neat faction-warfare stats` | `--character` |  | read | proposed |  |
-| `get_corporation_fw_stats` | `neat faction-warfare stats` | `--corporation` | --character (acting) | read | proposed |  |
-| `list_fw_stats` | `neat faction-warfare faction-stats` |  |  | read | decided | Decided 2026-12-30. Every faction's stats, on its own command so a missing owner flag on `stats` is a usage error (question 2). Output shapes differ by variant (question 13). |
-| `get_fw_leaderboards` | `neat faction-warfare leaderboard factions` |  |  | read | decided | The three leaderboards take no input (character/corporation name what is ranked, not an owner), so owner flags can't split them. Proposed subgroup. |
-| `get_fw_character_leaderboards` | `neat faction-warfare leaderboard characters` |  |  | read | decided | As get_fw_leaderboards. |
-| `get_fw_corporation_leaderboards` | `neat faction-warfare leaderboard corporations` |  |  | read | decided | As get_fw_leaderboards. |
-| `list_fw_systems` | `neat faction-warfare systems` |  |  | read | proposed |  |
-| `list_fw_wars` | `neat faction-warfare wars` |  |  | read | proposed |  |
+| `get_character_fw_stats` | `neat faction-warfare stats` | `--character` |  | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_fw_stats` | `neat faction-warfare stats` | `--corporation` | --character (acting) | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_fw_stats` | `neat faction-warfare faction-stats` |  |  | read | decided | Decided 2026-12-30. Every faction's stats, on its own command so a missing owner flag on `stats` is a usage error (question 2). Output shapes differ by variant (question 13). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_fw_leaderboards` | `neat faction-warfare leaderboard factions` |  |  | read | decided | The three leaderboards take no input (character/corporation name what is ranked, not an owner), so owner flags can't split them. Proposed subgroup. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_fw_character_leaderboards` | `neat faction-warfare leaderboard characters` |  |  | read | decided | As get_fw_leaderboards. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_fw_corporation_leaderboards` | `neat faction-warfare leaderboard corporations` |  |  | read | decided | As get_fw_leaderboards. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_fw_systems` | `neat faction-warfare systems` |  |  | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_fw_wars` | `neat faction-warfare wars` |  |  | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `sovereignty` (2)
 
@@ -520,23 +520,23 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_military_campaigns` | `neat military-campaign list` |  |  | read | proposed |  |
-| `get_military_campaign` | `neat military-campaign get` |  | --campaign | read | proposed |  |
-| `list_military_campaign_objectives` | `neat military-campaign objectives` | `--campaign` | --after, --before, --limit | read | decided | Decided 2026-12-30. Merged; `--campaign` is allowed as an owner flag (question 6). Giving neither flag, or both, is a usage error. |
-| `list_character_military_campaign_objectives` | `neat military-campaign objectives` | `--character` | --after, --before, --limit | read | decided | Decided 2026-12-30. Merged; `--campaign` is allowed as an owner flag (question 6). Giving neither flag, or both, is a usage error. |
-| `get_military_campaign_objective` | `neat military-campaign objective` |  | --campaign, --objective | read | proposed |  |
-| `get_character_military_campaign_objective_participation` | `neat military-campaign participation` |  | --character, --objective | read | proposed |  |
+| `list_military_campaigns` | `neat military-campaign list` |  |  | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_military_campaign` | `neat military-campaign get` |  | --campaign | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_military_campaign_objectives` | `neat military-campaign objectives` | `--campaign` | --after, --before, --limit | read | decided | Decided 2026-12-30. Merged; `--campaign` is allowed as an owner flag (question 6). Giving neither flag, or both, is a usage error. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_military_campaign_objectives` | `neat military-campaign objectives` | `--character` | --after, --before, --limit | read | decided | Decided 2026-12-30. Merged; `--campaign` is allowed as an owner flag (question 6). Giving neither flag, or both, is a usage error. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_military_campaign_objective` | `neat military-campaign objective` |  | --campaign, --objective | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_military_campaign_objective_participation` | `neat military-campaign participation` |  | --character, --objective | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `freelancejob` (6)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_freelance_jobs` | `neat freelance-job find` |  | --corporation (filter), --after, --before, --limit | read | decided | Public browse whose --corporation is a filter, not an owner; on `freelance-job list` it would collide with the corporation variant. Proposed `find`. |
-| `list_character_freelance_jobs` | `neat freelance-job list` | `--character` |  | read | proposed |  |
-| `list_corporation_freelance_jobs` | `neat freelance-job list` | `--corporation` | --character (acting), --after, --before, --limit | read | proposed |  |
-| `get_freelance_job` | `neat freelance-job get` |  | --job (public) | read | proposed |  |
-| `get_character_freelance_job_participation` | `neat freelance-job participation` |  | --character, --job | read | proposed |  |
-| `list_corporation_freelance_job_participants` | `neat freelance-job participants` |  | --corporation, --character (acting), --job, --after, --before, --limit | read | proposed |  |
+| `list_freelance_jobs` | `neat freelance-job find` |  | --corporation (filter), --after, --before, --limit | read | decided | Public browse whose --corporation is a filter, not an owner; on `freelance-job list` it would collide with the corporation variant. Proposed `find`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_freelance_jobs` | `neat freelance-job list` | `--character` |  | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_freelance_jobs` | `neat freelance-job list` | `--corporation` | --character (acting), --after, --before, --limit | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_freelance_job` | `neat freelance-job get` |  | --job (public) | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_character_freelance_job_participation` | `neat freelance-job participation` |  | --character, --job | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_freelance_job_participants` | `neat freelance-job participants` |  | --corporation, --character (acting), --job, --after, --before, --limit | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `project` (4)
 
@@ -571,11 +571,11 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_dogma_attributes` | `neat dogma attribute list` |  |  | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. |
-| `get_dogma_attribute` | `neat dogma attribute get` |  | --attribute | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. |
-| `list_dogma_effects` | `neat dogma effect list` |  |  | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. |
-| `get_dogma_effect` | `neat dogma effect get` |  | --effect | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. |
-| `get_dogma_dynamic_item` | `neat dogma dynamic-item get` |  | --type, --item | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. |
+| `list_dogma_attributes` | `neat dogma attribute list` |  |  | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_dogma_attribute` | `neat dogma attribute get` |  | --attribute | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_dogma_effects` | `neat dogma effect list` |  |  | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_dogma_effect` | `neat dogma effect get` |  | --effect | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_dogma_dynamic_item` | `neat dogma dynamic-item get` |  | --type, --item | read | decided | Decided 2026-12-30. Package `itemstats` (question 8); the CLI group stays `dogma`. A mutated (abyssal) item's rolled stats are not static data, so not `universe`. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `mercenaryden` (4)
 
@@ -618,8 +618,8 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_status` | `neat server status` |  |  | read | proposed |  |
-| `get_esi_status` | `neat server esi status` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). |
-| `get_esi_changelog` | `neat server esi changelog` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). |
-| `get_esi_name` | `neat server esi name` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). |
-| `list_esi_compatibility_dates` | `neat server esi compatibility-dates` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). |
+| `get_status` | `neat server status` |  |  | read | proposed | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_esi_status` | `neat server esi status` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_esi_changelog` | `neat server esi changelog` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_esi_name` | `neat server esi name` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_esi_compatibility_dates` | `neat server esi compatibility-dates` |  |  | read | decided | Decided 2026-12-30. The one stated exception to "no interface exposes where data comes from": ESI is what these four are about (question 11). Migrated (`Table.Commands` in `cli/paths.go`). |

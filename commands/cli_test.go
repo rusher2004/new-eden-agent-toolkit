@@ -34,24 +34,30 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/factionwarfare"
 	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
+	"github.com/rusher2004/new-eden-agent-toolkit/freelancejob"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
+	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
+	"github.com/rusher2004/new-eden-agent-toolkit/militarycampaign"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
+	"github.com/rusher2004/new-eden-agent-toolkit/server"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
+	"github.com/rusher2004/new-eden-agent-toolkit/war"
 )
 
 func TestCLIPathsCoverOperations(t *testing.T) {
@@ -126,8 +132,16 @@ func TestCLIAndMCPReturnTheSameJSON(t *testing.T) {
 // returns the JSON line it wrote. Anything on stderr fails the test.
 func throughCLI(t *testing.T, table cli.Table, ops []operation.Operation, args ...string) string {
 	t.Helper()
-	cmds, err := cli.Build(table, ops, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
-		return ops, func() error { return nil }, nil
+	return throughCLIOnly(t, table, ops, ops, args...)
+}
+
+// throughCLIOnly is throughCLI with the command text described from describe
+// (which must hold every operation the text refers to) and only run's
+// operations behind the commands.
+func throughCLIOnly(t *testing.T, table cli.Table, describe, run []operation.Operation, args ...string) string {
+	t.Helper()
+	cmds, err := cli.Build(table, describe, func(context.Context, func(string)) ([]operation.Operation, func() error, error) {
+		return run, func() error { return nil }, nil
 	})
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -235,6 +249,70 @@ func (fakePublicESI) SovereigntySystems(context.Context) ([]esiapi.SovereigntySy
 			Faction: &esiapi.Faction{Faction: &esiapi.SovereigntySystemsFaction{FactionId: 500001}},
 		}},
 	}, nil
+}
+
+func (fakePublicESI) DogmaAttributes(context.Context) ([]int64, error) {
+	return []int64{1, 2, 3}, nil
+}
+
+func (fakePublicESI) DogmaAttributeDetail(_ context.Context, id int64) (*esiapi.DogmaAttributesAttributeIdGet, error) {
+	name := "Attribute " + strconv.FormatInt(id, 10)
+	return &esiapi.DogmaAttributesAttributeIdGet{AttributeId: id, Name: &name}, nil
+}
+
+func (fakePublicESI) DogmaEffects(context.Context) ([]int64, error) {
+	return []int64{10, 20}, nil
+}
+
+func (fakePublicESI) DogmaEffectDetail(_ context.Context, id int64) (*esiapi.DogmaEffectsEffectIdGet, error) {
+	name := "Effect " + strconv.FormatInt(id, 10)
+	return &esiapi.DogmaEffectsEffectIdGet{EffectId: id, Name: &name, Modifiers: []esiapi.DogmaEffectsEffectIdGetModifiersInner{{Func: "ItemModifier"}}}, nil
+}
+
+func (fakePublicESI) DogmaDynamicItemDetail(context.Context, int64, int64) (*esiapi.DogmaDynamicItemsTypeIdItemIdGet, error) {
+	return &esiapi.DogmaDynamicItemsTypeIdItemIdGet{
+		CreatedBy: 100, MutatorTypeId: 588, SourceTypeId: 587,
+		DogmaAttributes: []esiapi.DogmaDynamicItemsTypeIdItemIdGetDogmaAttributesInner{{AttributeId: 1, Value: 10.5}},
+		DogmaEffects:    []esiapi.DogmaDynamicItemsTypeIdItemIdGetDogmaEffectsInner{{EffectId: 5, IsDefault: true}},
+	}, nil
+}
+
+func (fakePublicESI) Status(context.Context) (*esiapi.Status, error) {
+	return &esiapi.Status{Players: 23456, ServerVersion: "1234567", StartTime: time.Date(2026, 7, 25, 11, 0, 0, 0, time.UTC), Vip: true}, nil
+}
+
+func (fakePublicESI) MetaChangelog(context.Context) (*esiapi.MetaChangelog, error) {
+	return &esiapi.MetaChangelog{Changelog: map[string][]esiapi.MetaChangelogEntry{
+		"2026-07-01": {{CompatibilityDate: "2026-07-01", Description: "Added a thing", Method: "GET", Path: "/foo", Type: "added"}},
+	}}, nil
+}
+
+func (fakePublicESI) MetaCompatibilityDates(context.Context) (*esiapi.MetaCompatibilityDates, error) {
+	return &esiapi.MetaCompatibilityDates{CompatibilityDates: []string{"2026-01-01", "2026-07-01"}}, nil
+}
+
+func (fakePublicESI) MetaName(context.Context) (*esiapi.MetaName, error) {
+	return &esiapi.MetaName{Current: "ESI", History: []esiapi.MetaNameEntry{{Date: "2016-01-01", Name: "CREST"}}}, nil
+}
+
+func (fakePublicESI) MetaStatus(context.Context) (*esiapi.MetaStatus, error) {
+	return &esiapi.MetaStatus{Routes: []esiapi.MetaStatusRoute{{Method: "GET", Path: "/status", Status: "green"}}}, nil
+}
+
+func (fakePublicESI) Wars(_ context.Context, maxWarID int64) ([]int64, error) {
+	return []int64{5000 + maxWarID, 5001}, nil
+}
+
+func (fakePublicESI) WarDetail(_ context.Context, id int64) (*esiapi.WarsWarIdGet, error) {
+	alliance := int64(99000001)
+	return &esiapi.WarsWarIdGet{
+		Id: id, Aggressor: esiapi.WarsWarIdGetAggressor{AllianceId: &alliance, IskDestroyed: 1000, ShipsKilled: 5},
+		Declared: time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC), OpenForAllies: true,
+	}, nil
+}
+
+func (fakePublicESI) WarKillmails(_ context.Context, id int64, page int32) ([]esiapi.CharactersCharacterIdKillmailsRecentGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdKillmailsRecentGetInner{{KillmailId: id, KillmailHash: "war-hash-" + strconv.Itoa(int(page))}}, 4, nil
 }
 
 func (fakePublicESI) Incursions(context.Context) ([]esiapi.IncursionsGetInner, error) {
@@ -585,6 +663,113 @@ func (fakePublicESI) PlanetarySchematic(_ context.Context, id int64) (*esiapi.Un
 	return &esiapi.UniverseSchematicsSchematicIdGet{SchematicName: "Schematic " + strconv.FormatInt(id, 10), CycleTime: 1800}, nil
 }
 
+func (fakePublicESI) FwLeaderboards(context.Context) (*esiapi.FwLeaderboardsGet, error) {
+	faction, amount := int64(500001), int64(10)
+	return &esiapi.FwLeaderboardsGet{Kills: esiapi.FwLeaderboardsGetKills{
+		ActiveTotal: []esiapi.FwLeaderboardsGetKillsActiveTotalInner{{FactionId: &faction, Amount: &amount}},
+	}}, nil
+}
+
+func (fakePublicESI) FwCharacterLeaderboards(context.Context) (*esiapi.FwLeaderboardsCharactersGet, error) {
+	pilot, amount := int64(2001), int64(20)
+	return &esiapi.FwLeaderboardsCharactersGet{VictoryPoints: esiapi.FwLeaderboardsCharactersGetVictoryPoints{
+		LastWeek: []esiapi.FwLeaderboardsCharactersGetVictoryPointsLastWeekInner{{CharacterId: &pilot, Amount: &amount}},
+	}}, nil
+}
+
+func (fakePublicESI) FwCorporationLeaderboards(context.Context) (*esiapi.FwLeaderboardsCorporationsGet, error) {
+	corp, amount := int64(3001), int64(30)
+	return &esiapi.FwLeaderboardsCorporationsGet{Kills: esiapi.FwLeaderboardsCorporationsGetKills{
+		Yesterday: []esiapi.FwLeaderboardsCorporationsGetKillsYesterdayInner{{CorporationId: &corp, Amount: &amount}},
+	}}, nil
+}
+
+func (fakePublicESI) FwStats(context.Context) ([]esiapi.FwStatsGetInner, error) {
+	return []esiapi.FwStatsGetInner{{FactionId: 500001, Pilots: 1000}, {FactionId: 500002, Pilots: 2000}}, nil
+}
+
+func (fakePublicESI) FwSystems(context.Context) ([]esiapi.FwSystemsGetInner, error) {
+	return []esiapi.FwSystemsGetInner{{Contested: "contested", OccupierFactionId: 500001, OwnerFactionId: 500002, SolarSystemId: 30000142}}, nil
+}
+
+func (fakePublicESI) FwWars(context.Context) ([]esiapi.FwWarsGetInner, error) {
+	return []esiapi.FwWarsGetInner{{AgainstId: 500002, FactionId: 500001}}, nil
+}
+
+func (fakeMemberESI) CharacterFwStats(context.Context) (*esiapi.CharactersCharacterIdFwStatsGet, error) {
+	faction := int64(500001)
+	return &esiapi.CharactersCharacterIdFwStatsGet{FactionId: &faction, Kills: esiapi.CharactersCharacterIdFwStatsGetKills{Total: 11}}, nil
+}
+
+func (fakeMemberESI) CorporationFwStats(_ context.Context, corporationID int64) (*esiapi.CorporationsCorporationIdFwStatsGet, error) {
+	pilots := corporationID * 10
+	return &esiapi.CorporationsCorporationIdFwStatsGet{Pilots: &pilots, Kills: esiapi.CorporationsCorporationIdFwStatsGetKills{Total: 22}}, nil
+}
+
+// nextCursor is the cursor a cursor-paged fake returns: one only when the
+// caller walked from an "after" cursor, so a command that sent none sees no
+// next cursor.
+func nextCursor(after string) *esiapi.Cursor {
+	if after == "" {
+		return nil
+	}
+	next := "next-" + after
+	return &esiapi.Cursor{After: &next}
+}
+
+func (fakePublicESI) MilitaryCampaigns(context.Context) ([]esiapi.MilitaryCampaignsDetailCampaign, error) {
+	return []esiapi.MilitaryCampaignsDetailCampaign{{Id: "camp-1", State: "Active", Progress: 12}}, nil
+}
+
+func (fakePublicESI) MilitaryCampaignDetail(_ context.Context, campaignID string) (*esiapi.MilitaryCampaignsDetail, error) {
+	return &esiapi.MilitaryCampaignsDetail{Id: campaignID, State: "Completed", Progress: 30}, nil
+}
+
+func (fakePublicESI) MilitaryCampaignObjectives(_ context.Context, campaignID, after, before string, limit int64) ([]esiapi.MilitaryCampaignsObjectivesDetailObjective, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("%s/%s/%s/%d", campaignID, after, before, limit)
+	return []esiapi.MilitaryCampaignsObjectivesDetailObjective{{Id: id, State: "Active"}}, nextCursor(after), nil
+}
+
+func (fakePublicESI) MilitaryCampaignObjectiveDetail(_ context.Context, campaignID, objectiveID string) (*esiapi.MilitaryCampaignsObjectivesDetail, error) {
+	return &esiapi.MilitaryCampaignsObjectivesDetail{Id: objectiveID, State: "Done", Participants: esiapi.MilitaryCampaignsObjectivesDetailParticipants{Total: 10}}, nil
+}
+
+func (fakeMemberESI) CharacterMilitaryCampaignObjectives(_ context.Context, after, before string, limit int64) ([]esiapi.CharactersMilitaryCampaignsObjectivesParticipationCharacterobjective, *esiapi.Cursor, error) {
+	id := fmt.Sprintf("mine/%s/%s/%d", after, before, limit)
+	return []esiapi.CharactersMilitaryCampaignsObjectivesParticipationCharacterobjective{{Id: id, CampaignId: "camp-1", Contributed: 42}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) CharacterMilitaryCampaignObjectiveParticipation(_ context.Context, objectiveID string) (*esiapi.CharactersMilitaryCampaignsObjectivesParticipation, error) {
+	return &esiapi.CharactersMilitaryCampaignsObjectivesParticipation{Id: objectiveID, CampaignId: "camp-1", Contributed: 5}, nil
+}
+
+func (fakePublicESI) FreelanceJobDetail(_ context.Context, jobID string) (*esiapi.FreelanceJobsDetail, error) {
+	return &esiapi.FreelanceJobsDetail{Id: jobID, Name: "Detail " + jobID, State: "Active", Details: esiapi.FreelanceJobsDetailDetails{Career: "Exploration"}}, nil
+}
+
+func (fakePublicESI) FreelanceJobsListing(_ context.Context, after, before string, limit, corporationID int64) ([]esiapi.FreelanceJobsDetailFreelancejob, *esiapi.Cursor, error) {
+	name := fmt.Sprintf("board/%s/%s/%d/%d", after, before, limit, corporationID)
+	return []esiapi.FreelanceJobsDetailFreelancejob{{Id: "job-1", Name: name, State: "Active"}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) CharacterFreelanceJobs(context.Context) ([]esiapi.FreelanceJobsDetailFreelancejob, error) {
+	return []esiapi.FreelanceJobsDetailFreelancejob{{Id: "job-2", Name: "My Job", State: "Active"}}, nil
+}
+
+func (fakeMemberESI) CharacterFreelanceJobParticipation(_ context.Context, jobID string) (*esiapi.CharactersFreelanceJobsParticipation, error) {
+	return &esiapi.CharactersFreelanceJobsParticipation{State: "committed", Contributed: 500}, nil
+}
+
+func (fakeMemberESI) CorporationFreelanceJobs(_ context.Context, corporationID int64, after, before string, limit int64) ([]esiapi.FreelanceJobsDetailFreelancejob, *esiapi.Cursor, error) {
+	name := fmt.Sprintf("corp %d/%s/%s/%d", corporationID, after, before, limit)
+	return []esiapi.FreelanceJobsDetailFreelancejob{{Id: "job-3", Name: name, State: "Active"}}, nextCursor(after), nil
+}
+
+func (fakeMemberESI) CorporationFreelanceJobParticipants(_ context.Context, corporationID int64, jobID string, after, before string, limit int64) ([]esiapi.CorporationsFreelanceJobsParticipantsParticipant, *esiapi.Cursor, error) {
+	name := fmt.Sprintf("%s/%s/%s/%d", jobID, after, before, limit)
+	return []esiapi.CorporationsFreelanceJobsParticipantsParticipant{{Id: 998879, Name: name, State: "committed", Contributed: 250}}, nextCursor(after), nil
+}
+
 // numberedNames names every ID after its number.
 type numberedNames struct{}
 
@@ -776,6 +961,12 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		alliance.New(public, numberedNames{}).Operations(),
 		planet.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		sovereignty.New(public, numberedNames{}).Operations(),
+		itemstats.New(public, numberedNames{}).Operations(),
+		server.New(public).Operations(),
+		war.New(public).Operations(),
+		factionwarfare.New(member, public, onePilot{}, numberedNames{}).Operations(),
+		militarycampaign.New(member, public, onePilot{}).Operations(),
+		freelancejob.New(member, public, onePilot{}).Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -826,6 +1017,56 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"planet customs-offices --corporation 2 --character 7 --page 3", "list_corporation_customs_offices",
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 3}, `"totalPages":4`},
 		{"planet schematic --schematic 90", "get_planetary_schematic", map[string]any{"schematicId": 90}, `"Schematic 90"`},
+		{"dogma attribute list", "list_dogma_attributes", map[string]any{}, `"attributeIds":[1,2,3]`},
+		{"dogma attribute get --attribute 9", "get_dogma_attribute", map[string]any{"attributeId": 9}, `"name":"Attribute 9"`},
+		{"dogma effect list", "list_dogma_effects", map[string]any{}, `"effectIds":[10,20]`},
+		{"dogma effect get --effect 50", "get_dogma_effect", map[string]any{"effectId": 50}, `"name":"Effect 50"`},
+		{"dogma dynamic-item get --type 587 --item 9", "get_dogma_dynamic_item", map[string]any{"typeId": 587, "itemId": 9},
+			`"mutatorTypeName":"type 588"`},
+		{"server status", "get_status", map[string]any{}, `"players":23456`},
+		{"server esi status", "get_esi_status", map[string]any{}, `"status":"green"`},
+		{"server esi changelog", "get_esi_changelog", map[string]any{}, `"description":"Added a thing"`},
+		{"server esi name", "get_esi_name", map[string]any{}, `"name":"CREST"`},
+		{"server esi compatibility-dates", "list_esi_compatibility_dates", map[string]any{}, `"compatibilityDates":["2026-01-01","2026-07-01"]`},
+		{"war list", "list_wars", map[string]any{}, `"warIds":[5000,5001]`},
+		{"war list --max-war 4000", "list_wars", map[string]any{"maxWarId": 4000}, `"warIds":[9000,5001]`},
+		{"war get --war 5000", "get_war", map[string]any{"warId": 5000}, `"openForAllies":true`},
+		{"war killmails --war 5000 --page 2", "list_war_killmails", map[string]any{"warId": 5000, "page": 2},
+			`"killmailHash":"war-hash-2"`},
+		{"war killmails --war 5000", "list_war_killmails", map[string]any{"warId": 5000}, `"page":1,"totalPages":4`},
+		{"faction-warfare stats --character 7", "get_character_fw_stats", map[string]any{"characterId": 7},
+			`"factionName":"faction 500001","kills":{"lastWeek":0,"total":11,"yesterday":0}`},
+		{"faction-warfare stats --corporation 2 --character 7", "get_corporation_fw_stats",
+			map[string]any{"corporationId": 2, "characterId": 7}, `"kills":{"lastWeek":0,"total":22,"yesterday":0},"pilots":20`},
+		{"faction-warfare faction-stats", "list_fw_stats", map[string]any{}, `"factionName":"faction 500002","kills":{"lastWeek":0,"total":0,"yesterday":0},"pilots":2000`},
+		{"faction-warfare leaderboard factions", "get_fw_leaderboards", map[string]any{}, `{"amount":10,"factionId":500001,"factionName":"faction 500001"}`},
+		{"faction-warfare leaderboard characters", "get_fw_character_leaderboards", map[string]any{}, `{"amount":20,"characterId":2001}`},
+		{"faction-warfare leaderboard corporations", "get_fw_corporation_leaderboards", map[string]any{}, `{"amount":30,"corporationId":3001}`},
+		{"faction-warfare systems", "list_fw_systems", map[string]any{}, `"solarSystemName":"system 30000142"`},
+		{"faction-warfare wars", "list_fw_wars", map[string]any{}, `"againstFactionName":"faction 500002"`},
+		{"military-campaign list", "list_military_campaigns", map[string]any{}, `"campaignId":"camp-1"`},
+		{"military-campaign get --campaign camp-1", "get_military_campaign", map[string]any{"campaignId": "camp-1"}, `"state":"Completed"`},
+		{"military-campaign objectives --campaign camp-1", "list_military_campaign_objectives",
+			map[string]any{"campaignId": "camp-1"}, `"objectiveId":"camp-1///0"`},
+		{"military-campaign objectives --campaign camp-1 --after a --limit 20", "list_military_campaign_objectives",
+			map[string]any{"campaignId": "camp-1", "after": "a", "limit": 20}, `"objectiveId":"camp-1/a//20"`},
+		{"military-campaign objectives --character 7 --before b", "list_character_military_campaign_objectives",
+			map[string]any{"characterId": 7, "before": "b"}, `"objectiveId":"mine//b/0"`},
+		{"military-campaign objective --campaign camp-1 --objective obj-1", "get_military_campaign_objective",
+			map[string]any{"campaignId": "camp-1", "objectiveId": "obj-1"}, `"objectiveId":"obj-1"`},
+		{"military-campaign participation --character 7 --objective obj-1", "get_character_military_campaign_objective_participation",
+			map[string]any{"characterId": 7, "objectiveId": "obj-1"}, `"contributed":5`},
+		{"freelance-job find", "list_freelance_jobs", map[string]any{}, `"name":"board///0/0"`},
+		{"freelance-job find --corporation 98000001 --after a --before b --limit 40", "list_freelance_jobs",
+			map[string]any{"corporationId": 98000001, "after": "a", "before": "b", "limit": 40}, `"name":"board/a/b/40/98000001","progress":{"current":0,"desired":0},"state":"Active"}],"nextAfter":"next-a"`},
+		{"freelance-job list --character 7", "list_character_freelance_jobs", map[string]any{"characterId": 7}, `"name":"My Job"`},
+		{"freelance-job list --corporation 2 --character 7 --after a", "list_corporation_freelance_jobs",
+			map[string]any{"corporationId": 2, "characterId": 7, "after": "a"}, `"name":"corp 2/a//0"`},
+		{"freelance-job get --job job-9", "get_freelance_job", map[string]any{"jobId": "job-9"}, `"name":"Detail job-9"`},
+		{"freelance-job participation --character 7 --job job-9", "get_character_freelance_job_participation",
+			map[string]any{"characterId": 7, "jobId": "job-9"}, `"contributed":500`},
+		{"freelance-job participants --corporation 2 --character 7 --job job-9 --limit 10", "list_corporation_freelance_job_participants",
+			map[string]any{"corporationId": 2, "characterId": 7, "jobId": "job-9", "limit": 10}, `"name":"job-9///10"`},
 		{"sovereignty campaigns", "list_sovereignty_campaigns", map[string]any{}, `"constellation 20000001"`},
 		{"sovereignty systems", "list_sovereignty_systems", map[string]any{}, `"faction 500001"`},
 		{"incursion list", "list_incursions", map[string]any{}, `"infestedSolarSystemNames":["system 30000001","system 30000002"]`},
@@ -991,8 +1232,23 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"ids": []int64{30000142, 30000144}}, `"names":[{"category":"solar_system","id":30000142,"name":"Jita"}]`},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
-			fromCLI := throughCLI(t, cli.DefaultTable(), ops, strings.Fields(tc.command)...)
-			fromMCP := throughMCP(t, ops, tc.tool, tc.args)
+			// Run and register only this case's operations (and any owner
+			// variant sharing its command path): registering the whole list
+			// costs far more per case than it proves. The command text is
+			// still described from the whole list, which its references need.
+			table := cli.DefaultTable()
+			path := table.Commands[tc.tool].Path
+			var caseOps []operation.Operation
+			for _, op := range ops {
+				if op.Name == tc.tool || slices.Equal(table.Commands[op.Name].Path, path) {
+					caseOps = append(caseOps, op)
+				}
+			}
+			if !slices.ContainsFunc(caseOps, func(op operation.Operation) bool { return op.Name == tc.tool }) {
+				t.Fatalf("no operation named %s", tc.tool)
+			}
+			fromCLI := throughCLIOnly(t, table, ops, caseOps, strings.Fields(tc.command)...)
+			fromMCP := throughMCP(t, caseOps, tc.tool, tc.args)
 			if fromCLI != fromMCP {
 				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
 			}
@@ -1154,6 +1410,12 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		alliance.New(public, numberedNames{}).Operations(),
 		planet.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		sovereignty.New(public, numberedNames{}).Operations(),
+		itemstats.New(public, numberedNames{}).Operations(),
+		server.New(public).Operations(),
+		war.New(public).Operations(),
+		factionwarfare.New(noCharacter, public, emptyRegistry{t}, numberedNames{}).Operations(),
+		militarycampaign.New(noCharacter, public, emptyRegistry{t}).Operations(),
+		freelancejob.New(noCharacter, public, emptyRegistry{t}).Operations(),
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
@@ -1170,6 +1432,32 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"alliance corporations --alliance 99000001", `[99000002,99000003]`},
 		{"alliance icons --alliance 99000001", `"px128x128"`},
 		{"planet schematic --schematic 90", `"Schematic 90"`},
+		{"dogma attribute list", `"attributeIds":[1,2,3]`},
+		{"dogma attribute get --attribute 9", `"name":"Attribute 9"`},
+		{"dogma effect list", `"effectIds":[10,20]`},
+		{"dogma effect get --effect 50", `"func":"ItemModifier"`},
+		{"dogma dynamic-item get --type 587 --item 9", `"dogmaEffects":[{"effectId":5,"isDefault":true}]`},
+		{"server status", `"serverVersion":"1234567"`},
+		{"server esi status", `"status":"green"`},
+		{"server esi changelog", `"compatibilityDate":"2026-07-01"`},
+		{"server esi name", `"current":"ESI"`},
+		{"server esi compatibility-dates", `"2026-07-01"`},
+		{"war list", `"warIds":[5000,5001]`},
+		{"war get --war 5000", `"shipsKilled":5`},
+		{"war killmails --war 5000", `"killmailId":5000`},
+		{"faction-warfare faction-stats", `"factionName":"faction 500001"`},
+		{"faction-warfare leaderboard factions", `"factionName":"faction 500001"`},
+		{"faction-warfare leaderboard characters", `"characterId":2001`},
+		{"faction-warfare leaderboard corporations", `"corporationId":3001`},
+		{"faction-warfare systems", `"solarSystemName":"system 30000142"`},
+		{"faction-warfare wars", `"againstFactionName":"faction 500002"`},
+		{"military-campaign list", `"campaignId":"camp-1"`},
+		{"military-campaign get --campaign camp-1", `"state":"Completed"`},
+		{"military-campaign objectives --campaign camp-1", `"objectiveId":"camp-1///0"`},
+		{"military-campaign objective --campaign camp-1 --objective obj-1", `"objectiveId":"obj-1"`},
+		{"freelance-job find", `"name":"board///0/0"`},
+		{"freelance-job find --corporation 98000001", `"name":"board///0/98000001"`},
+		{"freelance-job get --job job-9", `"name":"Detail job-9"`},
 		{"sovereignty campaigns", `"campaignId":12345`},
 		{"sovereignty systems", `"kind":"faction"`},
 		{"incursion list", `"stagingSolarSystemId":30000001`},
@@ -1295,9 +1583,12 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 	}
 	// A tool name is a whole word: underscores are word characters, so
 	// get_character does not match inside get_character_ship.
-	patterns := map[string]*regexp.Regexp{}
+	names := map[string]bool{}
 	for _, tool := range tools {
-		patterns[tool.Name] = regexp.MustCompile(`\b` + regexp.QuoteMeta(tool.Name) + `\b`)
+		if !wholeWord.MatchString(tool.Name) {
+			t.Fatalf("tool name %q is not all word characters, so toolNamesIn cannot find it", tool.Name)
+		}
+		names[tool.Name] = true
 	}
 
 	var paths [][]string
@@ -1308,7 +1599,10 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 			walk(sub, append(slices.Clone(path), sub.Name))
 		}
 	}
-	walk(commands.Root("dev", "test-client-id", "", false), nil)
+	// One root serves every path's help: building a root per command
+	// dominates this test's time, and help leaves no state behind.
+	root := commands.Root("dev", "test-client-id", "", false)
+	walk(root, nil)
 
 	table := cli.DefaultTable()
 	seen := map[string]bool{}
@@ -1325,17 +1619,19 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 	for _, path := range paths {
 		command := strings.Join(append([]string{"neat"}, path...), " ")
 		t.Run(command, func(t *testing.T) {
-			stdout, stderr, code := runNeat(t, append(slices.Clone(path), "--help")...)
-			if code != 0 || stdout == "" {
-				t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+			var out, errOut bytes.Buffer
+			root.Writer, root.ErrWriter, root.Reader = &out, &errOut, strings.NewReader("")
+			if err := root.Run(context.Background(), append([]string{"neat"}, append(slices.Clone(path), "--help")...)); err != nil {
+				t.Fatalf("help for %q: %v (stderr %q)", command, err, errOut.String())
+			}
+			stdout := out.String()
+			if stdout == "" {
+				t.Fatalf("help for %q is empty (stderr %q)", command, errOut.String())
 			}
 			if strings.Contains(stdout, "{{") {
 				t.Errorf("help shows an unrendered placeholder:\n%s", stdout)
 			}
-			for name, re := range patterns {
-				if !re.MatchString(stdout) {
-					continue
-				}
+			for _, name := range toolNamesIn(stdout, names) {
 				if want, ok := allowedUntilMigrated[name]; ok && want == command {
 					mentioned[name] = true
 					continue
@@ -1345,11 +1641,57 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 		})
 	}
 	for name, command := range allowedUntilMigrated {
-		if _, ok := patterns[name]; !ok {
+		if !names[name] {
 			t.Errorf("allowedUntilMigrated lists %s, which is not a tool", name)
 		} else if !mentioned[name] {
 			t.Errorf("allowedUntilMigrated lists %s for %q, whose help no longer names it: delete the entry", name, command)
 		}
+	}
+}
+
+// wholeWord matches a string made only of word characters, as every tool
+// name is.
+var wholeWord = regexp.MustCompile(`^\w+$`)
+
+// words matches each maximal run of word characters in a text.
+var words = regexp.MustCompile(`\w+`)
+
+// toolNamesIn returns the sorted, distinct tool names that appear in text as a
+// whole word. A name made only of word characters is found by `\bname\b` exactly
+// when it is one whole run of word characters, so one pass over the text's
+// words replaces a regular expression per tool.
+func toolNamesIn(text string, names map[string]bool) []string {
+	var found []string
+	for _, word := range words.FindAllString(text, -1) {
+		if names[word] && !slices.Contains(found, word) {
+			found = append(found, word)
+		}
+	}
+	slices.Sort(found)
+	return found
+}
+
+// toolNamesIn finds a tool name only as a whole word, so a longer name that
+// contains it, or a prefix of one, is not a match.
+func TestToolNamesIn(t *testing.T) {
+	names := map[string]bool{"get_character": true, "get_character_ship": true, "list_fleet_members": true}
+	for _, tc := range []struct {
+		name string
+		text string
+		want []string
+	}{
+		{"nothing", "Usage: neat character get --character <id>", nil},
+		{"a name in prose", "see get_character for details", []string{"get_character"}},
+		{"a name in punctuation", "(list_fleet_members), or `get_character`.", []string{"get_character", "list_fleet_members"}},
+		{"only the longer name", "get_character_ship", []string{"get_character_ship"}},
+		{"a prefix of a longer word", "get_character_info get_characters xget_character", nil},
+		{"both, once each", "get_character get_character get_character_ship", []string{"get_character", "get_character_ship"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := toolNamesIn(tc.text, names); !slices.Equal(got, tc.want) {
+				t.Errorf("toolNamesIn(%q) = %v, want %v", tc.text, got, tc.want)
+			}
+		})
 	}
 }
 
@@ -3521,5 +3863,391 @@ func TestCLIAndMCPWordHubErrorsTheirOwnWay(t *testing.T) {
 				t.Errorf("MCP error %q, want %q", got, tc.mcp)
 			}
 		})
+	}
+}
+
+// war commands need their IDs: without one the CLI exits 2 before any ESI
+// call, and an optional --max-war that isn't given stays out of the input.
+func TestCLI_WarCommandsNeedTheirIDs(t *testing.T) {
+	public := func() fakePublicESI { return fakePublicESI{} }
+	ops := war.New(public).Operations()
+	for _, args := range [][]string{{"war", "get"}, {"war", "killmails"}, {"war", "killmails", "--page", "2"}} {
+		if _, stderr, code := exitOf(t, ops, args...); code != 2 || !strings.Contains(stderr, "--war") {
+			t.Errorf("%v: exit %d, stderr %q, want 2 naming --war", args, code, stderr)
+		}
+	}
+	if got := throughCLI(t, cli.DefaultTable(), ops, "war", "list"); got != `{"warIds":[5000,5001]}` {
+		t.Errorf("war list = %s, want the recent wars (no max-war sent)", got)
+	}
+}
+
+// areaESI is the character and public ESI client of the faction warfare,
+// military campaign and freelance job services. It records each call with the
+// arguments that reached ESI, so a test sees which operation a command ran.
+type areaESI struct{ calls *[]string }
+
+func (a areaESI) rec(format string, args ...any) {
+	*a.calls = append(*a.calls, fmt.Sprintf(format, args...))
+}
+
+func (a areaESI) CharacterFwStats(context.Context) (*esiapi.CharactersCharacterIdFwStatsGet, error) {
+	a.rec("CharacterFwStats")
+	return &esiapi.CharactersCharacterIdFwStatsGet{}, nil
+}
+
+func (a areaESI) CorporationFwStats(_ context.Context, corporationID int64) (*esiapi.CorporationsCorporationIdFwStatsGet, error) {
+	a.rec("CorporationFwStats %d", corporationID)
+	return &esiapi.CorporationsCorporationIdFwStatsGet{}, nil
+}
+
+func (a areaESI) MilitaryCampaignObjectives(_ context.Context, campaignID, after, before string, limit int64) ([]esiapi.MilitaryCampaignsObjectivesDetailObjective, *esiapi.Cursor, error) {
+	a.rec("MilitaryCampaignObjectives %s after=%q before=%q limit=%d", campaignID, after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) CharacterMilitaryCampaignObjectives(_ context.Context, after, before string, limit int64) ([]esiapi.CharactersMilitaryCampaignsObjectivesParticipationCharacterobjective, *esiapi.Cursor, error) {
+	a.rec("CharacterMilitaryCampaignObjectives after=%q before=%q limit=%d", after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) CharacterFreelanceJobs(context.Context) ([]esiapi.FreelanceJobsDetailFreelancejob, error) {
+	a.rec("CharacterFreelanceJobs")
+	return nil, nil
+}
+
+func (a areaESI) CorporationFreelanceJobs(_ context.Context, corporationID int64, after, before string, limit int64) ([]esiapi.FreelanceJobsDetailFreelancejob, *esiapi.Cursor, error) {
+	a.rec("CorporationFreelanceJobs %d after=%q before=%q limit=%d", corporationID, after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) FreelanceJobsListing(_ context.Context, after, before string, limit, corporationID int64) ([]esiapi.FreelanceJobsDetailFreelancejob, *esiapi.Cursor, error) {
+	a.rec("FreelanceJobsListing after=%q before=%q limit=%d corporation=%d", after, before, limit, corporationID)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) CharacterFreelanceJobParticipation(_ context.Context, jobID string) (*esiapi.CharactersFreelanceJobsParticipation, error) {
+	a.rec("CharacterFreelanceJobParticipation %s", jobID)
+	return &esiapi.CharactersFreelanceJobsParticipation{}, nil
+}
+
+func (a areaESI) CorporationFreelanceJobParticipants(_ context.Context, corporationID int64, jobID string, after, before string, limit int64) ([]esiapi.CorporationsFreelanceJobsParticipantsParticipant, *esiapi.Cursor, error) {
+	a.rec("CorporationFreelanceJobParticipants %d %s after=%q before=%q limit=%d", corporationID, jobID, after, before, limit)
+	return nil, nextCursor(after), nil
+}
+
+func (a areaESI) FwLeaderboards(context.Context) (*esiapi.FwLeaderboardsGet, error) {
+	return &esiapi.FwLeaderboardsGet{}, nil
+}
+
+func (a areaESI) FwCharacterLeaderboards(context.Context) (*esiapi.FwLeaderboardsCharactersGet, error) {
+	return &esiapi.FwLeaderboardsCharactersGet{}, nil
+}
+
+func (a areaESI) FwCorporationLeaderboards(context.Context) (*esiapi.FwLeaderboardsCorporationsGet, error) {
+	return &esiapi.FwLeaderboardsCorporationsGet{}, nil
+}
+
+func (a areaESI) FwStats(context.Context) ([]esiapi.FwStatsGetInner, error) { return nil, nil }
+
+func (a areaESI) FwSystems(context.Context) ([]esiapi.FwSystemsGetInner, error) { return nil, nil }
+
+func (a areaESI) FwWars(context.Context) ([]esiapi.FwWarsGetInner, error) { return nil, nil }
+
+func (a areaESI) MilitaryCampaigns(context.Context) ([]esiapi.MilitaryCampaignsDetailCampaign, error) {
+	return nil, nil
+}
+
+func (a areaESI) MilitaryCampaignDetail(context.Context, string) (*esiapi.MilitaryCampaignsDetail, error) {
+	return &esiapi.MilitaryCampaignsDetail{}, nil
+}
+
+func (a areaESI) MilitaryCampaignObjectiveDetail(context.Context, string, string) (*esiapi.MilitaryCampaignsObjectivesDetail, error) {
+	return &esiapi.MilitaryCampaignsObjectivesDetail{}, nil
+}
+
+func (a areaESI) CharacterMilitaryCampaignObjectiveParticipation(context.Context, string) (*esiapi.CharactersMilitaryCampaignsObjectivesParticipation, error) {
+	return &esiapi.CharactersMilitaryCampaignsObjectivesParticipation{}, nil
+}
+
+func (a areaESI) FreelanceJobDetail(context.Context, string) (*esiapi.FreelanceJobsDetail, error) {
+	return &esiapi.FreelanceJobsDetail{}, nil
+}
+
+// areaOps builds the three services over a recording client, returning what
+// each command did: the ESI calls it made and the characters it opened a
+// client for.
+func areaOps(t *testing.T) (ops []operation.Operation, calls *[]string, opened *[]int32) {
+	t.Helper()
+	calls, opened = new([]string), new([]int32)
+	client := areaESI{calls: calls}
+	open := func(_ context.Context, id int32) (areaESI, error) {
+		*opened = append(*opened, id)
+		return client, nil
+	}
+	public := func() areaESI { return client }
+	ops = slices.Concat(
+		factionwarfare.New(open, public, onePilot{}, numberedNames{}).Operations(),
+		militarycampaign.New(open, public, onePilot{}).Operations(),
+		freelancejob.New(open, public, onePilot{}).Operations(),
+	)
+	return ops, calls, opened
+}
+
+// faction-warfare stats is one command for two operations: --character reads
+// the character's own stats, and --corporation the corporation's, as the
+// acting --character.
+func TestCLI_FactionWarfareStatsOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		wantCalls  []string
+		wantOpened []int32
+		wantJSON   string
+	}{
+		{"character", []string{"--character", "7"}, []string{"CharacterFwStats"}, []int32{7}, `"characterId":7,"kills"`},
+		{"corporation", []string{"--corporation", "2", "--character", "7"}, []string{"CorporationFwStats 2"}, []int32{7}, `"characterId":7,"corporationId":2`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"faction-warfare", "stats"}, tc.args...)...)
+			if !strings.Contains(got, tc.wantJSON) {
+				t.Errorf("output %s lacks %s", got, tc.wantJSON)
+			}
+			if !slices.Equal(*calls, tc.wantCalls) {
+				t.Errorf("ESI calls %v, want %v", *calls, tc.wantCalls)
+			}
+			if !slices.Equal(*opened, tc.wantOpened) {
+				t.Errorf("opened clients for %v, want %v", *opened, tc.wantOpened)
+			}
+		})
+	}
+}
+
+// No owner, or a corporation without the acting character, is a usage error
+// before any client is opened or call is made.
+func TestCLI_FactionWarfareStatsWithoutAnOwnerIsUsageError(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		names []string
+	}{
+		{"no owner", nil, []string{"--character", "--corporation"}},
+		{"corporation without the acting character", []string{"--corporation", "2"}, []string{"--character"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			stdout, stderr, code := exitOf(t, ops, append([]string{"faction-warfare", "stats"}, tc.args...)...)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d, stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			for _, want := range tc.names {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %s", stderr, want)
+				}
+			}
+			if len(*calls) != 0 || len(*opened) != 0 {
+				t.Errorf("made calls %v and opened %v, want none", *calls, *opened)
+			}
+		})
+	}
+}
+
+// military-campaign objectives is one command for two operations: --campaign
+// reads a campaign's objectives (public), --character the character's own.
+// Cursor flags reach ESI only when given, and no next cursor in ESI's answer
+// means none in the output.
+func TestCLI_MilitaryCampaignObjectivesOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		wantCalls  []string
+		wantOpened []int32
+		wantJSON   string
+		wantNext   bool
+	}{
+		{"campaign", []string{"--campaign", "camp-1"},
+			[]string{`MilitaryCampaignObjectives camp-1 after="" before="" limit=0`}, nil, `{"campaignId":"camp-1","objectives":[]}`, false},
+		{"campaign with every cursor flag", []string{"--campaign", "camp-1", "--after", "a", "--before", "b", "--limit", "20"},
+			[]string{`MilitaryCampaignObjectives camp-1 after="a" before="b" limit=20`}, nil, `"nextAfter":"next-a"`, true},
+		{"character", []string{"--character", "7"},
+			[]string{`CharacterMilitaryCampaignObjectives after="" before="" limit=0`}, []int32{7}, `{"characterId":7,"objectives":[]}`, false},
+		{"character with a limit", []string{"--character", "7", "--limit", "30"},
+			[]string{`CharacterMilitaryCampaignObjectives after="" before="" limit=30`}, []int32{7}, `{"characterId":7,"objectives":[]}`, false},
+		{"character with an after cursor", []string{"--character", "7", "--after", "c"},
+			[]string{`CharacterMilitaryCampaignObjectives after="c" before="" limit=0`}, []int32{7}, `"nextAfter":"next-c"`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"military-campaign", "objectives"}, tc.args...)...)
+			if !strings.Contains(got, tc.wantJSON) {
+				t.Errorf("output %s lacks %s", got, tc.wantJSON)
+			}
+			if has := strings.Contains(got, "nextAfter") || strings.Contains(got, "nextBefore"); has != tc.wantNext {
+				t.Errorf("output %s: next cursor present = %v, want %v", got, has, tc.wantNext)
+			}
+			if !slices.Equal(*calls, tc.wantCalls) {
+				t.Errorf("ESI calls %v, want %v", *calls, tc.wantCalls)
+			}
+			if !slices.Equal(*opened, tc.wantOpened) {
+				t.Errorf("opened clients for %v, want %v", *opened, tc.wantOpened)
+			}
+		})
+	}
+}
+
+// Two owners, or none, is a usage error naming the flags, before any client is
+// opened or call is made.
+func TestCLI_MilitaryCampaignObjectivesWithTwoOwnersOrNoneIsUsageError(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		names []string
+	}{
+		{"campaign and character", []string{"--campaign", "camp-1", "--character", "7"}, []string{"--campaign", "--character"}},
+		{"no owner", nil, []string{"--campaign", "--character"}},
+		{"no owner, a limit", []string{"--limit", "20"}, []string{"--campaign", "--character"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			stdout, stderr, code := exitOf(t, ops, append([]string{"military-campaign", "objectives"}, tc.args...)...)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d, stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			for _, want := range tc.names {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %s", stderr, want)
+				}
+			}
+			if len(*calls) != 0 || len(*opened) != 0 {
+				t.Errorf("made calls %v and opened %v, want none", *calls, *opened)
+			}
+		})
+	}
+}
+
+// freelance-job list is one command for two operations: --character lists the
+// character's own jobs, and --corporation the corporation's, as the acting
+// --character. Cursor flags reach ESI only when given.
+func TestCLI_FreelanceJobListOwnerSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		wantCalls  []string
+		wantOpened []int32
+		wantJSON   string
+	}{
+		{"character", []string{"--character", "7"}, []string{"CharacterFreelanceJobs"}, []int32{7}, `{"characterId":7,"jobs":[]}`},
+		{"corporation", []string{"--corporation", "2", "--character", "7"},
+			[]string{`CorporationFreelanceJobs 2 after="" before="" limit=0`}, []int32{7}, `{"characterId":7,"corporationId":2,"jobs":[]}`},
+		{"corporation with every cursor flag", []string{"--corporation", "2", "--character", "7", "--after", "a", "--before", "b", "--limit", "40"},
+			[]string{`CorporationFreelanceJobs 2 after="a" before="b" limit=40`}, []int32{7}, `"nextAfter":"next-a"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"freelance-job", "list"}, tc.args...)...)
+			if !strings.Contains(got, tc.wantJSON) {
+				t.Errorf("output %s lacks %s", got, tc.wantJSON)
+			}
+			if !slices.Equal(*calls, tc.wantCalls) {
+				t.Errorf("ESI calls %v, want %v", *calls, tc.wantCalls)
+			}
+			if !slices.Equal(*opened, tc.wantOpened) {
+				t.Errorf("opened clients for %v, want %v", *opened, tc.wantOpened)
+			}
+		})
+	}
+}
+
+func TestCLI_FreelanceJobListWithoutAnOwnerIsUsageError(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		names []string
+	}{
+		{"no owner", nil, []string{"--character", "--corporation"}},
+		{"no owner, a cursor", []string{"--after", "a"}, []string{"--character", "--corporation"}},
+		{"corporation without the acting character", []string{"--corporation", "2"}, []string{"--character"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			stdout, stderr, code := exitOf(t, ops, append([]string{"freelance-job", "list"}, tc.args...)...)
+			if code != 2 || stdout != "" {
+				t.Errorf("exit %d, stdout %q, want 2 and nothing (stderr %q)", code, stdout, stderr)
+			}
+			for _, want := range tc.names {
+				if !strings.Contains(stderr, want) {
+					t.Errorf("stderr %q does not name %s", stderr, want)
+				}
+			}
+			if len(*calls) != 0 || len(*opened) != 0 {
+				t.Errorf("made calls %v and opened %v, want none", *calls, *opened)
+			}
+		})
+	}
+}
+
+// freelance-job find's --corporation is a filter on the public board, not an
+// owner: it opens no client and needs no acting character, and the cursor flags
+// reach ESI only when given.
+func TestCLI_FreelanceJobFindFiltersAndNeedsNoCharacter(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		args      []string
+		wantCalls []string
+		wantNext  bool
+	}{
+		{"no flags", nil, []string{`FreelanceJobsListing after="" before="" limit=0 corporation=0`}, false},
+		{"corporation filter", []string{"--corporation", "98000001"}, []string{`FreelanceJobsListing after="" before="" limit=0 corporation=98000001`}, false},
+		{"every flag", []string{"--corporation", "98000001", "--after", "a", "--before", "b", "--limit", "50"},
+			[]string{`FreelanceJobsListing after="a" before="b" limit=50 corporation=98000001`}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, calls, opened := areaOps(t)
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"freelance-job", "find"}, tc.args...)...)
+			if has := strings.Contains(got, "nextAfter"); has != tc.wantNext {
+				t.Errorf("output %s: next cursor present = %v, want %v", got, has, tc.wantNext)
+			}
+			if !slices.Equal(*calls, tc.wantCalls) {
+				t.Errorf("ESI calls %v, want %v", *calls, tc.wantCalls)
+			}
+			if len(*opened) != 0 {
+				t.Errorf("opened clients for %v, want none", *opened)
+			}
+		})
+	}
+}
+
+// The single-operation commands need their IDs: without one the CLI exits 2
+// before any call, and the acting character reaches the character's client.
+func TestCLI_CampaignAndJobCommandsNeedTheirIDs(t *testing.T) {
+	for _, args := range [][]string{
+		{"military-campaign", "get"},
+		{"military-campaign", "objective", "--campaign", "camp-1"},
+		{"military-campaign", "objective", "--objective", "obj-1"},
+		{"military-campaign", "participation", "--character", "7"},
+		{"military-campaign", "participation", "--objective", "obj-1"},
+		{"freelance-job", "get"},
+		{"freelance-job", "participation", "--character", "7"},
+		{"freelance-job", "participation", "--job", "job-1"},
+		{"freelance-job", "participants", "--corporation", "2", "--character", "7"},
+		{"freelance-job", "participants", "--job", "job-1", "--character", "7"},
+		{"freelance-job", "participants", "--job", "job-1", "--corporation", "2"},
+	} {
+		ops, calls, opened := areaOps(t)
+		if _, stderr, code := exitOf(t, ops, args...); code != 2 {
+			t.Errorf("%v: exit %d, stderr %q, want 2", args, code, stderr)
+		}
+		if len(*calls) != 0 || len(*opened) != 0 {
+			t.Errorf("%v: made calls %v and opened %v, want none", args, *calls, *opened)
+		}
+	}
+
+	ops, calls, opened := areaOps(t)
+	throughCLI(t, cli.DefaultTable(), ops, "freelance-job", "participants", "--corporation", "2", "--character", "7", "--job", "job-1", "--limit", "10")
+	if want := []string{`CorporationFreelanceJobParticipants 2 job-1 after="" before="" limit=10`}; !slices.Equal(*calls, want) {
+		t.Errorf("ESI calls %v, want %v", *calls, want)
+	}
+	if !slices.Equal(*opened, []int32{7}) {
+		t.Errorf("opened clients for %v, want [7]", *opened)
 	}
 }
