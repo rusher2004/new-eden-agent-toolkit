@@ -35,27 +35,6 @@ func routeChecksEnv(t *testing.T) (*config.Store, *planner) {
 	return store, newPlanner("test", openFakeESI(fakeIndustryESI()), openFakePublicESI(fakeIndustryESI()), store, s)
 }
 
-var jfPath = []int64{jitaSys, hakonen, nl6v7, pfqhk}
-
-func TestPlanRoute_LandingsAndFuel(t *testing.T) {
-	_, p := routeChecksEnv(t)
-	nomad := config.HaulProfile{Name: "JF", ShipTypeID: 28846, PilotID: int64(testPilot), HoldM3: 158400}
-	out, _, _, err := p.planRoute(context.Background(), nomad, jitaSys, pfqhk, jfPath, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(out.CynoTypes, []string{"standard", "industrial"}) || len(out.Checks) != 1 {
-		t.Fatalf("cyno %v checks %+v", out.CynoTypes, out.Checks)
-	}
-	landings := out.Checks[0].Landings
-	if len(landings) != 3 || landings[1].System != "NL6V-7" || !slices.Equal(landings[1].DockAt, []string{"NL6V-7 Astrahus"}) || landings[1].NoDock {
-		t.Errorf("landings = %+v", landings)
-	}
-	if fuel := out.Checks[0].Fuel; fuel.RouteFuel != out.Routes[0].Fuel || fuel.FuelBayM3 != 12000 || !fuel.FitsInFuelBay {
-		t.Errorf("fuel = %+v", fuel)
-	}
-}
-
 func TestHaulPlanWith_TwoJumpFreighters(t *testing.T) {
 	store, p := routeChecksEnv(t)
 	cfg, _ := store.Load()

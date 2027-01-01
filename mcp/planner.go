@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
@@ -13,8 +12,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
-	"github.com/rusher2004/new-eden-agent-toolkit/nav"
-	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
@@ -151,7 +149,9 @@ type plannerSDE interface {
 	PublishedTypesInGroups(ctx context.Context, userAgent string, groupIDs []int64) ([]sde.TypeBasic, error)
 	PublishedTypesWithEffect(ctx context.Context, userAgent, effectName string) ([]sde.TypeBasic, error)
 	RigInfo(ctx context.Context, userAgent string, typeID int64) (sde.Rig, bool, error)
-	routingSDE
+	// RoutingSystems and StargateConnections are what route.Routing calls.
+	RoutingSystems(ctx context.Context, userAgent string) ([]sde.RoutingSystem, error)
+	StargateConnections(ctx context.Context, userAgent string) ([][2]int64, error)
 	Station(ctx context.Context, userAgent string, id int64) (sde.Station, bool, error)
 	TargetFilters(ctx context.Context, userAgent string) (map[int64]sde.TargetFilter, error)
 	Type(ctx context.Context, userAgent string, id int64) (sde.Type, bool, error)
@@ -196,88 +196,6 @@ type plannerStructureOrdersESI interface {
 	StructureMarketOrders(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error)
 }
 
-// routingSDE is the SDE calls Routing makes.
-type routingSDE interface {
-	RoutingSystems(ctx context.Context, userAgent string) ([]sde.RoutingSystem, error)
-	StargateConnections(ctx context.Context, userAgent string) ([][2]int64, error)
-}
-
-// Routing looks up solar systems and builds the stargate graph routes are
-// planned on, reading each from the SDE once. Every planner has one; it is
-// exported so the trade hub operations measure jumps on the same graph.
-type Routing struct {
-	userAgent string
-	sde       routingSDE
-	systems   map[int64]sde.RoutingSystem
-	graph     *nav.RouteGraph
-}
-
-// NewRouting returns a Routing for one call.
-func NewRouting[S routingSDE](userAgent string, sdeStore S) *Routing {
-	return &Routing{userAgent: userAgent, sde: sdeStore}
-}
-
-// System returns the solar system with this ID.
-func (r *Routing) System(ctx context.Context, id int64) (sde.RoutingSystem, error) {
-	if r.systems == nil {
-		all, err := r.sde.RoutingSystems(ctx, r.userAgent)
-		if err != nil {
-			return sde.RoutingSystem{}, err
-		}
-		r.systems = make(map[int64]sde.RoutingSystem, len(all))
-		for _, s := range all {
-			r.systems[s.ID] = s
-		}
-	}
-	s, ok := r.systems[id]
-	if !ok {
-		return sde.RoutingSystem{}, fmt.Errorf("unknown solar system %d", id)
-	}
-	return s, nil
-}
-
-// SystemIDs resolves system names to IDs via the routing system list.
-func (r *Routing) SystemIDs(ctx context.Context, names []string) ([]int64, error) {
-	if _, err := r.System(ctx, 30000142); err != nil && r.systems == nil {
-		return nil, err
-	}
-	byName := map[string]int64{}
-	for id, s := range r.systems {
-		byName[strings.ToLower(s.Name)] = id
-	}
-	out := make([]int64, 0, len(names))
-	for _, n := range names {
-		id, ok := byName[strings.ToLower(strings.TrimSpace(n))]
-		if !ok {
-			return nil, operation.BadInput(fmt.Errorf("unknown system %q", n))
-		}
-		out = append(out, id)
-	}
-	return out, nil
-}
-
-// RouteGraph returns the graph of every system and stargate.
-func (r *Routing) RouteGraph(ctx context.Context) (*nav.RouteGraph, error) {
-	if r.graph != nil {
-		return r.graph, nil
-	}
-	sys, err := r.sde.RoutingSystems(ctx, r.userAgent)
-	if err != nil {
-		return nil, err
-	}
-	gates, err := r.sde.StargateConnections(ctx, r.userAgent)
-	if err != nil {
-		return nil, err
-	}
-	rs := make([]nav.RouteSystem, len(sys))
-	for i, s := range sys {
-		rs[i] = nav.RouteSystem{ID: s.ID, Name: s.Name, ConstellationID: s.ConstellationID, RegionID: s.RegionID, RegionName: s.RegionName,
-			Security: s.Security, Pos: nav.Position{X: s.X, Y: s.Y, Z: s.Z}, HasNPCStation: s.HasNPCStation}
-	}
-	r.graph = nav.NewRouteGraph(rs, gates)
-	return r.graph, nil
-}
-
 // planner gathers SDE, ESI and config inputs for the industry tools and
 // caches them for the life of one tool call.
 type planner struct {
@@ -288,7 +206,7 @@ type planner struct {
 	sde           plannerSDE
 
 	// Routing looks up solar systems and holds the stargate graph.
-	*Routing
+	*route.Routing
 	// prices reads hubs, order books and quotes.
 	prices *trade.Pricer
 
@@ -303,7 +221,7 @@ type planner struct {
 
 func newPlanner(userAgent string, openESI func(ctx context.Context, characterID int32) (plannerClient, error), openPublicESI func() plannerPublicClient, store plannerConfig, sdeStore plannerSDE) *planner {
 	p := &planner{userAgent: userAgent, openESI: openESI, openPublicESI: openPublicESI, store: store, sde: sdeStore,
-		Routing: NewRouting(userAgent, sdeStore),
+		Routing: route.NewRouting(userAgent, sdeStore),
 		recipes: map[int64]*industry.Recipe{}, basics: map[int64]sde.TypeBasic{}, skillsBy: map[int32]map[int64]int{}}
 	// The openers are read through p on each call, so tests that replace them
 	// reach the Pricer too.
@@ -353,6 +271,19 @@ func (p *planner) ua() string { return p.userAgent }
 // ships returns the ship service over the planner's sources, for the
 // planners that read an owned ship or work out a hold.
 func (p *planner) ships() *ship.Service { return ship.New(p.esi, p.store, p.sde, p.userAgent) }
+
+// routeSources is what route.PlanRoute reads through, on the planner's own
+// per-call memos.
+func (p *planner) routeSources() route.Sources {
+	public := p.openPublicESI()
+	return route.Sources{
+		UserAgent: p.userAgent, Routing: p.Routing, SDE: p.sde, Public: public, Config: p.store,
+		Skills: p.skills, TypeBasics: p.typeBasics,
+		BadStanding: func(ctx context.Context, pilotID int32) (map[int64]bool, error) {
+			return route.BadStandingAlliances(ctx, p.esi, public, pilotID)
+		},
+	}
+}
 
 // esi opens a character's authenticated ESI client. The opener's error
 // already says which character, so it is returned as is.

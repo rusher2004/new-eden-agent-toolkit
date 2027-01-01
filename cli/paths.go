@@ -183,7 +183,11 @@ func DefaultTable() Table {
 			"list_facility_profiles":         {Path: []string{"industry", "profile", "list"}},
 			"delete_facility_profile":        {Path: []string{"industry", "profile", "delete"}},
 
-			"get_route": {Path: []string{"route", "plan"}},
+			"get_route":       {Path: []string{"route", "plan"}},
+			"plan_jump_route": {Path: []string{"route", "plan-jump"}},
+			"list_routes":     {Path: []string{"route", "saved", "list"}},
+			"save_route":      {Path: []string{"route", "saved", "save"}},
+			"delete_route":    {Path: []string{"route", "saved", "delete"}},
 
 			"list_location_assets": {Path: []string{"logistics", "inventory"}, Flags: map[string]string{"corporationCharacterId": "character"}},
 
@@ -373,7 +377,8 @@ func DefaultTable() Table {
 			"mercenary-den":               "a character's mercenary dens and their tactical operations",
 			"planet":                      "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
 			"project":                     "a corporation's projects, their details, contributors and one character's contribution",
-			"route":                       "the route ESI computes between two solar systems, avoiding systems or adding connections",
+			"route":                       "routes between solar systems: the one ESI computes, jump and gate routes for a haul profile's ship and pilot, and the jump routes you saved",
+			"route saved":                 "the jump routes you saved: listing, saving and deleting them",
 			"search":                      "find characters, corporations, systems, items and more by name",
 			"server":                      "whether the game server is up and how many pilots are online, and ESI's own status, changelog, names and compatibility dates",
 			"server esi":                  "ESI's own status, changelog, names and compatibility dates",

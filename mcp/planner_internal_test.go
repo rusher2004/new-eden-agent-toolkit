@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -319,7 +318,6 @@ func TestPlannerReads_ReportUnopenableClients(t *testing.T) {
 		"character jobs":         {func() error { _, err := p.findJob(ctx, testPilot, 0, 1); return err }, "character jobs"},
 		"corporation jobs":       {func() error { _, err := p.findJob(ctx, testPilot, testCorp, 1); return err }, "corporation jobs"},
 		"implants":               {func() error { _, _, err := p.implantRefiningBonus(ctx, testPilot); return err }, "implants"},
-		"contacts":               {func() error { _, err := p.badStandingAlliances(ctx, testPilot); return err }, "character contacts"},
 		"structure market":       {func() error { _, err := p.prices.HubBooks(ctx, structureHub, []int64{34}); return err }, "read structure 1049345291823's market through character"},
 	} {
 		err := tt.read()
@@ -382,75 +380,6 @@ func TestPlanners_ReadStructureHubsThroughTheirCharacterOrReadVia(t *testing.T) 
 		t.Fatal(err)
 	}
 	check(remembered)
-}
-
-// A contact list that can't be read leaves the hostile alliances of the
-// others in place and is reported, so a route never silently ignores one.
-func TestBadStandingAlliances_ReportsUnreadLists(t *testing.T) {
-	_, p := industryTestEnv(t)
-	errRead := errors.New("no scope")
-	allianceID := int64(500)
-	affiliated := func(context.Context, []int64) ([]esiapi.CharactersAffiliationPostInner, error) {
-		return []esiapi.CharactersAffiliationPostInner{{CharacterId: int64(testPilot), CorporationId: 98, AllianceId: &allianceID}}, nil
-	}
-	mine := func(context.Context, int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error) {
-		return []esiapi.CharactersCharacterIdContactsGetInner{{ContactId: 1, ContactType: "alliance", Standing: -5}}, 1, nil
-	}
-	corp := func(context.Context, int64, int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error) {
-		return []esiapi.CorporationsCorporationIdContactsGetInner{{ContactId: 2, ContactType: "alliance", Standing: -10}}, 1, nil
-	}
-	alliance := func(context.Context, int64, int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error) {
-		return []esiapi.AlliancesAllianceIdContactsGetInner{{ContactId: 3, ContactType: "alliance", Standing: -10}}, 1, nil
-	}
-	for name, tt := range map[string]struct {
-		edit    func(f *fakeESI)
-		want    []int64
-		wantErr string
-	}{
-		"all read": {func(*fakeESI) {}, []int64{1, 2, 3}, ""},
-		"corporation unread": {func(f *fakeESI) {
-			f.corporationContacts = func(context.Context, int64, int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error) {
-				return nil, 0, errRead
-			}
-		}, []int64{1, 3}, "corporation contacts: "},
-		"alliance unread": {func(f *fakeESI) {
-			f.allianceContacts = func(context.Context, int64, int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error) {
-				return nil, 0, errRead
-			}
-		}, []int64{1, 2}, "alliance contacts: "},
-		"affiliation unread": {func(f *fakeESI) {
-			f.characterAffiliations = func(context.Context, []int64) ([]esiapi.CharactersAffiliationPostInner, error) { return nil, errRead }
-		}, []int64{1}, "corporation and alliance contacts: "},
-		"no affiliation": {func(f *fakeESI) {
-			f.characterAffiliations = func(context.Context, []int64) ([]esiapi.CharactersAffiliationPostInner, error) { return nil, nil }
-		}, []int64{1}, "no affiliation for character"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			var f fakeESI
-			f.characterAffiliations, f.characterContacts, f.corporationContacts, f.allianceContacts = affiliated, mine, corp, alliance
-			f.sovereigntySystems = func(context.Context) ([]esiapi.SovereigntySystemsSolarsystem, error) { return nil, nil }
-			tt.edit(&f)
-			p.openESI, p.openPublicESI = openFakeESI(f), openFakePublicESI(f)
-			got, err := p.badStandingAlliances(context.Background(), testPilot)
-			if ids := slices.Sorted(maps.Keys(got)); !slices.Equal(ids, tt.want) {
-				t.Errorf("hostile alliances = %v, want %v", ids, tt.want)
-			}
-			_, notes, prefsErr := p.routePrefs(context.Background(), testPilot, config.RoutePrefs{AvoidBadStanding: true})
-			if prefsErr != nil {
-				t.Fatalf("routePrefs: %v", prefsErr)
-			}
-			noted := slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, "couldn't read every contact list") })
-			if tt.wantErr == "" {
-				if err != nil || noted {
-					t.Errorf("err = %v, notes = %v, want neither", err, notes)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) || !noted {
-				t.Errorf("err = %v, notes = %v, want %q and a note", err, notes, tt.wantErr)
-			}
-		})
-	}
 }
 
 // list_jump_clones names a character whose client can't be opened in its

@@ -6,17 +6,13 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 )
 
-// addNavigationTools registers the haul profile, saved route, jump route and
-// hauling tools. They gather SDE, ESI and config inputs through the planner,
-// so each takes both ESI openers.
+// addNavigationTools registers the haul profile and hauling tools. They
+// gather SDE, ESI and config inputs through the planner, so each takes both
+// ESI openers.
 func addNavigationTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddSaveHaulProfile(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
 	mcp.AddListHaulProfiles(s, d.store)
 	mcp.AddDeleteHaulProfile(s, d.store)
-	mcp.AddSaveRoute(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddListRoutes(s, d.store)
-	mcp.AddDeleteRoute(s, d.store)
-	mcp.AddPlanJumpRoute(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
 	mcp.AddPlanHaul(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
 }
 

@@ -2,160 +2,20 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
-	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
-	"github.com/rusher2004/new-eden-agent-toolkit/contact"
-	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
+	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
-	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 )
-
-// routePrefs resolves saved preferences into system sets, fetching
-// sovereignty, contacts, incursions and recent kills only when needed.
-func (p *planner) routePrefs(ctx context.Context, pilotID int32, prefs config.RoutePrefs) (nav.RoutePrefs, []string, error) {
-	set := func(ids []int64) map[int64]bool {
-		m := map[int64]bool{}
-		for _, id := range ids {
-			m[id] = true
-		}
-		return m
-	}
-	out := nav.RoutePrefs{
-		AvoidSystems: set(prefs.AvoidSystems), AvoidConstellations: set(prefs.AvoidConstellations), AvoidRegions: set(prefs.AvoidRegions),
-		Midpoints: set(prefs.Midpoints), MidpointsRequired: prefs.MidpointsRequired, PreferStationSystems: prefs.PreferStationSystems,
-		AvoidIncursions: prefs.AvoidIncursions, Optimize: prefs.Optimize, MaxGates: prefs.MaxGates, MaxRecentKills: prefs.MaxRecentKills,
-		AvoidSovSystems: map[int64]bool{}, PreferSovSystems: map[int64]bool{},
-	}
-	var notes []string
-	avoidAlliances := set(prefs.AvoidAlliances)
-	preferAlliances := set(prefs.PreferAlliances)
-	if prefs.AvoidBadStanding {
-		hostile, err := p.badStandingAlliances(ctx, pilotID)
-		if err != nil {
-			notes = append(notes, "couldn't read every contact list, so some bad-standing sovereignty may not be avoided: "+err.Error())
-		}
-		for id := range hostile {
-			avoidAlliances[id] = true
-		}
-	}
-	if len(avoidAlliances) > 0 || len(preferAlliances) > 0 {
-		sov, err := p.openPublicESI().SovereigntySystems(ctx)
-		if err != nil {
-			return out, notes, fmt.Errorf("sovereignty map: %w", err)
-		}
-		for _, s := range sov {
-			if s.Claim.Alliance == nil || s.Claim.Alliance.Alliance == nil {
-				continue
-			}
-			a := s.Claim.Alliance.Alliance.AllianceId
-			if avoidAlliances[a] {
-				out.AvoidSovSystems[s.SolarSystemId] = true
-			}
-			if preferAlliances[a] {
-				out.PreferSovSystems[s.SolarSystemId] = true
-			}
-		}
-	}
-	if prefs.AvoidIncursions {
-		inc, err := p.openPublicESI().Incursions(ctx)
-		if err != nil {
-			return out, notes, fmt.Errorf("incursions: %w", err)
-		}
-		out.IncursionSystems = map[int64]bool{}
-		for _, i := range inc {
-			for _, s := range i.InfestedSolarSystems {
-				out.IncursionSystems[s] = true
-			}
-		}
-	}
-	kills, err := universe.ListSystemKills(ctx, p.openPublicESI())
-	if err != nil {
-		notes = append(notes, "recent kills unavailable: "+err.Error())
-	} else {
-		out.RecentKills = map[int64]int{}
-		for _, k := range kills {
-			out.RecentKills[k.SystemID] = int(k.ShipKills + k.PodKills)
-		}
-	}
-	return out, notes, nil
-}
-
-// badStandingAlliances returns alliances the pilot, their corporation or
-// their alliance have set below zero standing. With an error it still returns
-// those from the lists it could read.
-func (p *planner) badStandingAlliances(ctx context.Context, pilotID int32) (map[int64]bool, error) {
-	out := map[int64]bool{}
-	add := func(cs []contact.Contact) {
-		for _, c := range cs {
-			if c.ContactType == "alliance" && c.Standing < 0 {
-				out[c.ContactID] = true
-			}
-		}
-	}
-	client, err := p.esi(ctx, pilotID)
-	if err != nil {
-		return out, fmt.Errorf("character contacts: %w", err)
-	}
-	mine, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contact.Contact, int32, error) {
-		return contact.ListCharacter(ctx, client, page)
-	})
-	if err != nil {
-		return out, fmt.Errorf("character contacts: %w", err)
-	}
-	add(mine)
-	aff, err := character.Affiliations(ctx, p.openPublicESI(), []int64{int64(pilotID)})
-	if err != nil {
-		return out, fmt.Errorf("corporation and alliance contacts: %w", err)
-	}
-	if len(aff) == 0 {
-		return out, fmt.Errorf("corporation and alliance contacts: ESI returned no affiliation for character %d", pilotID)
-	}
-	var errs []error
-	corp, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contact.Contact, int32, error) {
-		return contact.ListCorporation(ctx, client, aff[0].CorporationID, page)
-	})
-	if err != nil {
-		errs = append(errs, fmt.Errorf("corporation contacts: %w", err))
-	}
-	add(corp)
-	if aff[0].AllianceID != nil {
-		al, err := esi.AllPages(ctx, func(ctx context.Context, page int32) ([]contact.Contact, int32, error) {
-			return contact.ListAlliance(ctx, client, *aff[0].AllianceID, page)
-		})
-		if err != nil {
-			errs = append(errs, fmt.Errorf("alliance contacts: %w", err))
-		}
-		add(al)
-	}
-	return out, errors.Join(errs...)
-}
-
-type RoutePrefsInput struct {
-	AvoidSystems         []string `json:"avoidSystems,omitempty" jsonschema:"system names to never stop in or pass through"`
-	AvoidConstellations  []string `json:"avoidConstellations,omitempty"`
-	AvoidRegions         []string `json:"avoidRegions,omitempty"`
-	AvoidAlliances       []int64  `json:"avoidAlliances,omitempty" jsonschema:"alliance IDs whose sovereignty to avoid"`
-	AvoidBadStanding     bool     `json:"avoidBadStanding,omitempty" jsonschema:"avoid sovereignty of alliances the pilot, corp or alliance set below zero"`
-	PreferAlliances      []int64  `json:"preferAlliances,omitempty" jsonschema:"alliance IDs whose sovereignty to prefer"`
-	Midpoints            []string `json:"midpoints,omitempty" jsonschema:"systems where the pilot has docking, a cyno alt or a friendly POS"`
-	MidpointsRequired    bool     `json:"midpointsRequired,omitempty" jsonschema:"only land on these midpoints"`
-	PreferStationSystems bool     `json:"preferStationSystems,omitempty"`
-	AvoidIncursions      bool     `json:"avoidIncursions,omitempty"`
-	Optimize             string   `json:"optimize,omitempty" jsonschema:"fuel (default), jumps or fatigue"`
-	MaxGates             *int     `json:"maxGates,omitempty" jsonschema:"the most gates the route may take: 0 means no gates at all; omit for no limit"`
-	MaxRecentKills       int      `json:"maxRecentKills,omitempty" jsonschema:"skip gate systems with more ship and pod kills than this in the last hour"`
-}
 
 type SaveHaulProfileInput struct {
 	Name    string  `json:"name"`
@@ -168,51 +28,10 @@ type SaveHaulProfileInput struct {
 	Outbound    []string `json:"outbound,omitempty" jsonschema:"optional pinned route, hub to destination, as system names; saved in routes.yaml as '<name> outbound'"`
 	Return      []string `json:"return,omitempty" jsonschema:"optional pinned return route as system names; saved in routes.yaml as '<name> return'"`
 	// OutboundRoute and ReturnRoute pin routes already saved by name.
-	OutboundRoute string          `json:"outboundRoute,omitempty" jsonschema:"pin a route already saved with save_route, by name, instead of giving outbound"`
-	ReturnRoute   string          `json:"returnRoute,omitempty" jsonschema:"pin a saved route by name for the return trip, instead of giving return"`
-	Prefs         RoutePrefsInput `json:"prefs"`
-	Notes         *string         `json:"notes,omitempty" jsonschema:"what the user says about this profile; omit to keep the notes it has"`
-}
-
-func (p *planner) resolvePrefs(ctx context.Context, in RoutePrefsInput) (config.RoutePrefs, error) {
-	out := config.RoutePrefs{AvoidAlliances: in.AvoidAlliances, AvoidBadStanding: in.AvoidBadStanding, PreferAlliances: in.PreferAlliances,
-		MidpointsRequired: in.MidpointsRequired, PreferStationSystems: in.PreferStationSystems, AvoidIncursions: in.AvoidIncursions,
-		Optimize: in.Optimize, MaxGates: in.MaxGates, MaxRecentKills: in.MaxRecentKills}
-	switch in.Optimize {
-	case "", nav.OptimizeFuel, nav.OptimizeJumps, nav.OptimizeFatigue:
-	default:
-		return out, fmt.Errorf("optimize must be fuel, jumps or fatigue, not %q", in.Optimize)
-	}
-	if in.MaxGates != nil && *in.MaxGates < 0 {
-		return out, fmt.Errorf("maxGates must be 0 (no gates) or more, or omitted for no limit, not %d", *in.MaxGates)
-	}
-	var err error
-	if out.AvoidSystems, err = p.SystemIDs(ctx, in.AvoidSystems); err != nil {
-		return out, err
-	}
-	if out.Midpoints, err = p.SystemIDs(ctx, in.Midpoints); err != nil {
-		return out, err
-	}
-	cons, regs := map[string]int64{}, map[string]int64{}
-	for _, s := range p.systems {
-		cons[strings.ToLower(s.ConstellationName)] = s.ConstellationID
-		regs[strings.ToLower(s.RegionName)] = s.RegionID
-	}
-	for _, n := range in.AvoidConstellations {
-		id, ok := cons[strings.ToLower(n)]
-		if !ok {
-			return out, fmt.Errorf("unknown constellation %q", n)
-		}
-		out.AvoidConstellations = append(out.AvoidConstellations, id)
-	}
-	for _, n := range in.AvoidRegions {
-		id, ok := regs[strings.ToLower(n)]
-		if !ok {
-			return out, fmt.Errorf("unknown region %q", n)
-		}
-		out.AvoidRegions = append(out.AvoidRegions, id)
-	}
-	return out, nil
+	OutboundRoute string                `json:"outboundRoute,omitempty" jsonschema:"pin a route already saved with save_route, by name, instead of giving outbound"`
+	ReturnRoute   string                `json:"returnRoute,omitempty" jsonschema:"pin a saved route by name for the return trip, instead of giving return"`
+	Prefs         route.RoutePrefsInput `json:"prefs"`
+	Notes         *string               `json:"notes,omitempty" jsonschema:"what the user says about this profile; omit to keep the notes it has"`
 }
 
 // AddSaveHaulProfile registers save_haul_profile. openESI and openPublicESI build the ESI clients;
@@ -259,7 +78,7 @@ func saveHaulProfileHandler[C plannerClient, P plannerPublicClient](userAgent st
 		if !ok {
 			return nil, config.HaulProfile{}, fmt.Errorf("save haul profile: unknown ship %q", in.Ship)
 		}
-		prefs, err := p.resolvePrefs(ctx, in.Prefs)
+		prefs, err := p.ResolvePrefs(ctx, in.Prefs)
 		if err != nil {
 			return nil, config.HaulProfile{}, fmt.Errorf("save haul profile: %w", err)
 		}
@@ -279,7 +98,7 @@ func saveHaulProfileHandler[C plannerClient, P plannerPublicClient](userAgent st
 					return "", fmt.Errorf("give %s systems or a saved %s route by name, not both", suffix, suffix)
 				}
 				if len(systems) > 0 {
-					r, err := p.namedRoute(ctx, prof.Name+" "+suffix, systems)
+					r, err := p.NamedRoute(ctx, prof.Name+" "+suffix, systems)
 					if err != nil {
 						return "", err
 					}
@@ -341,184 +160,6 @@ func listHaulProfilesHandler(store configLoader) mcpsdk.ToolHandlerFor[struct{},
 			return nil, ListHaulProfilesOutput{}, err
 		}
 		return nil, ListHaulProfilesOutput{Profiles: cfg.HaulProfiles}, nil
-	}
-}
-
-// --- routing ---
-
-type PlanJumpRouteInput struct {
-	HaulProfile string           `json:"haulProfile" jsonschema:"haul profile name (ship, pilot and saved preferences)"`
-	From        string           `json:"from" jsonschema:"origin system name"`
-	To          string           `json:"to" jsonschema:"destination system name"`
-	Waypoints   []string         `json:"waypoints,omitempty" jsonschema:"validate and cost this exact route instead of searching (system names, origin to destination)"`
-	Route       string           `json:"route,omitempty" jsonschema:"validate and cost a route saved with save_route, by name, instead of giving waypoints"`
-	Prefs       *RoutePrefsInput `json:"prefs,omitempty" jsonschema:"override the profile's saved preferences for this call"`
-}
-
-type PlanJumpRouteOutput struct {
-	Ship      string      `json:"ship"`
-	RangeLY   float64     `json:"rangeLy"`
-	FuelPerLY float64     `json:"fuelPerLy"`
-	FuelName  string      `json:"fuelName"`
-	FuelPrice float64     `json:"fuelPrice"`
-	Routes    []nav.Route `json:"routes"`
-	// Checks lines up with Routes: what each route's landings mean for this
-	// hull and its cyno lighter, and whether its fuel fits the fuel bay.
-	Checks     []RouteChecks  `json:"checks"`
-	CynoTypes  []string       `json:"cynoTypes" jsonschema:"cyno types this hull can jump to"`
-	Suggestion nav.DotlanLink `json:"dotlanSuggestion"`
-	Notes      []string       `json:"notes,omitempty"`
-}
-
-// RouteChecks is what one route means for the hull and its lighter.
-type RouteChecks struct {
-	Landings []nav.LandingCheck `json:"landings"`
-	Fuel     nav.FuelCheck      `json:"fuel"`
-}
-
-// structurePlaces lists the saved structures as places a hull might dock.
-func structurePlaces(cfg config.Config) []nav.Place {
-	var out []nav.Place
-	for _, s := range cfg.Structures {
-		if s.System == nil || s.Type == nil {
-			continue
-		}
-		out = append(out, nav.Place{SystemID: s.System.ID, Name: s.Name, TypeName: s.Type.Name})
-	}
-	return out
-}
-
-func (p *planner) planRoute(ctx context.Context, prof config.HaulProfile, from, to int64, pinned []int64, prefOverride *config.RoutePrefs) (PlanJumpRouteOutput, *nav.RouteGraph, nav.RouteRequest, error) {
-	drive, err := ship.JumpDrive(ctx, p.sde, p.ua(), prof.ShipTypeID)
-	if err != nil {
-		return PlanJumpRouteOutput{}, nil, nav.RouteRequest{}, err
-	}
-	s, err := p.skills(ctx, int32(prof.PilotID))
-	if err != nil {
-		return PlanJumpRouteOutput{}, nil, nav.RouteRequest{}, err
-	}
-	saved := prof.Prefs
-	if prefOverride != nil {
-		saved = *prefOverride
-	}
-	prefs, notes, err := p.routePrefs(ctx, int32(prof.PilotID), saved)
-	if err != nil {
-		return PlanJumpRouteOutput{}, nil, nav.RouteRequest{}, err
-	}
-	g, err := p.RouteGraph(ctx)
-	if err != nil {
-		return PlanJumpRouteOutput{}, nil, nav.RouteRequest{}, err
-	}
-	b, err := p.typeBasics(ctx, []int64{prof.ShipTypeID, drive.FuelTypeID})
-	if err != nil {
-		return PlanJumpRouteOutput{}, nil, nav.RouteRequest{}, err
-	}
-	attrs, err := p.sde.TypeAttributes(ctx, p.ua(), prof.ShipTypeID)
-	if err != nil {
-		return PlanJumpRouteOutput{}, nil, nav.RouteRequest{}, err
-	}
-	req := nav.RouteRequest{From: from, To: to, Drive: drive, Prefs: prefs, CanUseHighsec: attrs[nav.AttrDisallowInHighSec] == 0,
-		Skills: nav.JumpSkills{JumpDriveCalibration: s[ship.SkillJumpDriveCalibration], JumpFuelConservation: s[ship.SkillJumpFuelConservation], JumpFreighters: s[ship.SkillJumpFreighters]}}
-	out := PlanJumpRouteOutput{Ship: drive.ShipName, RangeLY: nav.JumpRange(drive, req.Skills), FuelPerLY: nav.FuelPerLY(drive, req.Skills), FuelName: b[drive.FuelTypeID].Name, Notes: notes}
-	if len(pinned) > 0 {
-		rt, err := g.ValidateRoute(req, pinned)
-		if err != nil {
-			return out, g, req, err
-		}
-		out.Routes = []nav.Route{rt}
-	} else {
-		if out.Routes, err = g.PlanRoutes(req); err != nil {
-			return out, g, req, err
-		}
-	}
-	// With required midpoints, dotlan gets the midpoints the best route
-	// actually lands on, in order; it has no "only land here" option.
-	wps := []int64{from}
-	if prefs.MidpointsRequired && len(out.Routes) > 0 {
-		for _, l := range out.Routes[0].Legs {
-			if l.Kind == "jump" && l.To != to && prefs.Midpoints[l.To] {
-				wps = append(wps, l.To)
-			}
-		}
-	}
-	out.Suggestion = g.Suggestion(req, append(wps, to))
-	cfg, err := p.store.Load()
-	if err != nil {
-		return out, g, req, err
-	}
-	group := b[prof.ShipTypeID].GroupID
-	out.CynoTypes = nav.CynoTypesFor(group)
-	places := structurePlaces(cfg)
-	for _, rt := range out.Routes {
-		out.Checks = append(out.Checks, RouteChecks{
-			Landings: nav.CheckLandings(g, rt, group, places),
-			Fuel:     nav.FuelFit(rt.Fuel, attrs[ship.CargoFuelBayAttr], b[drive.FuelTypeID].Volume),
-		})
-	}
-	return out, g, req, nil
-}
-
-// AddPlanJumpRoute registers plan_jump_route. openESI and openPublicESI build the ESI clients;
-// any client with the methods the planner and this tool call will do.
-func AddPlanJumpRoute[C plannerClient, P plannerPublicClient](s *mcpsdk.Server, userAgent string, openESI func(ctx context.Context, characterID int32) (C, error), openPublicESI func() P, store plannerConfig, sdeStore plannerSDE) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "plan_jump_route",
-		Description: "Plan jump and gate routes between two systems for a haul profile's ship and pilot, applying their routing preferences, or validate and cost a given route; per leg light years, fuel and fatigue, and dotlan links that display each route. Each route also comes with checks worked out for the hull: the cyno types it can jump to, where it can dock at each landing (NPC stations it may use and saved structures it fits, flagging landings with nowhere to dock), how many gates a single cyno lighter travels between landings, and whether the route's fuel fits the fuel bay. Highsec entry comes from the hull's own data.",
-	}, planJumpRouteHandler(userAgent, openESI, openPublicESI, store, sdeStore))
-}
-
-func planJumpRouteHandler[C plannerClient, P plannerPublicClient](userAgent string, openESI func(ctx context.Context, characterID int32) (C, error), openPublicESI func() P, store plannerConfig, sdeStore plannerSDE) mcpsdk.ToolHandlerFor[PlanJumpRouteInput, PlanJumpRouteOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in PlanJumpRouteInput) (*mcpsdk.CallToolResult, PlanJumpRouteOutput, error) {
-		p := newPlanner(userAgent, plannerOpener(openESI), plannerPublicOpener(openPublicESI), store, sdeStore)
-		cfg, err := store.Load()
-		if err != nil {
-			return nil, PlanJumpRouteOutput{}, err
-		}
-		prof, ok := cfg.HaulProfile(in.HaulProfile)
-		if !ok {
-			return nil, PlanJumpRouteOutput{}, fmt.Errorf("no haul profile named %q", in.HaulProfile)
-		}
-		ends, err := p.SystemIDs(ctx, []string{in.From, in.To})
-		if err != nil {
-			return nil, PlanJumpRouteOutput{}, err
-		}
-		pinned, err := p.SystemIDs(ctx, in.Waypoints)
-		if err != nil {
-			return nil, PlanJumpRouteOutput{}, err
-		}
-		if in.Route != "" {
-			if len(in.Waypoints) > 0 {
-				return nil, PlanJumpRouteOutput{}, fmt.Errorf("plan jump route: give waypoints or route, not both")
-			}
-			r, ok := cfg.Route(in.Route)
-			if !ok {
-				return nil, PlanJumpRouteOutput{}, fmt.Errorf("no saved route named %q", in.Route)
-			}
-			pinned = r.SystemIDs()
-		}
-		var override *config.RoutePrefs
-		if in.Prefs != nil {
-			rp, err := p.resolvePrefs(ctx, *in.Prefs)
-			if err != nil {
-				return nil, PlanJumpRouteOutput{}, err
-			}
-			override = &rp
-		}
-		out, _, req, err := p.planRoute(ctx, prof, ends[0], ends[1], pinned, override)
-		if err != nil {
-			return nil, out, err
-		}
-		hub, err := p.hub("")
-		if err != nil {
-			return nil, out, err
-		}
-		lines, err := p.quote(ctx, hub, []industry.TypeQty{{TypeID: req.Drive.FuelTypeID, Quantity: max(out.Routes[0].Fuel, 1)}}, nil)
-		if err != nil {
-			out.Notes = append(out.Notes, "fuel price unavailable: "+err.Error())
-		} else if len(lines) == 1 {
-			out.FuelPrice = lines[0].Average
-		}
-		return nil, out, nil
 	}
 }
 
@@ -616,8 +257,8 @@ func (p *planner) haulPlanWith(ctx context.Context, profs []config.HaulProfile, 
 	}
 	pinnedOut = savedRoute(prof.OutboundRoute)
 	pinnedBack = savedRoute(prof.ReturnRoute)
-	outbound := pinnedRoute(pinnedOut, from, to)
-	outR, g, req, err := p.planRoute(ctx, prof, from, to, outbound, nil)
+	outbound := route.PinnedRoute(pinnedOut, from, to)
+	outR, g, req, err := route.PlanRoute(ctx, p.routeSources(), prof, from, to, outbound, nil)
 	if err != nil {
 		return out, fmt.Errorf("outbound route: %w", err)
 	}
@@ -628,7 +269,7 @@ func (p *planner) haulPlanWith(ctx context.Context, profs []config.HaulProfile, 
 	back := req
 	back.From, back.To = to, from
 	var ret nav.Route
-	pinnedReturn := pinnedRoute(pinnedBack, to, from)
+	pinnedReturn := route.PinnedRoute(pinnedBack, to, from)
 	if len(pinnedBack) > 0 && pinnedReturn == nil {
 		out.Notes = append(out.Notes, fmt.Sprintf("haul profile %q's pinned return route doesn't run from %s to %s, so a route was searched instead", prof.Name, g.Systems[to].Name, g.Systems[from].Name))
 	}
@@ -678,7 +319,7 @@ func (p *planner) haulPlanWith(ctx context.Context, profs []config.HaulProfile, 
 		out.Hulls = append(out.Hulls, HaulHullTrip{HaulProfile: prof.Name, Ship: sb[prof.ShipTypeID].Name, HoldM3: prof.HoldM3, FuelName: out.FuelName, FuelPerTrip: out.FuelPerTrip})
 		groups = append(groups, sb[prof.ShipTypeID].GroupID)
 		for _, other := range profs[1:] {
-			o, _, oreq, err := p.planRoute(ctx, other, from, to, out.Route.Systems, nil)
+			o, _, oreq, err := route.PlanRoute(ctx, p.routeSources(), other, from, to, out.Route.Systems, nil)
 			if err != nil {
 				return out, fmt.Errorf("%s can't fly the same outbound route: %w", other.Name, err)
 			}
@@ -825,129 +466,10 @@ func planHaulHandler[C plannerClient, P plannerPublicClient](userAgent string, o
 	}
 }
 
-// pinnedRoute returns a saved pinned route when it runs from → to, or nil so
-// the caller searches for one instead.
-func pinnedRoute(route []int64, from, to int64) []int64 {
-	if len(route) >= 2 && route[0] == from && route[len(route)-1] == to {
-		return route
-	}
-	return nil
-}
-
 // portionFor keeps ore in whole reprocessing portions.
 func portionFor(b sde.TypeBasic) int64 {
 	if b.CategoryID == 25 && b.PortionSize > 1 {
 		return b.PortionSize
 	}
 	return 1
-}
-
-// namedRoute builds a saved route from system names, in order.
-func (p *planner) namedRoute(ctx context.Context, name string, systems []string) (config.Route, error) {
-	ids, err := p.SystemIDs(ctx, systems)
-	if err != nil {
-		return config.Route{}, err
-	}
-	if len(ids) < 2 {
-		return config.Route{}, fmt.Errorf("route %q needs at least two systems", name)
-	}
-	r := config.Route{Name: strings.TrimSpace(name)}
-	for _, id := range ids {
-		r.Waypoints = append(r.Waypoints, config.RouteWaypoint{ID: id, Name: p.systems[id].Name})
-	}
-	return r, nil
-}
-
-// --- saved routes ---
-
-// SaveRouteInput is save_route's input.
-type SaveRouteInput struct {
-	Name      string   `json:"name" jsonschema:"a name for the route, such as '6RCQ-V to Jita'"`
-	Systems   []string `json:"systems" jsonschema:"the route's systems in order, origin to destination, as system names: every system a jump lands in, plus any gate path"`
-	ShipClass string   `json:"shipClass,omitempty" jsonschema:"the kind of ship it's planned for, such as jump_freighter"`
-	Notes     *string  `json:"notes,omitempty" jsonschema:"why the route goes this way, in the user's words; omit to keep the notes it has"`
-}
-
-// SaveRouteOutput is the saved route and every value the save changed.
-type SaveRouteOutput struct {
-	Route   config.Route    `json:"route"`
-	Changes []config.Change `json:"changes"`
-}
-
-// AddSaveRoute registers save_route. openESI and openPublicESI build the ESI clients;
-// any client with the methods the planner and this tool call will do.
-func AddSaveRoute[C plannerClient, P plannerPublicClient](s *mcpsdk.Server, userAgent string, openESI func(ctx context.Context, characterID int32) (C, error), openPublicESI func() P, store plannerConfig, sdeStore plannerSDE) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "save_route",
-		Description: "Save (or replace) a named jump route: its systems in order, the kind of ship it's for, and the user's notes on why it goes that way. Check list_routes before planning a route between the same places, since a saved route usually reflects choices the user made on purpose. plan_jump_route costs a saved route by name, and haul profiles pin saved routes for their regular runs. Returns every value it changed. Writes to ~/.neat/routes.yaml only.",
-	}, saveRouteHandler(userAgent, openESI, openPublicESI, store, sdeStore))
-}
-
-func saveRouteHandler[C plannerClient, P plannerPublicClient](userAgent string, openESI func(ctx context.Context, characterID int32) (C, error), openPublicESI func() P, store plannerConfig, sdeStore plannerSDE) mcpsdk.ToolHandlerFor[SaveRouteInput, SaveRouteOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in SaveRouteInput) (*mcpsdk.CallToolResult, SaveRouteOutput, error) {
-		if strings.TrimSpace(in.Name) == "" {
-			return nil, SaveRouteOutput{}, fmt.Errorf("save route: name is required")
-		}
-		p := newPlanner(userAgent, plannerOpener(openESI), plannerPublicOpener(openPublicESI), store, sdeStore)
-		r, err := p.namedRoute(ctx, in.Name, in.Systems)
-		if err != nil {
-			return nil, SaveRouteOutput{}, fmt.Errorf("save route: %w", err)
-		}
-		r.ShipClass = strings.TrimSpace(in.ShipClass)
-		changes, err := store.Update(func(cfg *config.Config) error {
-			if old, ok := cfg.Route(r.Name); ok {
-				r.Name, r.Notes = old.Name, old.Notes
-				if r.ShipClass == "" {
-					r.ShipClass = old.ShipClass
-				}
-			}
-			if in.Notes != nil {
-				r.Notes = strings.TrimSpace(*in.Notes)
-			}
-			cfg.UpsertRoute(r)
-			return nil
-		})
-		if err != nil {
-			return nil, SaveRouteOutput{}, err
-		}
-		if changes == nil {
-			changes = []config.Change{}
-		}
-		return nil, SaveRouteOutput{Route: r, Changes: changes}, nil
-	}
-}
-
-// ListRoutesOutput is list_routes' result.
-type ListRoutesOutput struct {
-	Routes []config.Route `json:"routes"`
-}
-
-// AddListRoutes registers list_routes.
-func AddListRoutes(s *mcpsdk.Server, store configLoader) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "list_routes",
-		Description: "List saved jump routes with their systems, ship class and the user's notes. Check it before planning a route between the same places.",
-	}, listRoutesHandler(store))
-}
-
-// AddDeleteRoute registers delete_route.
-func AddDeleteRoute(s *mcpsdk.Server, store configUpdater) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "delete_route",
-		Description: "Delete a saved jump route from ~/.neat/routes.yaml.",
-	}, deleteProfileHandler(store, (*config.Config).DeleteRoute))
-}
-
-func listRoutesHandler(store configLoader) mcpsdk.ToolHandlerFor[struct{}, ListRoutesOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, _ struct{}) (*mcpsdk.CallToolResult, ListRoutesOutput, error) {
-		cfg, err := store.Load()
-		if err != nil {
-			return nil, ListRoutesOutput{}, err
-		}
-		out := ListRoutesOutput{Routes: cfg.Routes}
-		if out.Routes == nil {
-			out.Routes = []config.Route{}
-		}
-		return nil, out, nil
-	}
 }

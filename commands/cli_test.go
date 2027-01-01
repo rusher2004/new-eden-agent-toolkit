@@ -1206,7 +1206,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mining.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		build.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
-		route.New(public, numberedNames{}).Operations(),
+		route.New(member, public, onePilot{}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations(),
 		shipParityOps,
 		logistics.New(func(context.Context, int32) (inventoryMember, error) { return inventoryMember{}, nil },
 			onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
@@ -1704,7 +1704,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		build.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
-		route.New(public, numberedNames{}).Operations(),
+		route.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations(),
 		structure.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
@@ -2470,6 +2470,7 @@ func TestCLI_IndustryProfileListAndDelete(t *testing.T) {
 
 // recordingRouteESI records what get_route asked ESI for.
 type recordingRouteESI struct {
+	fakePublicESI
 	avoid      []int64
 	connection []esiapi.RouteConnection
 	preference *string
@@ -2479,6 +2480,12 @@ type recordingRouteESI struct {
 func (r *recordingRouteESI) Route(_ context.Context, origin, destination int64, avoid []int64, connections []esiapi.RouteConnection, preference *string, penalty *int64) ([]int64, error) {
 	r.avoid, r.connection, r.preference, r.penalty = avoid, connections, preference, penalty
 	return []int64{origin, destination}, nil
+}
+
+// recordedRouteOps builds the route operations over rec.
+func recordedRouteOps(rec *recordingRouteESI) []operation.Operation {
+	return route.New(func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil },
+		func() *recordingRouteESI { return rec }, onePilot{}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations()
 }
 
 // route plan sends ESI only the flags that were set: a preference or a
@@ -2504,7 +2511,7 @@ func TestCLI_RoutePlanForwardsOnlyTheFlagsGiven(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &recordingRouteESI{}
-			ops := route.New(func() *recordingRouteESI { return rec }, numberedNames{}).Operations()
+			ops := recordedRouteOps(rec)
 			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"route", "plan"}, tc.args...)...)
 			if !strings.Contains(got, `"route":[1,2]`) {
 				t.Errorf("output %s lacks the route", got)
@@ -2526,12 +2533,165 @@ func TestCLI_RoutePlanForwardsOnlyTheFlagsGiven(t *testing.T) {
 // required system is missing.
 func TestCLI_RoutePlanNeedsBothSystems(t *testing.T) {
 	rec := &recordingRouteESI{}
-	ops := route.New(func() *recordingRouteESI { return rec }, numberedNames{}).Operations()
+	ops := recordedRouteOps(rec)
 	for _, args := range [][]string{{"--origin-system", "1"}, {"--destination-system", "2"}} {
 		stdout, stderr, code := exitOf(t, ops, append([]string{"route", "plan"}, args...)...)
 		if code != 2 || stdout != "" || !strings.Contains(stderr, "--") {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q, want 2 naming the missing flag", args, code, stdout, stderr)
 		}
+	}
+}
+
+// routeMember is a trained jump freighter pilot.
+type routeMember struct{ fakeMemberESI }
+
+func (routeMember) CharacterSkills(context.Context) (*esiapi.CharactersSkills, error) {
+	return &esiapi.CharactersSkills{Skills: []esiapi.CharactersSkillsSkill{
+		{SkillId: 21611, ActiveSkillLevel: 5}, {SkillId: 21610, ActiveSkillLevel: 5}, {SkillId: 29029, ActiveSkillLevel: 4}}}, nil
+}
+
+// gatedSDE is the fixture SDE with a stargate between Jita and Hakonen.
+type gatedSDE struct{ *sde.Store }
+
+func (gatedSDE) StargateConnections(context.Context, string) ([][2]int64, error) {
+	return [][2]int64{{30000142, 30001448}, {30001448, 30000142}}, nil
+}
+
+// savedRouteOps builds the route operations over the fixture SDE and a real
+// config store in a new directory, which it returns, holding one Nomad's haul
+// profile.
+func savedRouteOps(t *testing.T) ([]operation.Operation, string) {
+	t.Helper()
+	dir := t.TempDir()
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}},
+		HaulProfiles: []config.HaulProfile{{Name: "JF", ShipTypeID: 28846, PilotID: 7, HoldM3: 158400}}}); err != nil {
+		t.Fatal(err)
+	}
+	return route.New(func(context.Context, int32) (routeMember, error) { return routeMember{}, nil },
+		func() hubMarketESI { return hubMarketESI{} }, store, numberedNames{},
+		gatedSDE{sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"))}, "test-agent").Operations(), dir
+}
+
+func readRoutes(t *testing.T, dir string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "routes.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// The jump route commands and tools answer the same and leave the same
+// routes.yaml: through both adapters, over separate config directories.
+func TestCLIAndMCPUseTheSameRoutes(t *testing.T) {
+	cliOps, cliDir := savedRouteOps(t)
+	mcpOps, mcpDir := savedRouteOps(t)
+	for _, tc := range []struct {
+		args []string
+		tool string
+		in   string
+		want string
+	}{
+		{[]string{"route", "saved", "save", "--name", "JF out", "--systems", "Jita", "--systems", "Hakonen", "--systems", "NL6V-7", "--systems", "PF-QHK",
+			"--ship-class", "jump_freighter", "--notes", "quiet"}, "save_route",
+			`{"name":"JF out","systems":["Jita","Hakonen","NL6V-7","PF-QHK"],"shipClass":"jump_freighter","notes":"quiet"}`, `"new":"added"`},
+		// --notes left out keeps the notes instead of sending "".
+		{[]string{"route", "saved", "save", "--name", "jf OUT", "--systems", "Jita", "--systems", "Hakonen", "--systems", "NL6V-7", "--systems", "PF-QHK"}, "save_route",
+			`{"name":"jf OUT","systems":["Jita","Hakonen","NL6V-7","PF-QHK"]}`, `{"changes":[],"route":{"name":"JF out","notes":"quiet","shipClass":"jump_freighter"`},
+		{[]string{"route", "saved", "list"}, "list_routes", `{}`, `"name":"JF out"`},
+		{[]string{"route", "plan-jump", "--haul-profile", "JF", "--from", "Jita", "--to", "PF-QHK", "--route", "JF out"}, "plan_jump_route",
+			`{"haulProfile":"JF","from":"Jita","to":"PF-QHK","route":"JF out"}`, `"url":"https://evemaps.dotlan.net/jump/Nomad,554/Jita:Hakonen:NL6V-7:PF-QHK"`},
+		{[]string{"route", "plan-jump", "--haul-profile", "JF", "--from", "PF-QHK", "--to", "Hakonen", "--waypoints", "PF-QHK", "--waypoints", "NL6V-7", "--waypoints", "Hakonen"}, "plan_jump_route",
+			`{"haulProfile":"JF","from":"PF-QHK","to":"Hakonen","waypoints":["PF-QHK","NL6V-7","Hakonen"]}`, `"systems":[30001324,30000855,30001448]`},
+		{[]string{"route", "saved", "delete", "--name", "JF out"}, "delete_route", `{"name":"JF out"}`, `{"deleted":"JF out"}`},
+	} {
+		t.Run(strings.Join(tc.args[:3], " "), func(t *testing.T) {
+			var in map[string]any
+			if err := json.Unmarshal([]byte(tc.in), &in); err != nil {
+				t.Fatal(err)
+			}
+			fromCLI := throughCLI(t, cli.DefaultTable(), cliOps, tc.args...)
+			fromMCP := throughMCP(t, mcpOps, tc.tool, in)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+			if cliFile, mcpFile := readRoutes(t, cliDir), readRoutes(t, mcpDir); cliFile != mcpFile {
+				t.Errorf("routes.yaml differs:\nCLI:\n%s\nMCP:\n%s", cliFile, mcpFile)
+			}
+		})
+	}
+}
+
+// prefs has no flag, so it comes through --json, which then carries the whole
+// input: maxGates left out reaches the operation as nil (no limit) and 0 as 0
+// (no gates), which flags a pinned route that takes one.
+func TestCLI_RoutePlanJumpPrefsThroughJSON(t *testing.T) {
+	const flagged = `"brokenPreferences":["takes 1 gates, more than your limit of 0"]`
+	for _, tc := range []struct {
+		name, prefs string
+		want        *int
+	}{
+		{"maxGates left out", `{"optimize":"jumps"}`, nil},
+		{"maxGates 0", `{"maxGates":0}`, new(int)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, _ := savedRouteOps(t)
+			var got *route.PlanJumpRouteInput
+			for i, op := range ops {
+				if op.Name == "plan_jump_route" {
+					ops[i].Run = func(ctx context.Context, in any) (any, error) {
+						got = in.(*route.PlanJumpRouteInput)
+						return op.Run(ctx, in)
+					}
+				}
+			}
+			out := throughCLI(t, cli.DefaultTable(), ops, "route", "plan-jump", "--json",
+				`{"haulProfile":"JF","from":"PF-QHK","to":"Jita","waypoints":["PF-QHK","NL6V-7","Hakonen","Jita"],"prefs":`+tc.prefs+`}`)
+			if got == nil || got.Prefs == nil {
+				t.Fatalf("the operation got %+v, want prefs", got)
+			}
+			if mg := got.Prefs.MaxGates; (mg == nil) != (tc.want == nil) || mg != nil && *mg != *tc.want {
+				t.Errorf("maxGates = %v, want %v", mg, tc.want)
+			}
+			if strings.Contains(out, flagged) != (tc.want != nil) {
+				t.Errorf("output %s: want the gate flagged only by a limit of 0", out)
+			}
+		})
+	}
+}
+
+// What is wrong with a route's input is a usage error (exit 2) with the text
+// MCP clients read, and nothing is saved.
+func TestCLI_RouteUsageErrors(t *testing.T) {
+	plan := []string{"route", "plan-jump", "--from", "Jita", "--to", "PF-QHK"}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"save: unknown system", []string{"route", "saved", "save", "--name", "X", "--systems", "Jita", "--systems", "Nowhere"}, `save route: unknown system \"Nowhere\"`},
+		{"save: one system", []string{"route", "saved", "save", "--name", "X", "--systems", "Jita"}, "needs at least two systems"},
+		{"save: no systems", []string{"route", "saved", "save", "--name", "X"}, "--systems"},
+		{"delete: unknown route", []string{"route", "saved", "delete", "--name", "X"}, `no saved route named \"X\"`},
+		{"plan: no profile", plan, "--haul-profile"},
+		{"plan: unknown profile", append(slices.Clone(plan), "--haul-profile", "Nope"), `no haul profile named \"Nope\"`},
+		{"plan: waypoints and route", append(slices.Clone(plan), "--haul-profile", "JF", "--route", "X", "--waypoints", "Jita"), "give waypoints or route, not both"},
+		{"plan: json with a flag", append(slices.Clone(plan), "--json", `{"haulProfile":"JF","from":"Jita","to":"PF-QHK"}`), "--json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, dir := savedRouteOps(t)
+			stdout, stderr, code := exitOf(t, ops, tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want 2, nothing and %q", code, stdout, stderr, tc.want)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "routes.yaml")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("routes.yaml: %v, want it never written", err)
+			}
+		})
 	}
 }
 
@@ -4277,6 +4437,10 @@ func (fakeStructureSDE) TypeBasics(_ context.Context, _ string, ids []int64) (ma
 	return out, nil
 }
 
+func (fakeStructureSDE) TypeAttributes(context.Context, string, int64) (map[int64]float64, error) {
+	return map[int64]float64{}, nil
+}
+
 func (fakeStructureSDE) RoutingSystems(context.Context, string) ([]sde.RoutingSystem, error) {
 	return []sde.RoutingSystem{{ID: 30000142, Name: "Jita", RegionID: 10000002, RegionName: "The Forge", Security: 0.945913}, {ID: 30002187, Name: "Amarr", RegionID: 10000043, RegionName: "Domain", Security: 1}}, nil
 }
@@ -4294,7 +4458,7 @@ func (fakeStructureSDE) StargateConnections(context.Context, string) ([][2]int64
 }
 
 // fakeRouting is the planners' own routing over fakeStructureSDE.
-func fakeRouting() *mcp.Routing { return mcp.NewRouting("test-agent", fakeStructureSDE{}) }
+func fakeRouting() *route.Routing { return route.NewRouting("test-agent", fakeStructureSDE{}) }
 
 // The saved-structure commands and tools write the same records: through both
 // adapters, over separate config directories, every result is byte-for-byte
