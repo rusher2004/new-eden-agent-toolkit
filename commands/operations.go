@@ -19,6 +19,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/fleet"
 	"github.com/rusher2004/new-eden-agent-toolkit/freelancejob"
 	"github.com/rusher2004/new-eden-agent-toolkit/game"
+	"github.com/rusher2004/new-eden-agent-toolkit/haul"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
@@ -78,6 +79,7 @@ func Operations(d toolDeps) []operation.Operation {
 		fitting.New(d.openESI, d.store, types).Operations(),
 		freelancejob.New(d.openESI, d.openPublicESI, d.store).Operations(),
 		game.New(d.openESI, d.store).Operations(),
+		haul.New(d.openESI, d.openPublicESI, d.store, names, d.sde, d.userAgent).Operations(),
 		incursion.New(d.openPublicESI, names).Operations(),
 		insurance.New(d.openPublicESI, types).Operations(),
 		itemstats.New(d.openPublicESI, types).Operations(),

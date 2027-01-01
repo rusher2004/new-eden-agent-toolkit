@@ -35,3 +35,25 @@ func Known[L loader](store L, characterID int32) (bool, error) {
 	}
 	return false, nil
 }
+
+// Targets returns the characters an operation runs for: the ones asked for,
+// each once and in that order, or every logged-in character when none is.
+func Targets(cfg config.Config, ids []int32) ([]config.Character, error) {
+	if len(ids) == 0 {
+		return cfg.Characters, nil
+	}
+	out := make([]config.Character, 0, len(ids))
+	seen := make(map[int32]bool, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		c, ok := cfg.Character(id)
+		if !ok {
+			return nil, fmt.Errorf("character %d: %w", id, ErrNotFound)
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}

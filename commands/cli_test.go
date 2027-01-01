@@ -41,6 +41,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/fleet"
 	"github.com/rusher2004/new-eden-agent-toolkit/freelancejob"
 	"github.com/rusher2004/new-eden-agent-toolkit/game"
+	"github.com/rusher2004/new-eden-agent-toolkit/haul"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
@@ -687,7 +688,17 @@ func (fakePublicESI) Route(_ context.Context, origin, destination int64, _ []int
 
 // shipMember is a character who owns an Ark (item 500) with two Expanded
 // Cargohold IIs fitted and 100 Liquid Ozone in its hold.
-type shipMember struct{ fakeMemberESI }
+type shipMember struct {
+	fakeMemberESI
+	skills *esiapi.CharactersSkills // nil is fakeMemberESI's
+}
+
+func (m shipMember) CharacterSkills(ctx context.Context) (*esiapi.CharactersSkills, error) {
+	if m.skills != nil {
+		return m.skills, nil
+	}
+	return m.fakeMemberESI.CharacterSkills(ctx)
+}
 
 func (shipMember) Assets(context.Context, int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
 	item := func(id, typeID, location int64, flag string, quantity int64, singleton bool) esiapi.CharactersCharacterIdAssetsGetInner {
@@ -706,18 +717,33 @@ func (shipMember) Assets(context.Context, int32) ([]esiapi.CharactersCharacterId
 func shipOps(t *testing.T) (ops []operation.Operation, opened *[]int32) {
 	t.Helper()
 	opened = new([]int32)
-	store := sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("dogma"))
 	open := func(_ context.Context, id int32) (shipMember, error) {
 		*opened = append(*opened, id)
 		return shipMember{}, nil
 	}
-	// The asset operations are here only so the item ID's text can name
-	// list_location_assets and list_assets.
+	return haulAndShipOps(t, open, onePilot{}), opened
+}
+
+// savedState is the config store or registry the operations are built over.
+type savedState interface {
+	Load() (config.Config, error)
+	Update(change func(*config.Config) error) ([]config.Change, error)
+}
+
+// haulAndShipOps builds the haul and ship operations, with the route,
+// structure, logistics and asset operations their text names.
+func haulAndShipOps(t *testing.T, open func(context.Context, int32) (shipMember, error), store savedState) []operation.Operation {
+	t.Helper()
+	static := gatedSDE{sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("dogma"))}
+	public := func() hubMarketESI { return hubMarketESI{} }
 	return slices.Concat(
-		ship.New(open, onePilot{}, store, "test-agent").Operations(),
-		logistics.New(open, onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
-		asset.New(open, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
-	), opened
+		haul.New(open, public, store, numberedNames{}, static, "test-agent").Operations(),
+		ship.New(open, store, static, "test-agent").Operations(),
+		route.New(open, public, store, numberedNames{}, static, "test-agent").Operations(),
+		structure.New(open, public, store, numberedNames{}, numberedNames{}, static, "test-agent", time.Now).Operations(),
+		logistics.New(open, store, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
+		asset.New(open, store, numberedNames{}, numberedNames{}).Operations(),
+	)
 }
 
 // inventoryMember is a character whose assets sit at station 60003760: a
@@ -1170,8 +1196,10 @@ func TestCLI_MarketOrderHistoryOwnerSelection(t *testing.T) {
 func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
 	public := func() fakePublicESI { return fakePublicESI{} }
-	shipParityOps := ship.New(func(context.Context, int32) (shipMember, error) { return shipMember{}, nil }, onePilot{},
-		sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("dogma")), "test-agent").Operations()
+	shipSDE := sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("dogma"))
+	shipOwner := func(context.Context, int32) (shipMember, error) { return shipMember{}, nil }
+	shipParityOps := ship.New(shipOwner, onePilot{}, shipSDE, "test-agent").Operations()
+	haulParityOps := haul.New(shipOwner, func() hubMarketESI { return hubMarketESI{} }, onePilot{}, numberedNames{}, shipSDE, "test-agent").Operations()
 	ops := slices.Concat(
 		alliance.New(public, numberedNames{}).Operations(),
 		planet.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -1208,6 +1236,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		build.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		route.New(member, public, onePilot{}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations(),
 		shipParityOps,
+		haulParityOps,
 		logistics.New(func(context.Context, int32) (inventoryMember, error) { return inventoryMember{}, nil },
 			onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
@@ -1247,6 +1276,14 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"dogma effect get --effect 50", "get_dogma_effect", map[string]any{"effectId": 50}, `"name":"Effect 50"`},
 		{"dogma dynamic-item get --type 587 --item 9", "get_dogma_dynamic_item", map[string]any{"typeId": 587, "itemId": 9},
 			`"mutatorTypeName":"type 588"`},
+		{"haul ships", "list_haul_ships", map[string]any{}, `"class":"Jump Freighter"`},
+		{"haul ships --character-ids 7 --classes Hauler", "list_haul_ships", map[string]any{"characterIds": []int{7}, "classes": []string{"Hauler"}}, `"ships":[]`},
+		{"haul ships --corporation 98000001 --character 7", "list_haul_ships",
+			map[string]any{"corporationId": 98000001, "corporationCharacterId": 7}, `"owner":"Test Pilot"`},
+		{"haul compare-hulls --hulls Nomad --hulls Badger --pilot 7", "compare_haul_hulls",
+			map[string]any{"hulls": []string{"Nomad", "Badger"}, "pilotId": 7}, `"pilotCanFly":false`},
+		{"haul compare-hulls --classes Hauler", "compare_haul_hulls", map[string]any{"classes": []string{"Hauler"}}, `"name":"Badger"`},
+		{"haul profile list", "list_haul_profiles", map[string]any{}, `"profiles":null`},
 		{"server status", "get_status", map[string]any{}, `"players":23456`},
 		{"server esi status", "get_esi_status", map[string]any{}, `"status":"green"`},
 		{"server esi changelog", "get_esi_changelog", map[string]any{}, `"description":"Added a thing"`},
@@ -1853,9 +1890,8 @@ func TestMCPTextHasNoPlaceholdersOrCommands(t *testing.T) {
 // area task deletes the entries its move clears; a command listed for a tool
 // whose help no longer names it fails the test.
 var allowedUntilMigrated = map[string][]string{
-	// ShipSpec's item ID names the tools that list a player's ships until
-	// haul and logistics move.
-	"list_haul_ships":        {"neat ship estimate-hold", "neat ship estimate-cyno"},
+	// ship.Spec's item ID names every tool that lists a player's ships; this
+	// one has not moved.
 	"get_logistics_overview": {"neat ship estimate-hold", "neat ship estimate-cyno"},
 }
 
@@ -2861,6 +2897,171 @@ func TestCLI_ShipUsageErrors(t *testing.T) {
 				t.Errorf("opened clients for %v, want none", *opened)
 			}
 		})
+	}
+}
+
+// haulOps builds the haul operations over the fixture SDE and a real config
+// store in a new directory, which it returns, holding character 7's Nomad as a
+// haul profile. opened records which characters' clients were opened.
+func haulOps(t *testing.T) (ops []operation.Operation, dir string, opened *[]int32) {
+	t.Helper()
+	dir, opened = t.TempDir(), new([]int32)
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}},
+		HaulProfiles: []config.HaulProfile{{Name: "JF", ShipTypeID: 28846, PilotID: 7, HoldM3: 158400}}}); err != nil {
+		t.Fatal(err)
+	}
+	trained, err := routeMember{}.CharacterSkills(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return haulAndShipOps(t, func(_ context.Context, id int32) (shipMember, error) {
+		*opened = append(*opened, id)
+		return shipMember{skills: trained}, nil
+	}, store), dir, opened
+}
+
+// readHaulFiles is the files the haul profile commands write, "" for one not
+// written.
+func readHaulFiles(t *testing.T, dir string) string {
+	t.Helper()
+	var all strings.Builder
+	for _, name := range []string{"haul_profiles.yaml", "routes.yaml"} {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&all, "--- %s\n%s", name, raw)
+	}
+	return all.String()
+}
+
+// The haul commands and tools answer the same and leave the same files:
+// through both adapters, over separate config directories.
+func TestCLIAndMCPUseTheSameHaulProfiles(t *testing.T) {
+	cliOps, cliDir, _ := haulOps(t)
+	mcpOps, mcpDir, _ := haulOps(t)
+	const (
+		save    = `{"name":"Main","ship":"Nomad","pilotId":7,"holdM3":158400,"outbound":["Jita","Hakonen","NL6V-7","PF-QHK"],"prefs":{"maxGates":1},"notes":"quiet"}`
+		resave  = `{"name":"main","ship":"Nomad","pilotId":7,"holdM3":160000,"outboundRoute":"main OUTBOUND","prefs":{}}`
+		fromArk = `{"name":"Ark","ship":"","pilotId":7,"shipItemId":500,"prefs":{}}`
+		plan    = `{"haulProfile":"Main","from":"Jita","to":"PF-QHK","items":[{"name":"Tritanium","quantity":10}]}`
+	)
+	for _, tc := range []struct {
+		name string
+		args []string
+		tool string
+		in   string
+		want string
+	}{
+		{"save", []string{"haul", "profile", "save", "--json", save}, "save_haul_profile", save, `"outboundRoute":"Main outbound"`},
+		{"save again", []string{"haul", "profile", "save", "--json", resave}, "save_haul_profile", resave, `{"holdM3":160000,"name":"Main","notes":"quiet"`},
+		{"save from the ship", []string{"haul", "profile", "save", "--json", fromArk}, "save_haul_profile", fromArk, `"shipName":"Ark"`},
+		{"list", []string{"haul", "profile", "list"}, "list_haul_profiles", `{}`, `"name":"Ark"`},
+		{"plan", []string{"haul", "plan", "--json", plan}, "plan_haul", plan, `Jita:Hakonen:NL6V-7:PF-QHK`},
+		{"delete", []string{"haul", "profile", "delete", "--name", "jf"}, "delete_haul_profile", `{"name":"jf"}`, `{"deleted":"jf"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var in map[string]any
+			if err := json.Unmarshal([]byte(tc.in), &in); err != nil {
+				t.Fatal(err)
+			}
+			fromCLI := throughCLI(t, cli.DefaultTable(), cliOps, tc.args...)
+			fromMCP := throughMCP(t, mcpOps, tc.tool, in)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+			if cliFiles, mcpFiles := readHaulFiles(t, cliDir), readHaulFiles(t, mcpDir); cliFiles != mcpFiles {
+				t.Errorf("files differ:\nCLI:\n%s\nMCP:\n%s", cliFiles, mcpFiles)
+			}
+		})
+	}
+}
+
+// A saved profile's maxGates comes only through --json: left out it is saved
+// as no limit, and 0 as no gates at all.
+func TestCLI_HaulProfileSaveMaxGates(t *testing.T) {
+	for name, tc := range map[string]struct {
+		prefs string
+		want  *int
+	}{
+		"left out": {`{"optimize":"jumps"}`, nil},
+		"zero":     {`{"maxGates":0}`, new(int)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ops, dir, _ := haulOps(t)
+			throughCLI(t, cli.DefaultTable(), ops, "haul", "profile", "save", "--json", `{"name":"X","ship":"Nomad","pilotId":7,"holdM3":1,"prefs":`+tc.prefs+`}`)
+			cfg, err := config.NewStoreAt(filepath.Join(dir, "config.json")).Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			prof, _ := cfg.HaulProfile("X")
+			if mg := prof.Prefs.MaxGates; (mg == nil) != (tc.want == nil) || mg != nil && *mg != *tc.want {
+				t.Errorf("saved maxGates = %v, want %v", mg, tc.want)
+			}
+		})
+	}
+}
+
+// What is wrong with a haul command's input is a usage error (exit 2) worded
+// with the CLI's commands and flags, before a client is opened or a file is
+// changed.
+func TestCLI_HaulUsageErrors(t *testing.T) {
+	const pair = "list haul ships: --corporation and --character go together"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"plan: nothing", []string{"haul", "plan"}, "--json"},
+		{"plan: a flag", []string{"haul", "plan", "--haul-profile", "JF", "--from", "Jita", "--to", "PF-QHK"}, "--json"},
+		{"plan: unknown profile", []string{"haul", "plan", "--json", `{"haulProfile":"Nope","from":"Jita","to":"PF-QHK","items":[]}`}, `no haul profile named \"Nope\"`},
+		{"save: nothing", []string{"haul", "profile", "save"}, "--json"},
+		{"save: no hold", []string{"haul", "profile", "save", "--json", `{"name":"X","ship":"Nomad","pilotId":7,"prefs":{}}`}, "give ship and holdM3, or shipItemId"},
+		{"save: unknown route", []string{"haul", "profile", "save", "--json", `{"name":"X","ship":"Nomad","pilotId":7,"holdM3":1,"prefs":{},"outboundRoute":"Nope"}`},
+			`save haul profile: no saved route named \"Nope\"; save it with neat route saved save first`},
+		{"delete: unknown profile", []string{"haul", "profile", "delete", "--name", "Nope"}, `no profile named \"Nope\"`},
+		{"delete: no name", []string{"haul", "profile", "delete"}, "--name"},
+		{"ships: corporation only", []string{"haul", "ships", "--corporation", "98000001"}, pair},
+		{"ships: character only", []string{"haul", "ships", "--character", "7"}, pair},
+		{"ships: unknown class", []string{"haul", "ships", "--classes", "Battleship"}, `unknown class \"battleship\"`},
+		{"hulls: unknown hull", []string{"haul", "compare-hulls", "--hulls", "Nomda"}, `unknown hull \"Nomda\"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, dir, opened := haulOps(t)
+			before := readHaulFiles(t, dir)
+			stdout, stderr, code := exitOf(t, ops, tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want 2, nothing and %q", code, stdout, stderr, tc.want)
+			}
+			if len(*opened) != 0 {
+				t.Errorf("opened clients for %v, want none", *opened)
+			}
+			if after := readHaulFiles(t, dir); after != before {
+				t.Errorf("files changed to:\n%s", after)
+			}
+		})
+	}
+}
+
+// The errors worded for the CLI above keep the field and tool names in MCP.
+func TestMCP_HaulErrorsNameToolsAndFields(t *testing.T) {
+	ops, _, _ := haulOps(t)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"list_haul_ships", map[string]any{"corporationId": 98000001}, "list haul ships: corporationId and corporationCharacterId go together"},
+		{"save_haul_profile", map[string]any{"name": "X", "ship": "Nomad", "pilotId": 7, "holdM3": 1, "prefs": map[string]any{}, "outboundRoute": "Nope"},
+			`save haul profile: no saved route named "Nope"; save it with save_route first`},
+	} {
+		if got := mcpErrorText(t, ops, tc.tool, tc.args); got != tc.want {
+			t.Errorf("%s: error = %q, want %q", tc.tool, got, tc.want)
+		}
 	}
 }
 

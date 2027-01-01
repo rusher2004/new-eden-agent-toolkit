@@ -272,3 +272,22 @@ func (s *Service) Fatigue(ctx context.Context, in FatigueInput) (FatigueOutput, 
 	}
 	return out, nil
 }
+
+// --- naming a place ---
+
+// stationNames resolves station IDs to names for PlaceName.
+type stationNames interface {
+	StationNames(ctx context.Context, ids []int64) map[int64]string
+}
+
+// PlaceName names a station from the SDE, or a structure from the saved
+// structures, falling back to its ID.
+func PlaceName(ctx context.Context, names stationNames, cfg config.Config, id int64) string {
+	if s, ok := cfg.Structure(id); ok {
+		return s.Name
+	}
+	if got := names.StationNames(ctx, []int64{id}); got[id] != "" {
+		return got[id]
+	}
+	return fmt.Sprintf("structure %d", id)
+}

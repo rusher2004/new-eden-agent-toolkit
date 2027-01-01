@@ -16,49 +16,6 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 )
 
-func TestCompareHaulHulls_FromSDE(t *testing.T) {
-	store, p := readinessEnv(t)
-	stubSkills(p, map[int32][]skill.CharacterSkill{carrierPilot: requirementsOf(t, p, map[int64]int64{21611: 5, 21610: 4}, 23757)})
-	_, out, err := compareHaulHullsHandler("test", p.openESI, p.openPublicESI, store, p.sde)(context.Background(), nil, CompareHaulHullsInput{Hulls: []string{"Nomad", "Archon", "Badger"}, PilotID: carrierPilot})
-	if err != nil {
-		t.Fatal(err)
-	}
-	nomad, archon, badger := out.Hulls[0], out.Hulls[1], out.Hulls[2]
-	if nomad.WarpSpeedAU != 1.5 || !nomad.EntersHighsec || nomad.Jump == nil || nomad.Jump.FatigueMultiplier != 0.1 || nomad.HoldsM3["fuel_bay"] != 12000 || nomad.FuelName == "" {
-		t.Errorf("Nomad = %+v jump %+v holds %v", nomad.HullFacts, nomad.Jump, nomad.HoldsM3)
-	}
-	if !slices.Equal(nomad.Jump.CynoTypes, []string{"standard", "industrial"}) || *nomad.PilotCanFly {
-		t.Errorf("Nomad cynos %v, pilot can fly %v", nomad.Jump.CynoTypes, *nomad.PilotCanFly)
-	}
-	if archon.EntersHighsec || archon.Jump == nil || archon.Jump.FatigueMultiplier != 1 || archon.HoldsM3["fleet_hangar"] == 0 || !*archon.PilotCanFly {
-		t.Errorf("Archon = %+v holds %v", archon.HullFacts, archon.HoldsM3)
-	}
-	if archon.PilotRangeLY != archon.Jump.BaseRangeLY*2 {
-		t.Errorf("Archon pilot range = %v, want double the base at Jump Drive Calibration V", archon.PilotRangeLY)
-	}
-	if slices.Contains(archon.Docking.Upwell, "Astrahus") || !archon.Docking.NPCStations {
-		t.Errorf("Archon docking = %+v", archon.Docking)
-	}
-	if badger.Nullification != "module" || badger.CovertOpsCloak || badger.Jump != nil || badger.HoldsM3["cargo"] == 0 || badger.AlignSeconds <= 0 {
-		t.Errorf("Badger = %+v holds %v", badger.HullFacts, badger.HoldsM3)
-	}
-}
-
-func TestCompareHaulHulls_ClassesAndErrors(t *testing.T) {
-	store, p := readinessEnv(t)
-	h := compareHaulHullsHandler("test", p.openESI, p.openPublicESI, store, p.sde)
-	_, out, err := h(context.Background(), nil, CompareHaulHullsInput{Classes: []string{"jump freighter"}})
-	if err != nil || len(out.Hulls) != 1 || out.Hulls[0].Name != "Nomad" || out.Hulls[0].PilotCanFly != nil {
-		t.Errorf("class = %+v, %v", out.Hulls, err)
-	}
-	if _, _, err := h(context.Background(), nil, CompareHaulHullsInput{Classes: []string{"Gunboat"}}); err == nil || !strings.Contains(err.Error(), "known:") {
-		t.Errorf("unknown class err = %v", err)
-	}
-	if _, _, err := h(context.Background(), nil, CompareHaulHullsInput{Hulls: []string{"Tritanium"}}); err == nil || !strings.Contains(err.Error(), "isn't a ship") {
-		t.Errorf("not a ship err = %v", err)
-	}
-}
-
 func TestGetLogisticsOverview(t *testing.T) {
 	store, p := readinessEnv(t)
 	cfg, _ := store.Load()

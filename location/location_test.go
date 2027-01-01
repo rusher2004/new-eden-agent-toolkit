@@ -309,3 +309,21 @@ func TestOperations_OpenErrorsAreWrapped(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaceName(t *testing.T) {
+	cfg := config.Config{Structures: []config.Structure{{ID: 1049345291823, Name: "Jita Keepstar"}}}
+	for _, tc := range []struct {
+		name  string
+		names names
+		id    int64
+		want  string
+	}{
+		{"saved structure", names{station: "never asked"}, 1049345291823, "Jita Keepstar"},
+		{"station", names{station: "Jita IV - Moon 4 - Caldari Navy Assembly Plant"}, 60003760, "Jita IV - Moon 4 - Caldari Navy Assembly Plant"},
+		{"neither", names{}, 1049000000009, "structure 1049000000009"},
+	} {
+		if got := location.PlaceName(context.Background(), tc.names, cfg, tc.id); got != tc.want {
+			t.Errorf("%s: name = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

@@ -22,9 +22,9 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
-		"add_character", "add_character_contacts", "compare_trade_hubs", "create_character_fitting", "create_character_mail_label", "create_fleet_squad",
+		"add_character", "add_character_contacts", "compare_haul_hulls", "compare_trade_hubs", "create_character_fitting", "create_character_mail_label", "create_fleet_squad",
 		"create_fleet_wing", "delete_character_fitting", "delete_character_mail", "delete_character_mail_label", "delete_facility_profile", "delete_fleet_squad",
-		"delete_fleet_wing", "delete_hub_profile", "delete_route", "delete_structure", "estimate_cyno", "estimate_ship_hold", "get_access_list", "get_alliance", "get_alliance_icons", "get_asset_locations", "get_asset_names",
+		"delete_fleet_wing", "delete_haul_profile", "delete_hub_profile", "delete_route", "delete_structure", "estimate_cyno", "estimate_ship_hold", "get_access_list", "get_alliance", "get_alliance_icons", "get_asset_locations", "get_asset_names",
 		"get_calendar_event", "get_character", "get_character_affiliations", "get_character_attributes", "get_character_clones", "get_character_cspa_cost",
 		"get_character_fatigue", "get_character_fleet", "get_character_freelance_job_participation", "get_character_fw_stats", "get_character_location",
 		"get_character_mail", "get_character_mail_labels", "get_character_mercenary_den", "get_character_military_campaign_objective_participation",
@@ -56,7 +56,7 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 		"list_corporation_roles_history", "list_corporation_shareholders", "list_corporation_skyhooks", "list_corporation_sovereignty_hubs", "list_corporation_standings",
 		"list_corporation_starbases", "list_corporation_structures", "list_corporation_titles", "list_corporation_wallet_journal", "list_corporation_wallet_transactions",
 		"list_corporation_wallets", "list_dogma_attributes", "list_dogma_effects", "list_esi_compatibility_dates", "list_facility_profiles", "list_fleet_members",
-		"list_fleet_wings", "list_freelance_jobs", "list_fw_stats", "list_fw_systems", "list_fw_wars", "list_hub_profiles", "list_incursions", "list_industry_facilities",
+		"list_fleet_wings", "list_freelance_jobs", "list_fw_stats", "list_fw_systems", "list_fw_wars", "list_haul_profiles", "list_haul_ships", "list_hub_profiles", "list_incursions", "list_industry_facilities",
 		"list_industry_systems", "list_insurance_prices", "list_location_assets", "list_loyalty_store_offers", "list_market_groups", "list_market_orders", "list_market_prices",
 		"list_market_types", "list_mercenary_tactical_operations", "list_military_campaign_objectives", "list_military_campaigns", "list_npc_corporations",
 		"list_paragon_hub_skinr_listings", "list_paragon_hub_skinr_listings_for_alliance", "list_paragon_hub_skinr_listings_for_character",
@@ -65,8 +65,8 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 		"list_universe_bloodlines", "list_universe_categories", "list_universe_constellations", "list_universe_factions", "list_universe_graphics",
 		"list_universe_groups", "list_universe_races", "list_universe_regions", "list_universe_structures", "list_universe_system_jumps", "list_universe_system_kills",
 		"list_universe_systems", "list_universe_types", "list_war_killmails", "list_wars", "move_fleet_member", "open_contract_window", "open_information_window",
-		"open_market_details_window", "open_new_mail_window", "plan_jump_route", "quote_market_purchase", "remove_character", "remove_character_contacts", "rename_fleet_squad",
-		"rename_fleet_wing", "resolve_universe_ids", "resolve_universe_names", "respond_calendar_event", "save_hub_profile", "save_route", "save_structure", "search_character",
+		"open_market_details_window", "open_new_mail_window", "plan_haul", "plan_jump_route", "quote_market_purchase", "remove_character", "remove_character_contacts", "rename_fleet_squad",
+		"rename_fleet_wing", "resolve_universe_ids", "resolve_universe_names", "respond_calendar_event", "save_haul_profile", "save_hub_profile", "save_route", "save_structure", "search_character",
 		"send_character_mail", "set_autopilot_waypoint", "update_character_contacts", "update_character_details", "update_character_mail", "update_fleet",
 		"validate_trade_hub",
 	}

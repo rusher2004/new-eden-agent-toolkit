@@ -191,6 +191,13 @@ func DefaultTable() Table {
 
 			"list_location_assets": {Path: []string{"logistics", "inventory"}, Flags: map[string]string{"corporationCharacterId": "character"}},
 
+			"plan_haul":           {Path: []string{"haul", "plan"}},
+			"list_haul_ships":     {Path: []string{"haul", "ships"}, Flags: map[string]string{"corporationCharacterId": "character"}},
+			"compare_haul_hulls":  {Path: []string{"haul", "compare-hulls"}},
+			"list_haul_profiles":  {Path: []string{"haul", "profile", "list"}},
+			"save_haul_profile":   {Path: []string{"haul", "profile", "save"}},
+			"delete_haul_profile": {Path: []string{"haul", "profile", "delete"}},
+
 			"estimate_ship_hold": {Path: []string{"ship", "estimate-hold"}},
 			"estimate_cyno":      {Path: []string{"ship", "estimate-cyno"}},
 
@@ -361,6 +368,8 @@ func DefaultTable() Table {
 			"freelance-job":               "freelance jobs: browsing the public board, one job's details, a character's or corporation's jobs and who took part",
 			"game":                        "a character's live EVE client: setting an autopilot waypoint and opening windows",
 			"game open":                   "open a window on a character's live EVE client",
+			"haul":                        "hauling: planning a trip's loads, route and fuel, finding your haulers, capitals and cyno ships, comparing hulls, and the haul profiles you saved",
+			"haul profile":                "the haul profiles you saved: a hull, its pilot, hold and routing preferences",
 			"incursion":                   "the incursions currently active",
 			"industry":                    "a character's or corporation's industry jobs and blueprints, every industry facility and system cost index, your saved facility profiles, mining ledgers, mining observers and moon extractions",
 			"industry profile":            "the facility profiles you saved: listing and deleting them",

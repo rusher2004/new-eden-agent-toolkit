@@ -174,18 +174,6 @@ func readOverview[C overviewClient](ctx context.Context, open func(ctx context.C
 	return r
 }
 
-// placeName names a station from the SDE, or a structure from
-// structures.yaml, falling back to its ID.
-func (p *planner) placeName(ctx context.Context, cfg config.Config, id int64) string {
-	if s, ok := cfg.Structure(id); ok {
-		return s.Name
-	}
-	if names := resolveStationNames(ctx, p.sde, p.ua(), []int64{id}); names[id] != "" {
-		return names[id]
-	}
-	return fmt.Sprintf("structure %d", id)
-}
-
 // AddGetLogisticsOverview registers get_logistics_overview. openESI and openPublicESI build the ESI clients;
 // any client with the methods the planner and this tool call will do.
 func AddGetLogisticsOverview[C overviewClient, P plannerPublicClient](s *mcpsdk.Server, userAgent string, openESI func(ctx context.Context, characterID int32) (C, error), openPublicESI func() P, store plannerConfig, sdeStore plannerSDE) {
@@ -201,7 +189,7 @@ func getLogisticsOverviewHandler[C overviewClient, P plannerPublicClient](userAg
 		if err != nil {
 			return nil, GetLogisticsOverviewOutput{}, fmt.Errorf("load config: %w", err)
 		}
-		chars, err := targetCharacters(cfg, in.CharacterIDs)
+		chars, err := character.Targets(cfg, in.CharacterIDs)
 		if err != nil {
 			return nil, GetLogisticsOverviewOutput{}, err
 		}
@@ -260,7 +248,7 @@ func getLogisticsOverviewHandler[C overviewClient, P plannerPublicClient](userAg
 					loc.SecurityDisplay, loc.SecurityColor = nav.SecurityLabel(sys.Security), nav.SecurityColor(sys.Security)
 				}
 				if id := max(r.stationID, r.structureID); id != 0 {
-					loc.DockedAtID, loc.DockedAt = id, p.placeName(ctx, cfg, id)
+					loc.DockedAtID, loc.DockedAt = id, location.PlaceName(ctx, p, cfg, id)
 				}
 				oc.Location = loc
 			}
@@ -299,7 +287,7 @@ func getLogisticsOverviewHandler[C overviewClient, P plannerPublicClient](userAg
 				}
 				allClones = append(allClones, r.clones)
 				for _, jc := range r.clones.JumpClones {
-					cl.JumpClonesAt = append(cl.JumpClonesAt, p.placeName(ctx, cfg, jc.LocationID))
+					cl.JumpClonesAt = append(cl.JumpClonesAt, location.PlaceName(ctx, p, cfg, jc.LocationID))
 				}
 				oc.Clones = cl
 			}

@@ -8,6 +8,7 @@ import (
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
@@ -106,28 +107,6 @@ func (p *planner) skillLabel(ctx context.Context, r nav.SkillReq) string {
 	return ship.SkillLabel(p.typeName(ctx, r.SkillID), r)
 }
 
-// targetCharacters is the characters a tool runs for: the ones asked for,
-// or every logged-in character.
-func targetCharacters(cfg config.Config, ids []int32) ([]config.Character, error) {
-	if len(ids) == 0 {
-		return cfg.Characters, nil
-	}
-	out := make([]config.Character, 0, len(ids))
-	seen := make(map[int32]bool, len(ids))
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		c, ok := cfg.Character(id)
-		if !ok {
-			return nil, fmt.Errorf("character %d: %w", id, ErrCharacterNotFound)
-		}
-		out = append(out, c)
-	}
-	return out, nil
-}
-
 // --- list_character_capabilities ---
 
 // ListCharacterCapabilitiesInput is list_character_capabilities' input.
@@ -182,7 +161,7 @@ func listCharacterCapabilitiesHandler[C plannerClient, P plannerPublicClient](us
 		if err != nil {
 			return nil, ListCharacterCapabilitiesOutput{}, err
 		}
-		chars, err := targetCharacters(cfg, in.CharacterIDs)
+		chars, err := character.Targets(cfg, in.CharacterIDs)
 		if err != nil {
 			return nil, ListCharacterCapabilitiesOutput{}, err
 		}
@@ -339,7 +318,7 @@ func (p *planner) jumpFromHere(ctx context.Context, cfg config.Config, dockedAt 
 	if dockedAt == 0 {
 		return JumpFromHere{Status: jumpFromNotDocked, Reason: "not docked: a clone jump has to start docked where there's a clone bay"}
 	}
-	j := JumpFromHere{LocationID: dockedAt, LocationName: p.placeName(ctx, cfg, dockedAt)}
+	j := JumpFromHere{LocationID: dockedAt, LocationName: location.PlaceName(ctx, p, cfg, dockedAt)}
 	saved, ok := cfg.Structure(dockedAt)
 	switch {
 	case proven[dockedAt]:
@@ -410,7 +389,7 @@ func listJumpClonesHandler[C jumpClonesClient, P plannerPublicClient](userAgent 
 		if err != nil {
 			return nil, ListJumpClonesOutput{}, err
 		}
-		chars, err := targetCharacters(cfg, in.CharacterIDs)
+		chars, err := character.Targets(cfg, in.CharacterIDs)
 		if err != nil {
 			return nil, ListJumpClonesOutput{}, err
 		}
