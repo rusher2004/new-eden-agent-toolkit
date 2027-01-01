@@ -46,6 +46,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
+	"github.com/rusher2004/new-eden-agent-toolkit/logistics"
 	"github.com/rusher2004/new-eden-agent-toolkit/mail"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
@@ -54,6 +55,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
+	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/server"
@@ -675,6 +677,30 @@ func (fakePublicESI) IndustrySystems(context.Context) ([]esiapi.IndustrySystemsG
 	return []esiapi.IndustrySystemsGetInner{{SolarSystemId: 30000142, CostIndices: []esiapi.IndustrySystemsGetInnerCostIndicesInner{{Activity: "manufacturing", CostIndex: 0.05}}}}, nil
 }
 
+// Route answers with the two systems asked about, so a result shows the
+// route was for them.
+func (fakePublicESI) Route(_ context.Context, origin, destination int64, _ []int64, _ []esiapi.RouteConnection, _ *string, _ *int64) ([]int64, error) {
+	return []int64{origin, destination}, nil
+}
+
+// inventoryMember is a character whose assets sit at station 60003760: a
+// Rifter in its hangar and ten thousand Tritanium in the Rifter's cargo hold,
+// and for a corporation one more Rifter.
+type inventoryMember struct{ fakeMemberESI }
+
+func (inventoryMember) Assets(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdAssetsGetInner{
+		{ItemId: 10, TypeId: 587, LocationId: 60003760, LocationFlag: "Hangar", Quantity: 1, IsSingleton: true},
+		{ItemId: 11, TypeId: 34, LocationId: 10, LocationFlag: "Cargo", Quantity: 10000},
+	}, 1, nil
+}
+
+func (inventoryMember) CorporationAssets(_ context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdAssetsGetInner{
+		{ItemId: corporationID, TypeId: 587, LocationId: 60003760, LocationFlag: "CorpSAG1", Quantity: 1, IsSingleton: true},
+	}, 1, nil
+}
+
 func (fakeMemberESI) CharacterMining(_ context.Context, page int32) ([]esiapi.CharactersCharacterIdMiningGetInner, int32, error) {
 	return []esiapi.CharactersCharacterIdMiningGetInner{{Date: "2026-08-01", Quantity: int64(max(page, 1)), SolarSystemId: 30000001, TypeId: 1230}}, 4, nil
 }
@@ -1141,6 +1167,9 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mining.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		build.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		route.New(public, numberedNames{}).Operations(),
+		logistics.New(func(context.Context, int32) (inventoryMember, error) { return inventoryMember{}, nil },
+			onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
 		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
@@ -1361,6 +1390,17 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 			map[string]any{"corporationId": 2, "characterId": 7, "page": 2}, `"typeName":"type 951"`},
 		{"industry facilities", "list_industry_facilities", map[string]any{}, `"regionName":"region 10000002","solarSystemId":30000142,"solarSystemName":"system 30000142"`},
 		{"industry systems", "list_industry_systems", map[string]any{}, `"solarSystemName":"system 30000142"`},
+		{"route plan --origin-system 30000142 --destination-system 30000144", "get_route",
+			map[string]any{"originSystemId": 30000142, "destinationSystemId": 30000144},
+			`"route":[30000142,30000144],"routeNames":["system 30000142","system 30000144"]`},
+		{"route plan --origin-system 30000142 --destination-system 30000144 --avoid-systems 30000143 --avoid-systems 30000145 --preference secure --security-penalty 1", "get_route",
+			map[string]any{"originSystemId": 30000142, "destinationSystemId": 30000144, "avoidSystems": []int64{30000143, 30000145}, "preference": "secure", "securityPenalty": 1},
+			`"originSystemName":"system 30000142"`},
+		{"logistics inventory --location 60003760", "list_location_assets", map[string]any{"locationId": 60003760},
+			`"locationName":"station 60003760"`},
+		{"logistics inventory --location 60003760 --character-ids 7 --corporation 98000001 --character 7", "list_location_assets",
+			map[string]any{"locationId": 60003760, "characterIds": []int32{7}, "corporationId": 98000001, "corporationCharacterId": 7},
+			`"owner":"corporation 98000001"`},
 		{"mercenary-den list --character 7", "list_character_mercenary_dens", map[string]any{"characterId": 7}, `"planetName":"planet 40000001"`},
 		{"mercenary-den get --character 7 --mercenary-den 1001", "get_character_mercenary_den",
 			map[string]any{"characterId": 7, "mercenaryDenId": 1001}, `"typeName":"type 85230"`},
@@ -1618,6 +1658,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		build.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
+		route.New(public, numberedNames{}).Operations(),
 		structure.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
@@ -1666,6 +1707,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		{"killmail get --killmail 5 --killmail-hash abc", `"killmailId":5`},
 		{"industry facilities", `"typeName":"type 2502"`},
 		{"industry systems", `"costIndex":0.05`},
+		{"route plan --origin-system 30000142 --destination-system 30000144", `"route":[30000142,30000144]`},
 		{"market prices", `"typeName":"type 34"`},
 		{"market history --region 10000002 --type 34", `"volume":1000`},
 		{"market groups", `"marketGroupIds":[1,2,3]`},
@@ -2369,6 +2411,170 @@ func TestCLI_IndustryProfileListAndDelete(t *testing.T) {
 		t.Errorf("profile commands opened clients for %v, want none", *opened)
 	}
 }
+
+// recordingRouteESI records what get_route asked ESI for.
+type recordingRouteESI struct {
+	avoid      []int64
+	connection []esiapi.RouteConnection
+	preference *string
+	penalty    *int64
+}
+
+func (r *recordingRouteESI) Route(_ context.Context, origin, destination int64, avoid []int64, connections []esiapi.RouteConnection, preference *string, penalty *int64) ([]int64, error) {
+	r.avoid, r.connection, r.preference, r.penalty = avoid, connections, preference, penalty
+	return []int64{origin, destination}, nil
+}
+
+// route plan sends ESI only the flags that were set: a preference or a
+// security penalty left out stays nil instead of reaching ESI as "" or 0, and
+// a penalty of 0 given on purpose reaches it as 0. The connections have no
+// flag, so they arrive through --json, which then carries the whole input.
+func TestCLI_RoutePlanForwardsOnlyTheFlagsGiven(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		args            []string
+		wantAvoid       []int64
+		wantConnections []esiapi.RouteConnection
+		wantPreference  string // "" means nil
+		wantPenalty     *int64
+	}{
+		{"neither", []string{"--origin-system", "1", "--destination-system", "2"}, nil, nil, "", nil},
+		{"preference only", []string{"--origin-system", "1", "--destination-system", "2", "--preference", "insecure"}, nil, nil, "insecure", nil},
+		{"penalty of zero", []string{"--origin-system", "1", "--destination-system", "2", "--security-penalty", "0"}, nil, nil, "", new(int64)},
+		{"avoid and penalty", []string{"--origin-system", "1", "--destination-system", "2", "--avoid-systems", "5", "--avoid-systems", "6", "--security-penalty", "3"},
+			[]int64{5, 6}, nil, "", new(int64(3))},
+		{"connections through json", []string{"--json", `{"originSystemId":1,"destinationSystemId":2,"connections":[{"from":1,"to":2}]}`},
+			nil, []esiapi.RouteConnection{{From: 1, To: 2}}, "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &recordingRouteESI{}
+			ops := route.New(func() *recordingRouteESI { return rec }, numberedNames{}).Operations()
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"route", "plan"}, tc.args...)...)
+			if !strings.Contains(got, `"route":[1,2]`) {
+				t.Errorf("output %s lacks the route", got)
+			}
+			if !slices.Equal(rec.avoid, tc.wantAvoid) || !slices.Equal(rec.connection, tc.wantConnections) {
+				t.Errorf("ESI got avoid %v and connections %v, want %v and %v", rec.avoid, rec.connection, tc.wantAvoid, tc.wantConnections)
+			}
+			if tc.wantPreference == "" && rec.preference != nil || tc.wantPreference != "" && (rec.preference == nil || *rec.preference != tc.wantPreference) {
+				t.Errorf("ESI got preference %v, want %q (\"\" is nil)", rec.preference, tc.wantPreference)
+			}
+			if (tc.wantPenalty == nil) != (rec.penalty == nil) || tc.wantPenalty != nil && *tc.wantPenalty != *rec.penalty {
+				t.Errorf("ESI got penalty %v, want %v", rec.penalty, tc.wantPenalty)
+			}
+		})
+	}
+}
+
+// route plan, like every command, is a usage error before ESI is asked when a
+// required system is missing.
+func TestCLI_RoutePlanNeedsBothSystems(t *testing.T) {
+	rec := &recordingRouteESI{}
+	ops := route.New(func() *recordingRouteESI { return rec }, numberedNames{}).Operations()
+	for _, args := range [][]string{{"--origin-system", "1"}, {"--destination-system", "2"}} {
+		stdout, stderr, code := exitOf(t, ops, append([]string{"route", "plan"}, args...)...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "--") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q, want 2 naming the missing flag", args, code, stdout, stderr)
+		}
+	}
+}
+
+// inventoryOps builds the logistics operations over fakes that record which
+// character's client each call opened.
+func inventoryOps() (ops []operation.Operation, opened *[]int32) {
+	opened = new([]int32)
+	open := func(_ context.Context, id int32) (inventoryMember, error) {
+		*opened = append(*opened, id)
+		return inventoryMember{}, nil
+	}
+	// The asset operations are here only so the inventory's text can name list_assets.
+	return slices.Concat(
+		logistics.New(open, onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
+		asset.New(open, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+	), opened
+}
+
+// logistics inventory names the acting character --character, and
+// --character-ids the characters whose own assets to include. A corporation
+// is read through the acting character, and giving one without the other is a
+// usage error with the CLI's words, before any client is opened; MCP says the
+// same with the field names.
+func TestCLI_InventoryCorporationAndActingCharacterGoTogether(t *testing.T) {
+	const cliText = "list location assets: --corporation and --character go together"
+	const mcpText = "list location assets: corporationId and corporationCharacterId go together"
+	for name, args := range map[string][]string{
+		"corporation only": {"--location", "60003760", "--corporation", "98000001"},
+		"character only":   {"--location", "60003760", "--character", "7"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ops, opened := inventoryOps()
+			stdout, stderr, code := exitOf(t, ops, append([]string{"logistics", "inventory"}, args...)...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, cliText) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want 2, nothing and %q", code, stdout, stderr, cliText)
+			}
+			if len(*opened) != 0 {
+				t.Errorf("opened clients for %v, want none", *opened)
+			}
+		})
+	}
+	ops, _ := inventoryOps()
+	for _, op := range ops {
+		if op.Name != "list_location_assets" {
+			continue
+		}
+		in, err := op.Decode([]byte(`{"locationId":60003760,"corporationId":98000001}`))
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if _, err := op.Run(context.Background(), in); err == nil || err.Error() != mcpText || !errors.Is(err, operation.ErrInvalidInput) {
+			t.Errorf("MCP-side error = %v, want bad input saying %q", err, mcpText)
+		}
+	}
+}
+
+// logistics inventory reads the characters asked for, or every logged-in one,
+// and a corporation through the acting character.
+func TestCLI_InventoryOwnerFlags(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		wantOpened []int32
+		want       string
+	}{
+		{"every character", []string{"--location", "60003760"}, []int32{7}, `"owner":"Test Pilot"`},
+		{"listed character", []string{"--location", "60003760", "--character-ids", "7"}, []int32{7}, `"owner":"Test Pilot"`},
+		{"with a corporation", []string{"--location", "60003760", "--corporation", "98000001", "--character", "7"}, []int32{7, 7}, `"owner":"corporation 98000001"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, opened := inventoryOps()
+			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"logistics", "inventory"}, tc.args...)...)
+			if !strings.Contains(got, tc.want) {
+				t.Errorf("output %s lacks %s", got, tc.want)
+			}
+			if !slices.Equal(*opened, tc.wantOpened) {
+				t.Errorf("opened clients for %v, want %v", *opened, tc.wantOpened)
+			}
+		})
+	}
+}
+
+// logistics inventory --location is required, and an unknown character is
+// named before any client is opened.
+func TestCLI_InventoryNeedsALocationAndAKnownCharacter(t *testing.T) {
+	ops, opened := inventoryOps()
+	if stdout, stderr, code := exitOf(t, ops, "logistics", "inventory"); code != 2 || stdout != "" || !strings.Contains(stderr, "--location") {
+		t.Errorf("no location: exit %d, stdout %q, stderr %q, want 2 naming --location", code, stdout, stderr)
+	}
+	if _, stderr, code := exitOf(t, ops, "logistics", "inventory", "--location", "60003760", "--character-ids", "9"); code == 0 || !strings.Contains(stderr, "character 9") {
+		t.Errorf("unknown character: exit %d, stderr %q, want a failure naming character 9", code, stderr)
+	}
+	if len(*opened) != 0 {
+		t.Errorf("opened clients for %v, want none", *opened)
+	}
+}
+
+//go:fix inline
+func ptrTo[T any](v T) *T { return new(v) }
 
 // recordingSearchESI records what search_character asked ESI for.
 type recordingSearchESI struct {

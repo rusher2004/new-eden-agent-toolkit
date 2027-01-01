@@ -12,6 +12,7 @@ import (
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/asset"
+	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
@@ -558,5 +559,33 @@ func TestAllPages_NoPagesReportedStillReadsPageOne(t *testing.T) {
 	all, truncated, err := asset.AllPages(pagesOf(0, &calls))
 	if err != nil || truncated || len(all) != 1 || !slices.Equal(calls, []int32{1}) {
 		t.Errorf("all %d, truncated %v, calls %v, err %v", len(all), truncated, calls, err)
+	}
+}
+
+// CargoItem pairs an asset with its type's group, category and volumes; an
+// assembled volume of 0 falls back to the packaged one.
+func TestCargoItem_PairsAnAssetWithItsTypeDetails(t *testing.T) {
+	a := asset.AssetItem{ItemID: 10, TypeID: 587, TypeName: "Rifter", LocationID: 60003760, LocationFlag: "Hangar", Quantity: 3, IsSingleton: true}
+	got := asset.CargoItem(a, universe.TypeVolume{PackagedVolume: 2500, AssembledVolume: 27289, GroupID: 25, CategoryID: 6}, "Hauler")
+	want := cargo.Item{
+		ItemID: 10, TypeID: 587, Name: "Rifter", GroupID: 25, CategoryID: 6, LocationID: 60003760, Flag: "Hangar",
+		Quantity: 3, Singleton: true, Volume: 27289, PackagedVolume: 2500, Owner: "Hauler",
+	}
+	if got != want {
+		t.Errorf("CargoItem = %+v, want %+v", got, want)
+	}
+	if got := asset.CargoItem(a, universe.TypeVolume{PackagedVolume: 1}, "").Volume; got != 1 {
+		t.Errorf("volume with no assembled volume = %v, want the packaged 1", got)
+	}
+	if got := asset.CargoItem(a, universe.TypeVolume{}, "").StackVolume(); got != 0 {
+		t.Errorf("stack volume of a type the SDE lacks = %v, want 0", got)
+	}
+}
+
+func TestTruncatedWarning_NamesTheOwnerAndTheCap(t *testing.T) {
+	got := asset.TruncatedWarning("Hauler")
+	want := "Hauler has more than 50 pages of assets, so only the first 50 were read: items and totals here may be incomplete"
+	if got != want || asset.MaxPages != 50 {
+		t.Errorf("TruncatedWarning = %q (cap %d), want %q", got, asset.MaxPages, want)
 	}
 }

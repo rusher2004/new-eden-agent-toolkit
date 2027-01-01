@@ -79,6 +79,18 @@ type industrySystemsESI interface {
 	IndustrySystems(ctx context.Context) ([]esiapi.IndustrySystemsGetInner, error)
 }
 
+// assetsESI is the ESI call that reads a character's assets; the planner
+// family reads them through asset.ListAssets.
+type assetsESI interface {
+	Assets(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error)
+}
+
+// corporationAssetsESI is the ESI call that reads a corporation's assets; the
+// planner family reads them through asset.ListCorporationAssets.
+type corporationAssetsESI interface {
+	CorporationAssets(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error)
+}
+
 // plannerClient is the authenticated ESI calls the planner's reads make:
 // skills, contacts for standings, structure markets, implants,
 // industry jobs, blueprints and assets, each interface declared beside the

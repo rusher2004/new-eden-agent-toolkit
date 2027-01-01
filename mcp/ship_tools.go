@@ -13,6 +13,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/dogma"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 )
 
 // ShipSpec names a ship either as one the user owns (its item ID and the
@@ -68,7 +69,7 @@ func (p *planner) resolveShip(ctx context.Context, s ShipSpec, pilot int32) (res
 			}
 		}
 		if !found && truncated {
-			return out, fmt.Errorf("character %d has more than %d pages of assets and item %d isn't in the first %d; give the ship as shipType and modules instead", owner, maxAssetPages, s.ShipItemID, maxAssetPages)
+			return out, fmt.Errorf("character %d has more than %d pages of assets and item %d isn't in the first %d; give the ship as shipType and modules instead", owner, asset.MaxPages, s.ShipItemID, asset.MaxPages)
 		}
 		if !found {
 			return out, fmt.Errorf("character %d has no asset with item ID %d", owner, s.ShipItemID)
@@ -94,7 +95,8 @@ func (p *planner) resolveShip(ctx context.Context, s ShipSpec, pilot int32) (res
 				out.modules = append(out.modules, a.TypeID)
 				out.moduleNames = append(out.moduleNames, basics[a.TypeID].Name)
 			case a.LocationFlag == "Cargo":
-				out.cargoM3 += cargoItem(a, basics[a.TypeID], "").StackVolume()
+				b := basics[a.TypeID]
+				out.cargoM3 += asset.CargoItem(a, universe.TypeVolume{PackagedVolume: b.Volume, AssembledVolume: b.AssembledVolume}, "").StackVolume()
 				if out.cargoUnits == nil {
 					out.cargoUnits = map[int64]int64{}
 				}

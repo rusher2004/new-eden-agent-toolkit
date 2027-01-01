@@ -22,12 +22,12 @@ func (f *fakeBasics) TypeBasics(_ context.Context, _ string, ids []int64) (map[i
 }
 
 func TestTypeVolumes_DedupesAndMapsVolumes(t *testing.T) {
-	c := &fakeBasics{basics: map[int64]sde.TypeBasic{587: {Volume: 2500, AssembledVolume: 27289}}}
+	c := &fakeBasics{basics: map[int64]sde.TypeBasic{587: {Volume: 2500, AssembledVolume: 27289, GroupID: 25, CategoryID: 6}}}
 	got := universe.NewTypeVolumer(c, "ua").TypeVolumes(context.Background(), []int64{587, 587, 999})
 	if len(c.asked) != 1 || !slices.Equal(c.asked[0], []int64{587, 999}) {
 		t.Fatalf("asked = %v, want one batch [587 999]", c.asked)
 	}
-	if v, ok := got[587]; !ok || v.PackagedVolume != 2500 || v.AssembledVolume != 27289 || len(got) != 1 {
+	if v, ok := got[587]; !ok || v.PackagedVolume != 2500 || v.AssembledVolume != 27289 || v.GroupID != 25 || v.CategoryID != 6 || len(got) != 1 {
 		t.Fatalf("volumes = %v", got)
 	}
 }

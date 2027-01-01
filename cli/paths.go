@@ -183,6 +183,10 @@ func DefaultTable() Table {
 			"list_facility_profiles":         {Path: []string{"industry", "profile", "list"}},
 			"delete_facility_profile":        {Path: []string{"industry", "profile", "delete"}},
 
+			"get_route": {Path: []string{"route", "plan"}},
+
+			"list_location_assets": {Path: []string{"logistics", "inventory"}, Flags: map[string]string{"corporationCharacterId": "character"}},
+
 			"get_character_mercenary_den":        {Path: []string{"mercenary-den", "get"}},
 			"get_mercenary_tactical_operation":   {Path: []string{"mercenary-den", "operation"}},
 			"list_character_mercenary_dens":      {Path: []string{"mercenary-den", "list"}},
@@ -356,6 +360,7 @@ func DefaultTable() Table {
 			"insurance":                   "insurance prices for every insurable ship",
 			"killmail":                    "recent killmails of a character or corporation, and one killmail's details",
 			"location":                    "where a character is, whether it is online, its ship and its jump fatigue",
+			"logistics":                   "what you own at a station or structure and the volume it takes to move it",
 			"loyalty":                     "loyalty point balances and loyalty stores",
 			"military-campaign":           "military campaigns, their objectives and one character's contribution to each",
 			"mail":                        "a character's EVE mail: reading, sending, updating and deleting it, its labels and mailing lists, and what a CSPA charge costs",
@@ -365,6 +370,7 @@ func DefaultTable() Table {
 			"mercenary-den":               "a character's mercenary dens and their tactical operations",
 			"planet":                      "a character's Planetary Interaction colonies, a corporation's customs offices and PI schematics",
 			"project":                     "a corporation's projects, their details, contributors and one character's contribution",
+			"route":                       "the route ESI computes between two solar systems, avoiding systems or adding connections",
 			"search":                      "find characters, corporations, systems, items and more by name",
 			"server":                      "whether the game server is up and how many pilots are online, and ESI's own status, changelog, names and compatibility dates",
 			"server esi":                  "ESI's own status, changelog, names and compatibility dates",
