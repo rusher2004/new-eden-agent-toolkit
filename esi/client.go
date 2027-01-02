@@ -19,13 +19,14 @@ type Client struct {
 	characterID int32
 }
 
-// NewClient builds an authenticated ESI client for characterID.
-func NewClient(ctx context.Context, clientID string, characterID int32, userAgent string) (*Client, error) {
-	httpClient, err := sso.AuthenticatedClient(ctx, clientID, characterID, userAgent)
+// NewClient builds an authenticated ESI client for characterID. lockDir is the
+// directory of the per-character lock files that token refreshes take.
+func NewClient(ctx context.Context, clientID string, characterID int32, userAgent, lockDir string) (*Client, error) {
+	httpClient, err := sso.AuthenticatedClient(ctx, clientID, characterID, userAgent, lockDir)
 	if err != nil {
 		return nil, fmt.Errorf("build authenticated client: %w", err)
 	}
-	granted, err := sso.GrantedScopes(ctx, clientID, characterID, userAgent)
+	granted, err := sso.GrantedScopes(ctx, clientID, characterID, userAgent, lockDir)
 	if err != nil {
 		return nil, fmt.Errorf("read granted scopes: %w", err)
 	}

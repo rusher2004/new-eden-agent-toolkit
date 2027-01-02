@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -22,6 +23,7 @@ import (
 	goesi "github.com/fnt-eve/goesi-openapi"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/creds"
+	"github.com/rusher2004/new-eden-agent-toolkit/filelock"
 	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 )
 
@@ -131,12 +133,14 @@ func startSessionWith(t *testing.T, ctx context.Context, fake *fakeOAuthConfig, 
 	// holding the per-process lock for the tests after it.
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
+	lockDir := t.TempDir()
 	t.Cleanup(func() { cancel(); <-done })
 
 	go func() {
 		defer close(done)
 		opts := sso.AddOptions{
-			Scopes: []string{"publicData"},
+			Scopes:  []string{"publicData"},
+			LockDir: lockDir,
 			OnAdded: func(c sso.Character) error {
 				s.added <- c
 				return nil
@@ -703,7 +707,7 @@ func TestAddCharacters_ReAdd_EvictsCachedClient(t *testing.T) {
 	if err := creds.SaveCharacterRefreshToken(characterID, "old-dead-token"); err != nil {
 		t.Fatalf("SaveCharacterRefreshToken: %v", err)
 	}
-	stale, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, "test-agent")
+	stale, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, "test-agent", t.TempDir())
 	if err != nil {
 		t.Fatalf("AuthenticatedClient before re-add: %v", err)
 	}
@@ -718,13 +722,54 @@ func TestAddCharacters_ReAdd_EvictsCachedClient(t *testing.T) {
 	if got, err := creds.CharacterRefreshToken(characterID); err != nil || got != "refresh-char-998877" {
 		t.Errorf("persisted refresh token = %q, %v; want refresh-char-998877", got, err)
 	}
-	fresh, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, "test-agent")
+	fresh, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, "test-agent", t.TempDir())
 	if err != nil {
 		t.Fatalf("AuthenticatedClient after re-add: %v", err)
 	}
 	if fresh == stale {
 		t.Error("AuthenticatedClient returned the stale cached client after re-add, want a fresh one built from the new token")
 	}
+}
+
+// The config store's lock is taken in OnAdded, so the character's must be free
+// again by then: waiting for one while holding the other could deadlock.
+func TestAddCharacters_ReleasesCharacterLockBeforeOnAdded(t *testing.T) {
+	dir := t.TempDir()
+	s := startSessionWith(t, t.Context(), pilots(), "test-agent", nil, func(o *sso.AddOptions) {
+		o.LockDir = dir
+		o.OnAdded = func(c sso.Character) error {
+			release, err := filelock.Acquire(t.Context(), filepath.Join(dir, "character-998877.lock"), 100*time.Millisecond)
+			if err != nil {
+				return err
+			}
+			return release()
+		}
+	})
+	s.callback("char-998877", s.state())
+	_, token := s.page()
+	s.post("/done", token)
+	if res := s.wait(); res.err != nil || len(res.chars) != 1 {
+		t.Errorf("result = %+v, %v; want the character added", res.chars, res.err)
+	}
+}
+
+// A login waits for a refresh of the same character, and gives up with the old
+// token still in place.
+func TestAddCharacters_CharacterLockTimeout(t *testing.T) {
+	const characterID = 998877
+	sso.SetRefreshForTest(nil, time.Second, 100*time.Millisecond)
+	t.Cleanup(sso.ResetRefreshForTest)
+	saveToken(t, characterID, "old")
+	dir := t.TempDir()
+	holdLock(t, characterID, dir)
+	s := startSessionWith(t, t.Context(), pilots(), "test-agent", nil, func(o *sso.AddOptions) { o.LockDir = dir })
+	s.callback("char-998877", s.state())
+	_, token := s.page()
+	s.post("/done", token)
+	if res := s.wait(); !errors.Is(res.err, filelock.ErrTimeout) {
+		t.Errorf("result = %+v, %v; want an error wrapping filelock.ErrTimeout", res.chars, res.err)
+	}
+	wantStored(t, characterID, "old")
 }
 
 func TestAddCharacters_RequestsScopesAndRecordsGranted(t *testing.T) {
@@ -743,8 +788,9 @@ func TestAddCharacters_RequestsScopesAndRecordsGranted(t *testing.T) {
 	var gotScopes []string
 	recordingFake := &scopeRecordingConfig{fakeOAuthConfig: fake, scopes: &gotScopes}
 	result := make(chan addResult, 1)
+	lockDir := t.TempDir()
 	go func() {
-		chars, err := sso.ExportedAddCharacters(context.Background(), recordingFake, "test-agent", sso.AddOptions{Scopes: granted})
+		chars, err := sso.ExportedAddCharacters(context.Background(), recordingFake, "test-agent", sso.AddOptions{Scopes: granted, LockDir: lockDir})
 		result <- addResult{chars, err}
 	}()
 	s := &session{t: t, base: <-baseCh, authURLs: authURLs, result: result,

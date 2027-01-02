@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -185,6 +186,29 @@ func TestServer_RemoveCharacterNotFound_SurfacesAsToolError(t *testing.T) {
 	}
 	if !strings.Contains(text, "character not found") {
 		t.Errorf("content text = %q, want it to contain %q", text, "character not found")
+	}
+}
+
+// The server's character locks sit beside its config, where every other neat
+// over the same config looks for them.
+func TestServer_RemoveCharacterLocksBesideConfig(t *testing.T) {
+	keyring.MockInit()
+	dir := t.TempDir()
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 303, Name: "Removed"}}}); err != nil {
+		t.Fatalf("store.Save: %v", err)
+	}
+	clientSession, _ := connectedSession(t, store)
+
+	res, err := clientSession.CallTool(t.Context(), &mcpsdk.CallToolParams{
+		Name:      "remove_character",
+		Arguments: map[string]any{"characterId": 303},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("remove_character = %+v, %v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "locks", "character-303.lock")); err != nil {
+		t.Errorf("the character's lock file: %v", err)
 	}
 }
 

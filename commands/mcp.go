@@ -24,7 +24,7 @@ import (
 // nil-safe, so name enrichment and the Universe tools fall through to ESI.
 func NewMCPServer(version, clientID string, store *config.Store, sdeStore *sde.Store) *mcpsdk.Server {
 	server := mcp.NewServer(version)
-	mcp.Register(server, Operations(toolDeps{userAgent: sso.UserAgent(version), store: store, sde: sdeStore, clientID: clientID}))
+	mcp.Register(server, Operations(toolDeps{userAgent: sso.UserAgent(version), store: store, sde: sdeStore, clientID: clientID, lockDir: lockDir(store)}))
 	return server
 }
 

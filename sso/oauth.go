@@ -95,6 +95,10 @@ type oauthConfig interface {
 type AddOptions struct {
 	// Scopes are the ESI scopes requested for every character.
 	Scopes []string
+	// LockDir is the directory of the per-character lock files. Saving a
+	// character's refresh token takes that character's, and releases it before
+	// OnAdded runs. Required.
+	LockDir string
 	// OnReady is called once the session's page is being served, before the
 	// browser is opened, with the page's address, so the caller can tell the
 	// user where to go if no browser tab opens. Optional.

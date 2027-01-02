@@ -1,5 +1,10 @@
 # neat plugin — changelog
 
+## 0.39.0
+- Several copies of neat can now use the same character at once without getting in each other's way when its login needs renewing: they take turns, and a copy that finds another one already renewed the login, or removed the character, goes by that. Every copy must be this version or later, so restart Claude after updating.
+- Fixed: a request to EVE's login server that never gets an answer now fails after 30 seconds. Before, it could hang for good, along with every later call for that character. Calls for your other characters carry on meanwhile.
+- `remove_character` and logging a character in again wait for a renewal of that character's login to finish, and fail after 45 seconds with an error naming the lock file under `~/.neat/locks/` if it doesn't. Your other saves don't wait for it.
+
 ## 0.38.0
 - Several copies of neat can now save at once without losing a change, such as commands run in parallel or a command run while Claude is using neat. The advice in earlier versions to run commands that save one at a time no longer applies. Every copy must be this version or later, so restart Claude after updating. A save that can't get its turn within 30 seconds fails with an error naming `~/.neat/config.lock`.
 - Build plans saved under `~/.neat/plans/` are written whole or not at all.
