@@ -45,10 +45,11 @@ CREATE TABLE indTargetFilterGroups (targetFilterID INTEGER, groupID INTEGER);
 `
 
 // Fixture returns the path of a shared SQL fixture in testdata/, by its name
-// without the "_fixture.sql" suffix: "dogma", "industry" or "readiness". The
-// fixtures live here, not in a package's own testdata, so every package that
-// plans from the SDE (ship, route, haul, logistics, build) reads the same
-// data, and none needs to import another's test files. They were once in
+// without the "_fixture.sql" suffix: "dogma", "industry", "readiness" or
+// "invention" (loaded after the others, whose rows it keeps). The fixtures
+// live here, not in a package's own testdata, so every package that plans from
+// the SDE (ship, route, haul, logistics, build) reads the same data, and none
+// needs to import another's test files. They were once in
 // mcp/testdata, and building them there took that package's tests past go
 // test's 10-minute timeout on Windows CI (see NewStore).
 func Fixture(name string) string {

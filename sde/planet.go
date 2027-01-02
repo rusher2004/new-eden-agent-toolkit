@@ -52,7 +52,7 @@ func (s *Store) Planet(ctx context.Context, userAgent string, id int64) (Planet,
 	return Planet{ID: id, Name: gameName(name.String, systemName), TypeID: typeID, SystemID: systemID, Position: Position{X: x.Float64, Y: y.Float64, Z: z.Float64}}, true, nil
 }
 
-// PutPlanet stores p in the overlay, keyed by p.ID -- used by mcp/'s
+// PutPlanet stores p in the overlay, keyed by p.ID -- used by universe/'s
 // read-through fallback.
 func (s *Store) PutPlanet(p Planet) error {
 	if s == nil {

@@ -54,7 +54,7 @@ func scanFactionRow(scanner interface{ Scan(...any) error }) (Faction, error) {
 const factionSelectColumns = `factionID, factionName, description, solarSystemID, corporationID, sizeFactor, stationCount, stationSystemCount, militiaCorporationID`
 
 // Factions returns every cached faction. Returns an empty slice, not an
-// error, if the store has never synced successfully -- mcp/'s caller treats
+// error, if the store has never synced successfully -- universe/'s caller treats
 // an empty result as a signal to read-through to a live ESI list call.
 func (s *Store) Factions(ctx context.Context, userAgent string) (_ []Faction, err error) {
 	if s == nil {

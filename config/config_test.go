@@ -2,8 +2,11 @@ package config_test
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 
@@ -102,5 +105,56 @@ func TestStore_Path_ReturnsConfiguredPath(t *testing.T) {
 
 	if got := store.Path(); got != path {
 		t.Errorf("Path() = %q, want %q", got, path)
+	}
+}
+
+func TestStore_SavePlan_WritesBesideTheConfigForTheUserOnly(t *testing.T) {
+	dir := t.TempDir()
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	for _, data := range []string{"first, longer", "second"} {
+		path, err := store.SavePlan("a.json", []byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := filepath.Join(dir, "plans", "a.json"); path != want {
+			t.Errorf("path = %s, want %s", path, want)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != data {
+			t.Errorf("file = %q, %v, want %q", got, err, data)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return // it has no such permission bits
+	}
+	for path, mode := range map[string]fs.FileMode{"plans": 0o700, "plans/a.json": 0o600} {
+		info, err := os.Stat(filepath.Join(dir, path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != mode {
+			t.Errorf("%s has mode %v, want %v", path, info.Mode().Perm(), mode)
+		}
+	}
+}
+
+func TestStore_SavePlan_ReportsWhatFailed(t *testing.T) {
+	dir := t.TempDir()
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	plans := filepath.Join(dir, "plans")
+	if err := os.WriteFile(plans, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var pathErr *fs.PathError
+	if path, err := store.SavePlan("a.json", nil); path != "" || !errors.As(err, &pathErr) || !strings.HasPrefix(err.Error(), "create plans directory: ") {
+		t.Errorf("with a file in the way: %q, %v", path, err)
+	}
+	if err := os.Remove(plans); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(plans, "a.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := store.SavePlan("a.json", nil); path != "" || !errors.As(err, &pathErr) || !strings.HasPrefix(err.Error(), "write plan: ") {
+		t.Errorf("with a directory in the way: %q, %v", path, err)
 	}
 }

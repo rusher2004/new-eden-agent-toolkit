@@ -1,6 +1,6 @@
 # Tool-to-package assignment
 
-Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated so far: 236 tools (`accesslist`, `alliance`, `asset`, `calendar`, `character`, `clone`, `contact`, `contract`, `corporation`, `factionwarfare`, `fitting`, `fleet`, `freelancejob`, `game`, `incursion`, `insurance`, `itemstats`, `killmail`, `location`, `loyalty`, `mail`, `mercenaryden`, `militarycampaign`, `planet`, `project`, `search`, `server`, `skill`, `skinr`, `sovereignty`, `structure`, `trade`, `universe`, `wallet`, `war`), each marked in its row; 41 remain.
+Status: proposal of 2026-11-25, decided by the owner on 2026-12-30. Input to the plan series that moves areas out of `mcp/`. The owner settled questions 1, 3 and 12 and parts of 2 and 14 on 2026-12-30 for plan 2, and on 2026-12-30 accepted every recommendation in `2026-12-30-plan-3-open-questions.md` (questions 2, 4 to 11, 13 to 15, A, B and C). No question is open. Migrated: 277 of 277 tools, each marked in its row; nothing is left in `mcp/` but the adapter.
 
 Every MCP tool, its target domain package, its CLI command path, the owner flag that selects it where a path serves several operations, and whether it reads or writes. Inputs: the design spec `docs/superpowers/specs/2026-11-25-cli-interface-design.md` ("Domain packages", "The command tree") and the tool list in `commands/testdata/tools.golden.json`. Tool names, schemas and behavior don't change; only where the code lives and how the CLI reaches it.
 
@@ -92,7 +92,7 @@ Each is one command path whose operations stay separate, with their own schemas 
 - `neat freelance-job list`: `--character` → `list_character_freelance_jobs`; `--corporation` → `list_corporation_freelance_jobs`
 - `neat skinr listings`: `--character` → `list_paragon_hub_skinr_listings_for_character`; `--corporation` → `list_paragon_hub_skinr_listings_for_corporation`; `--alliance` → `list_paragon_hub_skinr_listings_for_alliance` (the public listings are `skinr public-listings`, question 2)
 
-Not merges: `find_owned_blueprints`, `check_material_stock` and `plan_build` are single operations whose own input takes a character or a corporation; their flags pass straight through.
+Not merges: `find_owned_blueprints`, `check_material_stock` and `plan_build` are single operations whose own input always takes a character and, in addition, a corporation; their flags pass straight through.
 
 ## Verb-set note
 
@@ -177,7 +177,7 @@ Small things left from these moves, for the next plan to pick up:
 |---|---|---|---|---|---|---|
 | `get_character_clones` | `neat clone list` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 | `list_character_implants` | `neat clone implants` |  | --character | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
-| `list_jump_clones` | `neat clone jump-clones` |  | --character-ids | read | tree | Package not obvious: a planning view (jumpFromHere reads structures.yaml and every character's clones, nav clone rules); kept in `clone` per the tree (question 15, decided). It moves with the planners (plan 3d), not with the first areas. |
+| `list_jump_clones` | `neat clone jump-clones` |  | --character-ids | read | tree | Package not obvious: a planning view (jumpFromHere reads structures.yaml and every character's clones, nav clone rules); kept in `clone` per the tree (question 15, decided). It moves with the planners (plan 3d), not with the first areas. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `location` (4)
 
@@ -289,35 +289,35 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_industry_jobs` | `neat industry jobs` | `--character` | --include-completed | read | tree |  |
-| `list_corporation_industry_jobs` | `neat industry jobs` | `--corporation` | --character (acting), --include-completed, --page | read | tree |  |
-| `list_character_blueprints` | `neat industry blueprints` | `--character` | --page | read | tree |  |
-| `list_corporation_blueprints` | `neat industry blueprints` | `--corporation` | --character (acting), --page | read | tree |  |
-| `list_industry_facilities` | `neat industry facilities` |  |  | read | tree |  |
-| `list_industry_systems` | `neat industry systems` |  |  | read | tree |  |
-| `plan_build` | `neat industry plan-build` |  | --product, --quantity, --facility, --hub, --character, --corporation, --builder-ids, ...; --json for decisions | write | tree | Write: saves the full plan under ~/.neat/plans/. One operation taking both --character and --corporation (stock owner), not an owner-flag merge. |
-| `find_owned_blueprints` | `neat industry find-blueprints` |  | --character \| --corporation (one operation), --product, --blueprint | read | tree | One operation whose input takes either owner; not an owner-flag merge. |
-| `check_build_skills` | `neat industry check-skills` |  | --character-ids, --product | read | tree |  |
-| `check_material_stock` | `neat industry check-stock` |  | --character \| --corporation (one operation), --location, --division, --json for materials | read | tree | One operation whose input takes either owner. |
-| `solve_ore_mix` | `neat industry solve-ore-mix` |  | --facility, --hub, --refiner, --include-moon-ore, ...; --json for minerals | read | tree |  |
-| `estimate_job_cost` | `neat industry estimate-job-cost` |  | --product, --facility, --runs, --alpha | read | tree |  |
-| `estimate_research` | `neat industry estimate-research` |  | --blueprint, --facility, --character, --kind, ... | read | tree |  |
-| `estimate_invention` | `neat industry estimate-invention` |  | --product, --facility, --character, --hub | read | tree |  |
-| `estimate_reprocessing_yield` | `neat industry estimate-reprocessing` |  | --character, --facility, --use-implant | read | tree |  |
-| `list_facility_profiles` | `neat industry profile list` |  |  | read | tree |  |
-| `save_facility_profile` | `neat industry profile save` |  | --name, --kind, --system, ...; --json for rigs and services | write | tree |  |
-| `delete_facility_profile` | `neat industry profile delete` |  | --name | write | tree |  |
-| `describe_facility` | `neat industry profile describe` |  | --name, --product-name | read | tree | `describe` is not in the fixed verb set. |
-| `calibrate_facility_profile` | `neat industry profile calibrate` |  | --name, --job, --character, --corporation | write | tree | Write: saves the backed-out fee rate on the profile. `calibrate` is not in the fixed verb set. |
+| `list_character_industry_jobs` | `neat industry jobs` | `--character` | --include-completed | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_industry_jobs` | `neat industry jobs` | `--corporation` | --character (acting), --include-completed, --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_blueprints` | `neat industry blueprints` | `--character` | --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_blueprints` | `neat industry blueprints` | `--corporation` | --character (acting), --page | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_industry_facilities` | `neat industry facilities` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_industry_systems` | `neat industry systems` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `plan_build` | `neat industry plan-build` |  | --product, --quantity, --facility, --hub, --character [--corporation], --builder-ids, ...; --json for decisions | write | tree | Write: saves the full plan under ~/.neat/plans/. `--character` is always required; `--corporation` in addition uses the corporation's blueprints, stock and jobs. Not an owner-flag merge. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `find_owned_blueprints` | `neat industry find-blueprints` |  | --character [--corporation], --product, --blueprint | read | tree | `--character` is always required; `--corporation` in addition reads the corporation's through it. Not an owner-flag merge. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `check_build_skills` | `neat industry check-skills` |  | --character-ids, --product | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `check_material_stock` | `neat industry check-stock` |  | --json only (materials has no flag): characterId [corporationId], locationId, division, materials | read | tree | The character is always required; the corporation in addition reads its stock through it. Not an owner-flag merge. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `solve_ore_mix` | `neat industry solve-ore-mix` |  | --json only (minerals has no flag): refinerId, facility, hub, freightPerM3, useImplant, includeMoonOre, minerals | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `estimate_job_cost` | `neat industry estimate-job-cost` |  | --product, --facility, --runs, --alpha | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `estimate_research` | `neat industry estimate-research` |  | --blueprint, --facility, --character, --kind, ... | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `estimate_invention` | `neat industry estimate-invention` |  | --product, --facility, --character, --hub | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `estimate_reprocessing_yield` | `neat industry estimate-reprocessing` |  | --character, --facility, --use-implant | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_facility_profiles` | `neat industry profile list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `save_facility_profile` | `neat industry profile save` |  | --name, --kind, --system, ...; --json for rigs and services | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_facility_profile` | `neat industry profile delete` |  | --name | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `describe_facility` | `neat industry profile describe` |  | --name, --product-name | read | tree | `describe` is not in the fixed verb set. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `calibrate_facility_profile` | `neat industry profile calibrate` |  | --name, --job, --character, --corporation | write | tree | Write: saves the backed-out fee rate on the profile. `calibrate` is not in the fixed verb set. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `mining` (4)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `list_character_mining` | `neat industry mining` |  | --character, --page | read | tree | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. |
-| `list_corporation_mining_observers` | `neat industry mining-observers` |  | --corporation, --character (acting), --page | read | decided | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. Named in question 14. |
-| `get_corporation_mining_observer_detail` | `neat industry mining-observer` |  | --corporation, --character (acting), --observer, --page | read | decided | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. A singular command beside the plural one (question 5). |
-| `list_corporation_mining_extractions` | `neat industry moon-extractions` |  | --corporation, --character (acting), --page | read | decided | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. Named in question 14. |
+| `list_character_mining` | `neat industry mining` |  | --character, --page | read | tree | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_mining_observers` | `neat industry mining-observers` |  | --corporation, --character (acting), --page | read | decided | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. Named in question 14. Migrated (`Table.Commands` in `cli/paths.go`). |
+| `get_corporation_mining_observer_detail` | `neat industry mining-observer` |  | --corporation, --character (acting), --observer, --page | read | decided | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. A singular command beside the plural one (question 5). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_corporation_mining_extractions` | `neat industry moon-extractions` |  | --corporation, --character (acting), --page | read | decided | Decided 2026-12-30. Package `mining` (question 9); the command stays under `neat industry`. Named in question 14. Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `planet` (4)
 
@@ -383,37 +383,37 @@ Small things left from these moves, for the next plan to pick up:
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_route` | `neat route plan` |  | --origin-system, --destination-system, --preference, --avoid-systems, --security-penalty; --json for connections | read | decided | Decided 2026-12-30. Moved from `universe route` to `route plan`, beside `route plan-jump` (question 4). |
-| `plan_jump_route` | `neat route plan-jump` |  | --from, --to, --haul-profile, --route, --waypoints; --json for prefs | read | tree |  |
-| `list_routes` | `neat route saved list` |  |  | read | tree |  |
-| `save_route` | `neat route saved save` |  | --name, --systems, --ship-class, --notes | write | tree |  |
-| `delete_route` | `neat route saved delete` |  | --name | write | tree |  |
+| `get_route` | `neat route plan` |  | --origin-system, --destination-system, --preference, --avoid-systems, --security-penalty; --json for connections | read | decided | Decided 2026-12-30. Moved from `universe route` to `route plan`, beside `route plan-jump` (question 4). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `plan_jump_route` | `neat route plan-jump` |  | --from, --to, --haul-profile, --route, --waypoints; --json for prefs | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_routes` | `neat route saved list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `save_route` | `neat route saved save` |  | --name, --systems, --ship-class, --notes | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_route` | `neat route saved delete` |  | --name | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `haul` (6)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `plan_haul` | `neat haul plan` |  | --from, --to, --haul-profile, --hub, --with; --json for items | read | tree |  |
-| `list_haul_ships` | `neat haul ships` |  | --character-ids, --classes, --corporation, --character (acting) | read | tree | Decided 2026-12-30. Its acting corporation character is `corporationCharacterId`; the CLI flag is renamed to `--character` (question B). `--character-ids` stays the characters to include. Moves with the planners (plan 3d). |
-| `compare_haul_hulls` | `neat haul compare-hulls` |  | --hulls, --classes, --pilot | read | tree |  |
-| `list_haul_profiles` | `neat haul profile list` |  |  | read | tree |  |
-| `save_haul_profile` | `neat haul profile save` |  | --name, --ship, --ship-item, --pilot, --hold-m3, ...; --json for prefs | write | tree |  |
-| `delete_haul_profile` | `neat haul profile delete` |  | --name | write | tree |  |
+| `plan_haul` | `neat haul plan` |  | --from, --to, --haul-profile, --hub, --with; --json for items | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_haul_ships` | `neat haul ships` |  | --character-ids, --classes, --corporation, --character (acting) | read | tree | Decided 2026-12-30. Its acting corporation character is `corporationCharacterId`; the CLI flag is renamed to `--character` (question B). `--character-ids` stays the characters to include. Moves with the planners (plan 3d). Migrated (`Table.Commands` in `cli/paths.go`). |
+| `compare_haul_hulls` | `neat haul compare-hulls` |  | --hulls, --classes, --pilot | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_haul_profiles` | `neat haul profile list` |  |  | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `save_haul_profile` | `neat haul profile save` |  | --name, --ship, --ship-item, --pilot, --hold-m3, ...; --json for prefs | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `delete_haul_profile` | `neat haul profile delete` |  | --name | write | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `ship` (2)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `estimate_ship_hold` | `neat ship estimate-hold` |  | --ship-item, --owner, --ship-type, --modules, --pilot | read | tree |  |
-| `estimate_cyno` | `neat ship estimate-cyno` |  | --ship-item, --owner, --ship-type, --modules, --lighter, --cyno, --lights | read | tree |  |
+| `estimate_ship_hold` | `neat ship estimate-hold` |  | --ship-item, --owner, --ship-type, --modules, --pilot | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `estimate_cyno` | `neat ship estimate-cyno` |  | --ship-item, --owner, --ship-type, --modules, --lighter, --cyno, --lights | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `logistics` (3)
 
 | Tool | Command | Owner flag selects | Other flags | Kind | Status | Notes |
 |---|---|---|---|---|---|---|
-| `get_logistics_overview` | `neat logistics overview` |  | --character-ids | read | tree |  |
-| `list_character_capabilities` | `neat logistics capabilities` |  | --character-ids, --include-missing | read | tree |  |
-| `list_location_assets` | `neat logistics inventory` |  | --location, --character-ids, --corporation, --character (acting) | read | decided | Decided 2026-12-30. Everything owned at one station, laid out for a move (cargo.Inventory), in `logistics` (question 15). Its acting character `corporationCharacterId` is `--character` on the CLI (question B). Moves with the planners (plan 3d). |
+| `get_logistics_overview` | `neat logistics overview` |  | --character-ids | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_character_capabilities` | `neat logistics capabilities` |  | --character-ids, --include-missing | read | tree | Migrated (`Table.Commands` in `cli/paths.go`). |
+| `list_location_assets` | `neat logistics inventory` |  | --location, --character-ids, --corporation, --character (acting) | read | decided | Decided 2026-12-30. Everything owned at one station, laid out for a move (cargo.Inventory), in `logistics` (question 15). Its acting character `corporationCharacterId` is `--character` on the CLI (question B). Moves with the planners (plan 3d). Migrated (`Table.Commands` in `cli/paths.go`). |
 
 ### `fleet` (14)
 

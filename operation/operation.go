@@ -77,7 +77,7 @@ type Operation struct {
 // New wraps a typed function as an Operation, deriving its input and output
 // JSON schemas from In's and Out's json and jsonschema struct tags.
 //
-// Schemas are derived exactly as go-sdk v1.8.0's typed mcp.AddTool derives
+// Schemas are derived exactly as go-sdk v1.8.0's typed mcpsdk.AddTool derives
 // them (toolForErr/setSchema in its mcp/server.go), so registering an
 // Operation through the SDK's low-level AddTool lists the same schemas:
 // jsonschema.ForType with empty options on the type with one pointer level

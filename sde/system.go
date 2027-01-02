@@ -115,7 +115,7 @@ func (s *Store) System(ctx context.Context, userAgent string, id int64) (System,
 	return out, true, nil
 }
 
-// PutSystem stores sys in the overlay, keyed by sys.ID -- used by mcp/'s
+// PutSystem stores sys in the overlay, keyed by sys.ID -- used by universe/'s
 // read-through fallback. Unlike the sqlite-served path, a read-through fetch
 // gets StationIDs and Planets directly from ESI's response, no further
 // queries needed.

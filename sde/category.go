@@ -53,7 +53,7 @@ func (s *Store) Category(ctx context.Context, userAgent string, id int64) (Categ
 	return Category{ID: id, Name: name.String, Published: published.Bool, GroupIDs: groupIDs}, true, nil
 }
 
-// PutCategory stores c in the overlay, keyed by c.ID -- used by mcp/'s
+// PutCategory stores c in the overlay, keyed by c.ID -- used by universe/'s
 // read-through fallback to cache a category fetched live from ESI.
 func (s *Store) PutCategory(c Category) error {
 	if s == nil {

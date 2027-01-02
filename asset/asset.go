@@ -1,8 +1,8 @@
 // Package asset answers questions about what a character or corporation
 // owns: the assets themselves, where in space an item sits, an item's custom
 // name and a corporation's container access logs. Its operations are exposed
-// by the MCP server and the CLI through operation.Operation, and the planners
-// in mcp read assets through its exported functions.
+// by the MCP server and the CLI through operation.Operation, and other
+// domain packages read assets through its exported functions.
 package asset
 
 import (

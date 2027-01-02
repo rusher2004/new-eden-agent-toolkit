@@ -1,14 +1,19 @@
-package mcp
+package build
 
 import (
 	"context"
 	"fmt"
+	"maps"
+	"strings"
 
-	"github.com/rusher2004/new-eden-agent-toolkit/build"
-	"github.com/rusher2004/new-eden-agent-toolkit/clone"
+	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
+	"github.com/rusher2004/new-eden-agent-toolkit/market"
+	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
 
@@ -39,25 +44,136 @@ var esiActivity = map[string]string{
 	"researching_time_efficiency":     industry.ActResearchTime,
 }
 
-// recipe returns how a type is made (manufacturing preferred, else
-// reaction), cached.
+// planner gathers what industry calculations need from the SDE, ESI and the
+// saved profiles: recipes, facilities with their bonuses, cost indices,
+// adjusted prices and builders. It is made for one call and remembers what it
+// has read, so a second call reads afresh. It is not safe for concurrent use.
+type planner struct {
+	*Service
+	// routing looks up solar systems.
+	routing *route.Routing
+	// prices reads hubs, order books and quotes.
+	prices *trade.Pricer
+
+	recipes  map[int64]*industry.Recipe // nil value = not buildable
+	basics   map[int64]sde.TypeBasic
+	filters  map[int64]industry.TargetFilter
+	adjusted map[int64]float64
+	indices  map[int64]map[string]float64
+	skillsBy map[int32]map[int64]int
+}
+
+// planner returns a planner for one call.
+func (s *Service) planner() *planner {
+	return &planner{
+		Service:  s,
+		routing:  route.NewRouting(s.userAgent, s.sde),
+		prices:   trade.NewPricer(s.userAgent, s.openCharacter, s.openPublic, s.store, s.sde),
+		recipes:  map[int64]*industry.Recipe{},
+		basics:   map[int64]sde.TypeBasic{},
+		skillsBy: map[int32]map[int64]int{},
+	}
+}
+
+// resolveType looks up one item's type ID by name.
+func (p *planner) resolveType(ctx context.Context, name string) (int64, error) {
+	ids, err := p.sde.TypesByName(ctx, p.userAgent, []string{name})
+	if err != nil {
+		return 0, err
+	}
+	if ids[name] == 0 {
+		return 0, operation.BadInput(fmt.Errorf("unknown item %q", name))
+	}
+	return ids[name], nil
+}
+
+// requireCharacter fails unless the character is logged in to neat.
+func (p *planner) requireCharacter(id int32) error {
+	found, err := character.Known(p.store, id)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return fmt.Errorf("character %d: %w", id, character.ErrNotFound)
+	}
+	return nil
+}
+
+// typeBasics loads and remembers basic type data.
+func (p *planner) typeBasics(ctx context.Context, ids []int64) (map[int64]sde.TypeBasic, error) {
+	// A set, not slices.Contains: a caller may pass one ID per asset, tens of
+	// thousands with many repeats.
+	var missing []int64
+	seen := make(map[int64]bool)
+	for _, id := range ids {
+		if _, ok := p.basics[id]; !ok && !seen[id] {
+			seen[id] = true
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) > 0 {
+		got, err := p.sde.TypeBasics(ctx, p.userAgent, missing)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(p.basics, got)
+	}
+	out := make(map[int64]sde.TypeBasic, len(ids))
+	for _, id := range ids {
+		if b, ok := p.basics[id]; ok {
+			out[id] = b
+		}
+	}
+	return out, nil
+}
+
+// typeName names a type, or "type N" when the SDE can't.
+func (p *planner) typeName(ctx context.Context, id int64) string {
+	b, err := p.typeBasics(ctx, []int64{id})
+	if err != nil || b[id].Name == "" {
+		return fmt.Sprintf("type %d", id)
+	}
+	return b[id].Name
+}
+
+// skills reads and remembers a character's active skill levels.
+func (p *planner) skills(ctx context.Context, characterID int32) (map[int64]int, error) {
+	if s, ok := p.skillsBy[characterID]; ok {
+		return s, nil
+	}
+	levels, err := skill.ActiveLevels(ctx, p.store, p.openCharacter, characterID)
+	if err != nil {
+		return nil, err
+	}
+	p.skillsBy[characterID] = levels
+	return levels, nil
+}
+
+// quote prices items at a hub, on books when the caller has read them.
+func (p *planner) quote(ctx context.Context, hub config.HubProfile, items []industry.TypeQty, books map[int64][]market.Order) ([]trade.QuoteLine, error) {
+	list := make([]trade.Item, len(items))
+	for i, it := range items {
+		list[i] = trade.Item{TypeID: it.TypeID, Quantity: it.Quantity}
+	}
+	return p.prices.Quote(ctx, hub, list, books)
+}
+
+// recipe returns how a type is made (manufacturing preferred, else reaction),
+// and whether it is made at all.
 func (p *planner) recipe(ctx context.Context, typeID int64) (industry.Recipe, bool, error) {
-	p.mu.Lock()
 	if r, ok := p.recipes[typeID]; ok {
-		p.mu.Unlock()
 		if r == nil {
 			return industry.Recipe{}, false, nil
 		}
 		return *r, true, nil
 	}
-	p.mu.Unlock()
-	srcs, err := p.sde.BlueprintsForProduct(ctx, p.ua(), typeID)
+	srcs, err := p.sde.BlueprintsForProduct(ctx, p.userAgent, typeID)
 	if err != nil {
 		return industry.Recipe{}, false, err
 	}
 	var rec *industry.Recipe
 	for _, s := range srcs {
-		bp, ok, err := p.sde.Blueprint(ctx, p.ua(), s.BlueprintTypeID)
+		bp, ok, err := p.sde.Blueprint(ctx, p.userAgent, s.BlueprintTypeID)
 		if err != nil {
 			return industry.Recipe{}, false, err
 		}
@@ -83,9 +199,7 @@ func (p *planner) recipe(ctx context.Context, typeID int64) (industry.Recipe, bo
 			break
 		}
 	}
-	p.mu.Lock()
 	p.recipes[typeID] = rec
-	p.mu.Unlock()
 	if rec == nil {
 		return industry.Recipe{}, false, nil
 	}
@@ -96,7 +210,7 @@ func (p *planner) targetFilters(ctx context.Context) (map[int64]industry.TargetF
 	if p.filters != nil {
 		return p.filters, nil
 	}
-	raw, err := p.sde.TargetFilters(ctx, p.ua())
+	raw, err := p.sde.TargetFilters(ctx, p.userAgent)
 	if err != nil {
 		return nil, err
 	}
@@ -115,10 +229,27 @@ func modifierSources(raw []sde.IndustryModifierSource) []industry.ModifierSource
 	return out
 }
 
-// facility resolves a saved profile into an industry.Facility using SDE
-// structure and rig data.
+// facilityProfile returns the saved facility profile of this name.
+func (p *planner) facilityProfile(name string) (config.FacilityProfile, error) {
+	cfg, err := p.store.Load()
+	if err != nil {
+		return config.FacilityProfile{}, err
+	}
+	prof, ok := cfg.FacilityProfile(name)
+	if !ok {
+		var names []string
+		for _, f := range cfg.FacilityProfiles {
+			names = append(names, f.Name)
+		}
+		return config.FacilityProfile{}, operation.BadInput(fmt.Errorf("no facility profile named %q (saved: %s)", name, strings.Join(names, ", ")))
+	}
+	return prof, nil
+}
+
+// facility resolves a saved profile into an industry.Facility. Structure and
+// rig bonuses are the SDE's, read here and never saved with the profile.
 func (p *planner) facility(ctx context.Context, prof config.FacilityProfile) (industry.Facility, error) {
-	sys, err := p.System(ctx, prof.SystemID)
+	sys, err := p.routing.System(ctx, prof.SystemID)
 	if err != nil {
 		return industry.Facility{}, fmt.Errorf("facility %q: %w", prof.Name, err)
 	}
@@ -130,21 +261,21 @@ func (p *planner) facility(ctx context.Context, prof config.FacilityProfile) (in
 		Security: sys.Security, Services: prof.Services, SupercapUpgrade: prof.SupercapUpgrade, FacilityTax: prof.FacilityTax}
 	switch prof.Kind {
 	case industry.KindUpwell:
-		attrs, err := p.sde.TypeAttributes(ctx, p.ua(), prof.StructureType)
+		attrs, err := p.sde.TypeAttributes(ctx, p.userAgent, prof.StructureType)
 		if err != nil {
 			return industry.Facility{}, err
 		}
-		mods, err := p.sde.IndustryModifiers(ctx, p.ua(), prof.StructureType)
+		mods, err := p.sde.IndustryModifiers(ctx, p.userAgent, prof.StructureType)
 		if err != nil {
 			return industry.Facility{}, err
 		}
 		in.Structure = &industry.StructureInput{TypeID: prof.StructureType, Name: p.typeName(ctx, prof.StructureType), Attributes: attrs, Sources: modifierSources(mods)}
 		for _, rid := range prof.RigTypeIDs {
-			rig, ok, err := p.sde.RigInfo(ctx, p.ua(), rid)
+			rig, ok, err := p.sde.RigInfo(ctx, p.userAgent, rid)
 			if err != nil {
 				return industry.Facility{}, err
 			}
-			mods, err := p.sde.IndustryModifiers(ctx, p.ua(), rid)
+			mods, err := p.sde.IndustryModifiers(ctx, p.userAgent, rid)
 			if err != nil {
 				return industry.Facility{}, err
 			}
@@ -159,7 +290,7 @@ func (p *planner) facility(ctx context.Context, prof config.FacilityProfile) (in
 		}
 	case industry.KindStarbase:
 		if prof.StructureType != 0 {
-			attrs, err := p.sde.TypeAttributes(ctx, p.ua(), prof.StructureType)
+			attrs, err := p.sde.TypeAttributes(ctx, p.userAgent, prof.StructureType)
 			if err != nil {
 				return industry.Facility{}, err
 			}
@@ -174,26 +305,29 @@ func (p *planner) facility(ctx context.Context, prof config.FacilityProfile) (in
 }
 
 // multipliersFor returns a function giving facility multipliers per activity
-// and product type, choosing the reaction facility for reactions.
-func (p *planner) multipliersFor(ctx context.Context, mfg, rx *industry.Facility) func(activity string, product int64) industry.Multipliers {
+// and product type, choosing the reaction facility for reactions. The function
+// has no error to give, so the first product the SDE can't be read for is
+// stored in failed, and the caller must check it before using the result.
+func (p *planner) multipliersFor(ctx context.Context, mfg, rx *industry.Facility, failed *error) func(activity string, product int64) industry.Multipliers {
 	return func(activity string, product int64) industry.Multipliers {
 		f := mfg
 		if activity == industry.ActReaction && rx != nil {
 			f = rx
 		}
-		if f == nil {
-			return industry.Multipliers{Material: 1, Time: 1, Cost: 1}
+		b, err := p.typeBasics(ctx, []int64{product})
+		if err != nil && *failed == nil {
+			*failed = fmt.Errorf("facility bonuses for type %d: %w", product, err)
 		}
-		b, _ := p.typeBasics(ctx, []int64{product})
 		return f.Multipliers(activity, b[product].CategoryID, b[product].GroupID)
 	}
 }
 
+// adjustedPrices returns ESI's adjusted price of every type that has one.
 func (p *planner) adjustedPrices(ctx context.Context) (map[int64]float64, error) {
 	if p.adjusted != nil {
 		return p.adjusted, nil
 	}
-	raw, err := trade.Prices(ctx, p.openPublicESI())
+	raw, err := trade.Prices(ctx, p.openPublic())
 	if err != nil {
 		return nil, fmt.Errorf("adjusted prices: %w", err)
 	}
@@ -209,7 +343,7 @@ func (p *planner) adjustedPrices(ctx context.Context) (map[int64]float64, error)
 // costIndex returns a system's cost index for an activity.
 func (p *planner) costIndex(ctx context.Context, systemID int64, activity string) (float64, error) {
 	if p.indices == nil {
-		raw, err := build.ListIndustrySystems(ctx, p.openPublicESI())
+		raw, err := ListIndustrySystems(ctx, p.openPublic())
 		if err != nil {
 			return 0, fmt.Errorf("cost indices: %w", err)
 		}
@@ -227,30 +361,20 @@ func (p *planner) costIndex(ctx context.Context, systemID int64, activity string
 	return p.indices[systemID][activity], nil
 }
 
-// implantRefiningBonus is the character's reprocessing implant bonus (0–1).
-func (p *planner) implantRefiningBonus(ctx context.Context, characterID int32) (float64, string, error) {
-	client, err := p.esi(ctx, characterID)
-	if err != nil {
-		return 0, "", fmt.Errorf("implants: %w", err)
-	}
-	ids, err := clone.ReadImplants(ctx, client)
-	if err != nil {
-		return 0, "", fmt.Errorf("implants of %d: %w", characterID, err)
-	}
-	best, name := 0.0, ""
-	for _, id := range ids {
-		attrs, err := p.sde.TypeAttributes(ctx, p.ua(), id)
+// builders turns characters into industry.Builders, in the order given: their
+// job slots, time multipliers and skills.
+func (p *planner) builders(ctx context.Context, characterIDs []int32) ([]industry.Builder, error) {
+	var out []industry.Builder
+	for _, id := range characterIDs {
+		b, err := p.builder(ctx, id, p.characterName(id))
 		if err != nil {
-			return 0, "", err
+			return nil, err
 		}
-		if v := attrs[attrImplantRefiningBonus] / 100; v > best {
-			best, name = v, p.typeName(ctx, id)
-		}
+		out = append(out, b)
 	}
-	return best, name, nil
+	return out, nil
 }
 
-// builder turns a character into an industry.Builder.
 func (p *planner) builder(ctx context.Context, characterID int32, name string) (industry.Builder, error) {
 	s, err := p.skills(ctx, characterID)
 	if err != nil {
@@ -269,6 +393,18 @@ func (p *planner) builder(ctx context.Context, characterID int32, name string) (
 		},
 		Skills: s,
 	}, nil
+}
+
+func (p *planner) characterName(id int32) string {
+	cfg, err := p.store.Load()
+	if err == nil {
+		for _, c := range cfg.Characters {
+			if c.ID == id {
+				return c.Name
+			}
+		}
+	}
+	return fmt.Sprintf("character %d", id)
 }
 
 func boolInt(b bool) int {

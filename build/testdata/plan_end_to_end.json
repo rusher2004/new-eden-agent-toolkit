@@ -1,0 +1,447 @@
+{
+  "assumptions": [
+    "prices walk the live Jita IV - Moon 4 - Caldari Navy Assembly Plant sell order books for the full quantity",
+    "material quantities use the game's per-job rounding with your copies' ME and the facility's SDE bonuses",
+    "job fees use the system cost index, structure bonus, facility tax and 4% SCC surcharge, or the profile's calibrated rate",
+    "freight is 220 ISK/m³ (one round trip's fuel ÷ the hold)"
+  ],
+  "cargoM3": 11775.38,
+  "cost": [
+    {
+      "detail": "2 items",
+      "isk": 24359964,
+      "item": "Purchases at Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+      "m3": 585.4
+    },
+    {
+      "detail": "reprocessed at Home Tatara",
+      "isk": 17400000,
+      "item": "Compressed ore",
+      "m3": 435
+    },
+    {
+      "isk": 30934383,
+      "item": "Minerals bought refined",
+      "m3": 10754.98
+    },
+    {
+      "detail": "1 jobs",
+      "isk": 31215345.6,
+      "item": "Job fees"
+    },
+    {
+      "detail": "1 round trips × 59025 Hydrogen Isotopes",
+      "isk": 34824750,
+      "item": "Fuel",
+      "m3": 1770.75
+    }
+  ],
+  "decisions": [
+    {
+      "built": 10,
+      "decision": "build",
+      "demand": 10,
+      "name": "Capital Siege Array",
+      "reason": "the product being planned"
+    },
+    {
+      "bought": 236868,
+      "decision": "buy",
+      "demand": 236868,
+      "name": "Tritanium",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 864248,
+      "decision": "buy",
+      "demand": 864248,
+      "name": "Pyerite",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 243270,
+      "decision": "buy",
+      "demand": 243270,
+      "name": "Mexallon",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 64019,
+      "decision": "buy",
+      "demand": 64019,
+      "name": "Isogen",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 6402,
+      "decision": "buy",
+      "demand": 6402,
+      "name": "Nocxium",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 3329,
+      "decision": "buy",
+      "demand": 3329,
+      "name": "Zydrine",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 1605,
+      "decision": "buy",
+      "demand": 1605,
+      "name": "Megacyte",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 10,
+      "decision": "buy",
+      "demand": 10,
+      "name": "Wetware Mainframe",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 854,
+      "decision": "buy",
+      "demand": 854,
+      "name": "Reinforced Carbon Fiber",
+      "reason": "no owned blueprint"
+    }
+  ],
+  "haul": {
+    "freightPerM3": 219.853219697,
+    "fuelCostPerTrip": 34824750,
+    "fuelM3PerTrip": 1770.75,
+    "fuelName": "Hydrogen Isotopes",
+    "fuelPerTrip": 59025,
+    "loads": [
+      {
+        "byDest": {
+          "Home Sotiyo": 11340.38,
+          "Home Tatara": 435
+        },
+        "cargoValue": 72694347,
+        "items": [
+          {
+            "dest": "Home Sotiyo",
+            "m3": 16.05,
+            "name": "Megacyte",
+            "quantity": 1605,
+            "typeId": 40
+          },
+          {
+            "dest": "Home Sotiyo",
+            "m3": 1231.74,
+            "name": "Mexallon",
+            "quantity": 123174,
+            "typeId": 36
+          },
+          {
+            "dest": "Home Sotiyo",
+            "m3": 64.02,
+            "name": "Nocxium",
+            "quantity": 6402,
+            "typeId": 38
+          },
+          {
+            "dest": "Home Sotiyo",
+            "m3": 7041.2,
+            "name": "Pyerite",
+            "quantity": 704120,
+            "typeId": 35
+          },
+          {
+            "dest": "Home Sotiyo",
+            "m3": 85.4,
+            "name": "Reinforced Carbon Fiber",
+            "quantity": 854,
+            "typeId": 57457
+          },
+          {
+            "dest": "Home Sotiyo",
+            "m3": 2368.68,
+            "name": "Tritanium",
+            "quantity": 236868,
+            "typeId": 34
+          },
+          {
+            "dest": "Home Sotiyo",
+            "m3": 500,
+            "name": "Wetware Mainframe",
+            "quantity": 10,
+            "typeId": 2876
+          },
+          {
+            "dest": "Home Sotiyo",
+            "m3": 33.29,
+            "name": "Zydrine",
+            "quantity": 3329,
+            "typeId": 39
+          },
+          {
+            "dest": "Home Tatara",
+            "m3": 435,
+            "name": "Compressed Gneiss IV-Grade",
+            "quantity": 8700,
+            "typeId": 62555
+          }
+        ],
+        "m3": 11775.38,
+        "multibuy": "Megacyte\t1605\nMexallon\t123174\nNocxium\t6402\nPyerite\t704120\nReinforced Carbon Fiber\t854\nTritanium\t236868\nWetware Mainframe\t10\nZydrine\t3329\nCompressed Gneiss IV-Grade\t8700\nHydrogen Isotopes\t59025",
+        "number": 1
+      }
+    ],
+    "notes": [
+      "no return route found: plan route: no route from PF-QHK to Jita with these preferences and a 10.0 LY range"
+    ],
+    "outboundRoute": {
+      "dotlanLinks": [
+        {
+          "label": "Jumps: Jita → PF-QHK",
+          "url": "https://evemaps.dotlan.net/jump/Nomad,554/Jita:Hakonen:NL6V-7:PF-QHK"
+        }
+      ],
+      "fatigueMinutes": 48.7193715099,
+      "fuel": 59025,
+      "gates": 0,
+      "highsecGates": 0,
+      "jumps": 3,
+      "label": "Your route",
+      "legs": [
+        {
+          "From": 30000142,
+          "FromName": "Jita",
+          "Kind": "jump",
+          "To": 30001448,
+          "ToName": "Hakonen",
+          "cooldownMinutes": 1.71001356556,
+          "fatigueAfterMinutes": 17.1001356556,
+          "fromSecurity": {
+            "band": "highsec",
+            "color": "#399AEB",
+            "display": "0.9",
+            "status": 0.945913
+          },
+          "fuel": 17466,
+          "ly": 7.10013565558,
+          "toSecurity": {
+            "band": "lowsec",
+            "color": "#CE440F",
+            "display": "0.3",
+            "status": 0.296379
+          }
+        },
+        {
+          "From": 30001448,
+          "FromName": "Hakonen",
+          "Kind": "jump",
+          "To": 30000855,
+          "ToName": "NL6V-7",
+          "cooldownMinutes": 1.71318165681,
+          "fatigueAfterMinutes": 26.3660748607,
+          "fromSecurity": {
+            "band": "lowsec",
+            "color": "#CE440F",
+            "display": "0.3",
+            "status": 0.296379
+          },
+          "fuel": 17544,
+          "ly": 7.1318165681,
+          "toSecurity": {
+            "band": "nullsec",
+            "color": "#8D3163",
+            "display": "-0.3",
+            "status": -0.255748
+          }
+        },
+        {
+          "From": 30000855,
+          "FromName": "NL6V-7",
+          "Kind": "jump",
+          "To": 30001324,
+          "ToName": "PF-QHK",
+          "cooldownMinutes": 2.46528932039,
+          "fatigueAfterMinutes": 48.7193715099,
+          "fromSecurity": {
+            "band": "nullsec",
+            "color": "#8D3163",
+            "display": "-0.3",
+            "status": -0.255748
+          },
+          "fuel": 24015,
+          "ly": 9.76213140868,
+          "toSecurity": {
+            "band": "nullsec",
+            "color": "#8D3163",
+            "display": "-0.1",
+            "status": -0.134402
+          }
+        }
+      ],
+      "ly": 23.9940836324,
+      "systems": [
+        30000142,
+        30001448,
+        30000855,
+        30001324
+      ]
+    },
+    "totalM3": 11775.38
+  },
+  "jobs": [
+    {
+      "activity": "manufacturing",
+      "copiesUsed": 1,
+      "fees": 31215345.6,
+      "jobs": 1,
+      "longestJobHours": 10.1626311111,
+      "output": 10,
+      "outputM3": 20000,
+      "product": "Capital Siege Array",
+      "runs": 10
+    }
+  ],
+  "multibuy": "Wetware Mainframe\t10\nReinforced Carbon Fiber\t854\nCompressed Gneiss IV-Grade\t8700\nTritanium\t236868\nPyerite\t704120\nMexallon\t123174\nNocxium\t6402\nZydrine\t3329\nMegacyte\t1605",
+  "oreMix": {
+    "byproducts": null,
+    "freightCost": 2460153.13134,
+    "fromOre": [
+      {
+        "quantity": 160128,
+        "typeId": 35
+      },
+      {
+        "quantity": 120096,
+        "typeId": 36
+      },
+      {
+        "quantity": 64019,
+        "typeId": 37
+      }
+    ],
+    "minerals": [
+      {
+        "cost": 947472,
+        "m3": 2368.68,
+        "name": "Tritanium",
+        "quantity": 236868,
+        "typeId": 34
+      },
+      {
+        "cost": 11265920,
+        "m3": 7041.2,
+        "name": "Pyerite",
+        "quantity": 704120,
+        "typeId": 35
+      },
+      {
+        "cost": 6774570,
+        "m3": 1231.74,
+        "name": "Mexallon",
+        "quantity": 123174,
+        "typeId": 36
+      },
+      {
+        "cost": 4993560,
+        "m3": 64.02,
+        "name": "Nocxium",
+        "quantity": 6402,
+        "typeId": 38
+      },
+      {
+        "cost": 3591991,
+        "m3": 33.29,
+        "name": "Zydrine",
+        "quantity": 3329,
+        "typeId": 39
+      },
+      {
+        "cost": 3360870,
+        "m3": 16.05,
+        "name": "Megacyte",
+        "quantity": 1605,
+        "typeId": 40
+      }
+    ],
+    "multibuy": "Compressed Gneiss IV-Grade\t8700\nTritanium\t236868\nPyerite\t704120\nMexallon\t123174\nNocxium\t6402\nZydrine\t3329\nMegacyte\t1605",
+    "names": [
+      {
+        "name": "Pyerite",
+        "typeId": 35
+      },
+      {
+        "name": "Mexallon",
+        "typeId": 36
+      },
+      {
+        "name": "Isogen",
+        "typeId": 37
+      }
+    ],
+    "ores": [
+      {
+        "cost": 17400000,
+        "m3": 435,
+        "name": "Compressed Gneiss IV-Grade",
+        "quantity": 8700,
+        "typeId": 62555,
+        "yields": [
+          {
+            "quantity": 160128,
+            "typeId": 35
+          },
+          {
+            "quantity": 120096,
+            "typeId": 36
+          },
+          {
+            "quantity": 64051,
+            "typeId": 37
+          }
+        ]
+      }
+    ],
+    "refinedM3": 3442.43,
+    "surplus": [
+      {
+        "quantity": 32,
+        "typeId": 37
+      }
+    ],
+    "totalCost": 48334383,
+    "totalM3": 11189.98,
+    "yieldBasis": "yields per ore at Home Tatara by character 90000001, after 1.00% reprocessing tax"
+  },
+  "perUnit": 13873444.26,
+  "product": "Capital Siege Array",
+  "refinedMineralsToShuttleM3": 3442.43,
+  "schedule": {
+    "finalHours": 10.1626311111,
+    "intermediateHours": 0,
+    "slotDays": 0.423442962963
+  },
+  "shopping": [
+    {
+      "averagePrice": 2140000,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 2140000,
+      "m3": 500,
+      "name": "Wetware Mainframe",
+      "quantity": 10,
+      "total": 21400000,
+      "typeId": 2876
+    },
+    {
+      "averagePrice": 3466,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 3466,
+      "m3": 85.4,
+      "name": "Reinforced Carbon Fiber",
+      "quantity": 854,
+      "total": 2959964,
+      "typeId": 57457
+    }
+  ],
+  "totalCost": 138734442.6,
+  "units": 10
+}

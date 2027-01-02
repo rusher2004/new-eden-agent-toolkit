@@ -14,9 +14,19 @@ import (
 
 	"github.com/rusher2004/new-eden-agent-toolkit/analytics"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 )
+
+// NewMCPServer builds neat's MCP server with every operation (Operations)
+// registered as a tool. sdeStore may be nil: every sde.Store method is
+// nil-safe, so name enrichment and the Universe tools fall through to ESI.
+func NewMCPServer(version, clientID string, store *config.Store, sdeStore *sde.Store) *mcpsdk.Server {
+	server := mcp.NewServer(version)
+	mcp.Register(server, Operations(toolDeps{userAgent: sso.UserAgent(version), store: store, sde: sdeStore, clientID: clientID}))
+	return server
+}
 
 func mcpCommand(version, clientID, aptabaseAppKey string, analyticsDebug bool) *cli.Command {
 	return &cli.Command{

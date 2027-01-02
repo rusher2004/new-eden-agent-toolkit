@@ -1,0 +1,58 @@
+{
+  "byproducts": null,
+  "freightCost": 0,
+  "fromOre": [
+    {
+      "quantity": 100000,
+      "typeId": 35
+    }
+  ],
+  "minerals": [
+    {
+      "cost": 4000,
+      "m3": 10,
+      "name": "Tritanium",
+      "quantity": 1000,
+      "typeId": 34
+    },
+    {
+      "cost": 1100000,
+      "m3": 200,
+      "name": "Mexallon",
+      "quantity": 20000,
+      "typeId": 36
+    }
+  ],
+  "multibuy": "Compressed Moon Ore\t3100\nTritanium\t1000\nMexallon\t20000",
+  "names": [
+    {
+      "name": "Pyerite",
+      "typeId": 35
+    }
+  ],
+  "ores": [
+    {
+      "cost": 3100,
+      "m3": 310,
+      "name": "Compressed Moon Ore",
+      "quantity": 3100,
+      "typeId": 57453,
+      "yields": [
+        {
+          "quantity": 103199,
+          "typeId": 35
+        }
+      ]
+    }
+  ],
+  "refinedM3": 1000,
+  "surplus": [
+    {
+      "quantity": 3199,
+      "typeId": 35
+    }
+  ],
+  "totalCost": 1107100,
+  "totalM3": 520,
+  "yieldBasis": "yields per ore at Home Tatara by character 90000001 with Zainou 'Beancounter' Reprocessing RX-804, after 1.00% reprocessing tax"
+}

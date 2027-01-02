@@ -78,7 +78,7 @@ func (s *Store) Star(ctx context.Context, userAgent string, id int64) (Star, boo
 	return out, true, nil
 }
 
-// PutStar stores st in the overlay, keyed by st.ID -- used by mcp/'s
+// PutStar stores st in the overlay, keyed by st.ID -- used by universe/'s
 // read-through fallback.
 func (s *Store) PutStar(st Star) error {
 	if s == nil {

@@ -1,0 +1,274 @@
+{
+  "assumptions": [
+    "prices walk the live Jita IV - Moon 4 - Caldari Navy Assembly Plant sell order books for the full quantity",
+    "material quantities use the game's per-job rounding with your copies' ME and the facility's SDE bonuses",
+    "job fees use the system cost index, structure bonus, facility tax and 4% SCC surcharge, or the profile's calibrated rate"
+  ],
+  "buildVsBuy": [
+    {
+      "buildM3": 160.2,
+      "buildPerUnit": 467.165,
+      "buyM3": 40,
+      "buyPerUnit": 3466,
+      "name": "Reinforced Carbon Fiber",
+      "recommend": "build",
+      "savedByBuilding": 1199534,
+      "typeId": 57457,
+      "units": 400
+    }
+  ],
+  "cargoM3": 0,
+  "cost": [
+    {
+      "detail": "11 items",
+      "isk": 30036936,
+      "item": "Purchases at Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+      "m3": 6039.19
+    },
+    {
+      "detail": "2 jobs",
+      "isk": 12512604.24,
+      "item": "Job fees"
+    }
+  ],
+  "decisions": [
+    {
+      "built": 4,
+      "decision": "build",
+      "demand": 4,
+      "name": "Capital Siege Array",
+      "reason": "the product being planned"
+    },
+    {
+      "bought": 94748,
+      "decision": "buy",
+      "demand": 94748,
+      "name": "Tritanium",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 345700,
+      "decision": "buy",
+      "demand": 345700,
+      "name": "Pyerite",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 97308,
+      "decision": "buy",
+      "demand": 97308,
+      "name": "Mexallon",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 25608,
+      "decision": "buy",
+      "demand": 25608,
+      "name": "Isogen",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 2561,
+      "decision": "buy",
+      "demand": 2561,
+      "name": "Nocxium",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 1332,
+      "decision": "buy",
+      "demand": 1332,
+      "name": "Zydrine",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 642,
+      "decision": "buy",
+      "demand": 642,
+      "name": "Megacyte",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 4,
+      "decision": "buy",
+      "demand": 4,
+      "name": "Wetware Mainframe",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "built": 400,
+      "decision": "build",
+      "demand": 342,
+      "name": "Reinforced Carbon Fiber",
+      "reason": "you own blueprints for it",
+      "surplus": 58
+    },
+    {
+      "bought": 400,
+      "decision": "buy",
+      "demand": 400,
+      "name": "Carbon Fiber",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 2,
+      "decision": "buy",
+      "demand": 2,
+      "name": "Oxy-Organic Solvents",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 400,
+      "decision": "buy",
+      "demand": 400,
+      "name": "Thermosetting Polymer",
+      "reason": "raw material or not buildable"
+    }
+  ],
+  "jobs": [
+    {
+      "activity": "manufacturing",
+      "copiesUsed": 1,
+      "fees": 12486138.24,
+      "jobs": 1,
+      "longestJobHours": 4.06505244444,
+      "output": 4,
+      "outputM3": 8000,
+      "product": "Capital Siege Array",
+      "runs": 4
+    },
+    {
+      "activity": "reaction",
+      "copiesUsed": 1,
+      "fees": 26466,
+      "jobs": 1,
+      "longestJobHours": 3.78,
+      "output": 400,
+      "outputM3": 40,
+      "product": "Reinforced Carbon Fiber",
+      "runs": 2
+    }
+  ],
+  "multibuy": "Tritanium\t94748\nPyerite\t345700\nMexallon\t97308\nIsogen\t25608\nNocxium\t2561\nZydrine\t1332\nMegacyte\t642\nWetware Mainframe\t4\nCarbon Fiber\t400\nOxy-Organic Solvents\t2\nThermosetting Polymer\t400",
+  "perUnit": 10637385.06,
+  "product": "Capital Siege Array",
+  "schedule": {
+    "finalHours": 4.06505244444,
+    "intermediateHours": 3.78,
+    "slotDays": 0.326877185185
+  },
+  "shopping": [
+    {
+      "averagePrice": 4,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 4,
+      "m3": 947.48,
+      "name": "Tritanium",
+      "quantity": 94748,
+      "total": 378992,
+      "typeId": 34
+    },
+    {
+      "averagePrice": 16,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 16,
+      "m3": 3457,
+      "name": "Pyerite",
+      "quantity": 345700,
+      "total": 5531200,
+      "typeId": 35
+    },
+    {
+      "averagePrice": 55,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 55,
+      "m3": 973.08,
+      "name": "Mexallon",
+      "quantity": 97308,
+      "total": 5351940,
+      "typeId": 36
+    },
+    {
+      "averagePrice": 206,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 206,
+      "m3": 256.08,
+      "name": "Isogen",
+      "quantity": 25608,
+      "total": 5275248,
+      "typeId": 37
+    },
+    {
+      "averagePrice": 780,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 780,
+      "m3": 25.61,
+      "name": "Nocxium",
+      "quantity": 2561,
+      "total": 1997580,
+      "typeId": 38
+    },
+    {
+      "averagePrice": 1079,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 1079,
+      "m3": 13.32,
+      "name": "Zydrine",
+      "quantity": 1332,
+      "total": 1437228,
+      "typeId": 39
+    },
+    {
+      "averagePrice": 2094,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 2094,
+      "m3": 6.42,
+      "name": "Megacyte",
+      "quantity": 642,
+      "total": 1344348,
+      "typeId": 40
+    },
+    {
+      "averagePrice": 2140000,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 2140000,
+      "m3": 200,
+      "name": "Wetware Mainframe",
+      "quantity": 4,
+      "total": 8560000,
+      "typeId": 2876
+    },
+    {
+      "averagePrice": 100,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 100,
+      "m3": 80,
+      "name": "Carbon Fiber",
+      "quantity": 400,
+      "total": 40000,
+      "typeId": 57453
+    },
+    {
+      "averagePrice": 200,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 200,
+      "m3": 0.2,
+      "name": "Oxy-Organic Solvents",
+      "quantity": 2,
+      "total": 400,
+      "typeId": 57454
+    },
+    {
+      "averagePrice": 300,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 300,
+      "m3": 80,
+      "name": "Thermosetting Polymer",
+      "quantity": 400,
+      "total": 120000,
+      "typeId": 57455
+    }
+  ],
+  "totalCost": 42549540.24,
+  "units": 4
+}

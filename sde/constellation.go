@@ -65,7 +65,7 @@ func (s *Store) Constellation(ctx context.Context, userAgent string, id int64) (
 	}, true, nil
 }
 
-// PutConstellation stores c in the overlay, keyed by c.ID -- used by mcp/'s
+// PutConstellation stores c in the overlay, keyed by c.ID -- used by universe/'s
 // read-through fallback.
 func (s *Store) PutConstellation(c Constellation) error {
 	if s == nil {

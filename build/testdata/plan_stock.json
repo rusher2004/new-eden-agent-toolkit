@@ -1,0 +1,224 @@
+{
+  "assumptions": [
+    "prices walk the live Jita IV - Moon 4 - Caldari Navy Assembly Plant sell order books for the full quantity",
+    "material quantities use the game's per-job rounding with your copies' ME and the facility's SDE bonuses",
+    "job fees use the system cost index, structure bonus, facility tax and 4% SCC surcharge, or the profile's calibrated rate"
+  ],
+  "cargoM3": 0,
+  "cost": [
+    {
+      "detail": "9 items",
+      "isk": 7768126,
+      "item": "Purchases at Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+      "m3": 1476.81
+    },
+    {
+      "detail": "1 jobs",
+      "isk": 3121534.56,
+      "item": "Job fees"
+    }
+  ],
+  "decisions": [
+    {
+      "built": 1,
+      "decision": "build",
+      "demand": 1,
+      "name": "Capital Siege Array",
+      "reason": "the product being planned"
+    },
+    {
+      "bought": 23540,
+      "decision": "buy",
+      "demand": 23687,
+      "fromStock": 147,
+      "name": "Tritanium",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 86417,
+      "decision": "buy",
+      "demand": 86425,
+      "fromStock": 8,
+      "name": "Pyerite",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 24327,
+      "decision": "buy",
+      "demand": 24327,
+      "name": "Mexallon",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 6402,
+      "decision": "buy",
+      "demand": 6402,
+      "name": "Isogen",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 641,
+      "decision": "buy",
+      "demand": 641,
+      "name": "Nocxium",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 333,
+      "decision": "buy",
+      "demand": 333,
+      "name": "Zydrine",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 161,
+      "decision": "buy",
+      "demand": 161,
+      "name": "Megacyte",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 1,
+      "decision": "buy",
+      "demand": 1,
+      "name": "Wetware Mainframe",
+      "reason": "raw material or not buildable"
+    },
+    {
+      "bought": 86,
+      "decision": "buy",
+      "demand": 86,
+      "name": "Reinforced Carbon Fiber",
+      "reason": "no owned blueprint"
+    }
+  ],
+  "jobs": [
+    {
+      "activity": "manufacturing",
+      "copiesUsed": 1,
+      "fees": 3121534.56,
+      "jobs": 1,
+      "longestJobHours": 1.01626311111,
+      "output": 1,
+      "outputM3": 2000,
+      "product": "Capital Siege Array",
+      "runs": 1
+    }
+  ],
+  "multibuy": "Tritanium\t23540\nPyerite\t86417\nMexallon\t24327\nIsogen\t6402\nNocxium\t641\nZydrine\t333\nMegacyte\t161\nWetware Mainframe\t1\nReinforced Carbon Fiber\t86",
+  "perUnit": 10889660.56,
+  "product": "Capital Siege Array",
+  "schedule": {
+    "finalHours": 1.01626311111,
+    "intermediateHours": 0,
+    "slotDays": 0.0423442962963
+  },
+  "shopping": [
+    {
+      "averagePrice": 4,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 4,
+      "m3": 235.4,
+      "name": "Tritanium",
+      "quantity": 23540,
+      "total": 94160,
+      "typeId": 34
+    },
+    {
+      "averagePrice": 16,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 16,
+      "m3": 864.17,
+      "name": "Pyerite",
+      "quantity": 86417,
+      "total": 1382672,
+      "typeId": 35
+    },
+    {
+      "averagePrice": 55,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 55,
+      "m3": 243.27,
+      "name": "Mexallon",
+      "quantity": 24327,
+      "total": 1337985,
+      "typeId": 36
+    },
+    {
+      "averagePrice": 206,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 206,
+      "m3": 64.02,
+      "name": "Isogen",
+      "quantity": 6402,
+      "total": 1318812,
+      "typeId": 37
+    },
+    {
+      "averagePrice": 780,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 780,
+      "m3": 6.41,
+      "name": "Nocxium",
+      "quantity": 641,
+      "total": 499980,
+      "typeId": 38
+    },
+    {
+      "averagePrice": 1079,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 1079,
+      "m3": 3.33,
+      "name": "Zydrine",
+      "quantity": 333,
+      "total": 359307,
+      "typeId": 39
+    },
+    {
+      "averagePrice": 2094,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 2094,
+      "m3": 1.61,
+      "name": "Megacyte",
+      "quantity": 161,
+      "total": 337134,
+      "typeId": 40
+    },
+    {
+      "averagePrice": 2140000,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 2140000,
+      "m3": 50,
+      "name": "Wetware Mainframe",
+      "quantity": 1,
+      "total": 2140000,
+      "typeId": 2876
+    },
+    {
+      "averagePrice": 3466,
+      "depthAtHub": 1000000000,
+      "lowestPrice": 3466,
+      "m3": 8.6,
+      "name": "Reinforced Carbon Fiber",
+      "quantity": 86,
+      "total": 298076,
+      "typeId": 57457
+    }
+  ],
+  "stockUsed": [
+    {
+      "m3": 1.47,
+      "name": "Tritanium",
+      "quantity": 147,
+      "value": 588
+    },
+    {
+      "m3": 0.08,
+      "name": "Pyerite",
+      "quantity": 8,
+      "value": 128
+    }
+  ],
+  "totalCost": 10889660.56,
+  "units": 1
+}

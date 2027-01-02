@@ -95,6 +95,20 @@ func (s *Store) Path() string {
 	return s.path
 }
 
+// SavePlan writes a build plan to a file of this name in plans/, beside
+// config.json, and returns its path.
+func (s *Store) SavePlan(name string, data []byte) (string, error) {
+	dir := s.file("plans")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create plans directory: %w", err)
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return "", fmt.Errorf("write plan: %w", err)
+	}
+	return path, nil
+}
+
 func (s *Store) file(name string) string { return filepath.Join(filepath.Dir(s.path), name) }
 
 func (s *Store) characters() yamlList[Character] {

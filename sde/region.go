@@ -53,7 +53,7 @@ func (s *Store) Region(ctx context.Context, userAgent string, id int64) (Region,
 	return Region{ID: id, Name: name.String, ConstellationIDs: constellationIDs}, true, nil
 }
 
-// PutRegion stores r in the overlay, keyed by r.ID -- used by mcp/'s
+// PutRegion stores r in the overlay, keyed by r.ID -- used by universe/'s
 // read-through fallback to cache a region fetched live from ESI. Unlike a
 // sqlite-served Region, an overlaid one may carry a non-nil Description --
 // see Region's doc comment.

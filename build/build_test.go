@@ -14,7 +14,9 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/build"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 )
 
 // fakeStore is an in-memory config store. Update applies the change to a copy
@@ -64,9 +66,10 @@ func (f fakeNames) StationNames(_ context.Context, ids []int64) map[int64]string
 	return pick(f.stations, ids)
 }
 
-// fakeESI fakes every ESI call the operations make and records the
-// arguments.
+// fakeESI fakes the ESI calls the listing operations make and records the
+// arguments. The embedded nil client stands for the calls they never make.
 type fakeESI struct {
+	*esi.Client
 	charJobs   []esiapi.CharactersCharacterIdIndustryJobsGetInner
 	corpJobs   []esiapi.CorporationsCorporationIdIndustryJobsGetInner
 	charBps    []esiapi.CharactersCharacterIdBlueprintsGetInner
@@ -113,7 +116,7 @@ func newService(fake *fakeESI, store *fakeStore, names fakeNames) *build.Service
 	return build.New(func(_ context.Context, id int32) (*fakeESI, error) {
 		fake.openedFor = append(fake.openedFor, id)
 		return fake, nil
-	}, func() *fakeESI { return fake }, store, names, names)
+	}, func() *fakeESI { return fake }, store, names, names, (*sde.Store)(nil), (*fakePlans)(nil), "test-agent")
 }
 
 // run calls the named operation the way an adapter does: decode the JSON
@@ -148,6 +151,10 @@ func TestOperations_NamesAndKinds(t *testing.T) {
 		"list_character_blueprints": operation.Read, "list_corporation_blueprints": operation.Read,
 		"list_industry_facilities": operation.Read, "list_industry_systems": operation.Read,
 		"list_facility_profiles": operation.Read, "delete_facility_profile": operation.Write,
+		"save_facility_profile": operation.Write, "describe_facility": operation.Read, "calibrate_facility_profile": operation.Write,
+		"check_build_skills": operation.Read, "estimate_job_cost": operation.Read, "estimate_research": operation.Read,
+		"estimate_invention": operation.Read, "estimate_reprocessing_yield": operation.Read,
+		"find_owned_blueprints": operation.Read, "check_material_stock": operation.Read, "solve_ore_mix": operation.Read, "plan_build": operation.Write,
 	}
 	got := map[string]operation.Kind{}
 	for _, op := range newService(&fakeESI{}, &fakeStore{}, fakeNames{}).Operations() {
@@ -328,7 +335,7 @@ func TestFacilities_PinsFullOutputWithNamesAndNeedsNoCharacter(t *testing.T) {
 	svc := build.New(func(context.Context, int32) (*fakeESI, error) {
 		t.Error("a public operation opened a character's client")
 		return fake, nil
-	}, func() *fakeESI { return fake }, store, names, names)
+	}, func() *fakeESI { return fake }, store, names, names, (*sde.Store)(nil), (*fakePlans)(nil), "test-agent")
 	got, err := run(t, svc, "list_industry_facilities", `{}`)
 	if err != nil {
 		t.Fatalf("returned error: %v", err)
@@ -352,7 +359,7 @@ func TestSystems_PinsFullOutputWithNamesAndNeedsNoCharacter(t *testing.T) {
 	svc := build.New(func(context.Context, int32) (*fakeESI, error) {
 		t.Error("a public operation opened a character's client")
 		return fake, nil
-	}, func() *fakeESI { return fake }, &fakeStore{}, names, names)
+	}, func() *fakeESI { return fake }, &fakeStore{}, names, names, (*sde.Store)(nil), (*fakePlans)(nil), "test-agent")
 	got, err := run(t, svc, "list_industry_systems", `{}`)
 	if err != nil {
 		t.Fatalf("returned error: %v", err)
@@ -514,7 +521,7 @@ func TestOperations_OpenErrorIsWrapped(t *testing.T) {
 	wantErr := errors.New("no refresh token")
 	store := &fakeStore{cfg: config.Config{Characters: []config.Character{{ID: 7}}}}
 	svc := build.New(func(context.Context, int32) (*fakeESI, error) { return nil, wantErr },
-		func() *fakeESI { return &fakeESI{} }, store, fakeNames{}, fakeNames{})
+		func() *fakeESI { return &fakeESI{} }, store, fakeNames{}, fakeNames{}, (*sde.Store)(nil), (*fakePlans)(nil), "test-agent")
 	for _, tc := range errorCases {
 		t.Run(tc.tool, func(t *testing.T) {
 			_, err := run(t, svc, tc.tool, fmt.Sprintf(tc.input, 7))

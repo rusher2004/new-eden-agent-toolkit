@@ -26,9 +26,9 @@
 //	                        market).
 //	CLI_IMPORTS_DOMAIN      cli imports a module package other than operation.
 //
-// The matching rule for mcp (it may import domain packages) is deliberately not
-// enforced yet: mcp legitimately imports character and universe while areas
-// migrate to operations; a later plan enforces it.
+// The matching rule for mcp is not enforced: mcp is an adapter, like cli, and
+// needs no module package other than operation, but an import of a domain
+// package there is not reported.
 //
 // Imports are resolved against the module path in go.mod. Test files are
 // skipped.

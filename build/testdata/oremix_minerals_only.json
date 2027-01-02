@@ -1,0 +1,22 @@
+{
+  "byproducts": null,
+  "freightCost": 0,
+  "fromOre": null,
+  "minerals": [
+    {
+      "cost": 16000,
+      "m3": 10,
+      "name": "Pyerite",
+      "quantity": 1000,
+      "typeId": 35
+    }
+  ],
+  "multibuy": "Pyerite\t1000",
+  "names": null,
+  "ores": null,
+  "refinedM3": 0,
+  "surplus": null,
+  "totalCost": 16000,
+  "totalM3": 10,
+  "yieldBasis": "yields per ore at Jita by character 90000001, after 2.50% reprocessing tax"
+}

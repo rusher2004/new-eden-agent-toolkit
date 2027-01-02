@@ -53,7 +53,7 @@ func (s *Store) Group(ctx context.Context, userAgent string, id int64) (Group, b
 	return Group{ID: id, CategoryID: categoryID, Name: name.String, Published: published.Bool, TypeIDs: typeIDs}, true, nil
 }
 
-// PutGroup stores g in the overlay, keyed by g.ID -- used by mcp/'s
+// PutGroup stores g in the overlay, keyed by g.ID -- used by universe/'s
 // read-through fallback.
 func (s *Store) PutGroup(g Group) error {
 	if s == nil {

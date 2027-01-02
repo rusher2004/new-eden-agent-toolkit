@@ -69,7 +69,7 @@ func (s *Store) Graphic(ctx context.Context, userAgent string, id int64) (Graphi
 	return out, true, nil
 }
 
-// PutGraphic stores g in the overlay, keyed by g.ID -- used by mcp/'s
+// PutGraphic stores g in the overlay, keyed by g.ID -- used by universe/'s
 // read-through fallback.
 func (s *Store) PutGraphic(g Graphic) error {
 	if s == nil {
