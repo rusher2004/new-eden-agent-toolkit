@@ -79,7 +79,9 @@ func listTools(ctx context.Context, t *testing.T) (out []byte, err error) {
 }
 
 func TestMCPToolListMatchesGolden(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	got, err := listTools(context.Background(), t)
 	if err != nil {
 		t.Fatal(err)

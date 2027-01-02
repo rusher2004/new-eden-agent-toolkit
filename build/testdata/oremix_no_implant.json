@@ -1,0 +1,36 @@
+{
+  "byproducts": null,
+  "freightCost": 0,
+  "fromOre": null,
+  "minerals": [
+    {
+      "cost": 4000,
+      "m3": 10,
+      "name": "Tritanium",
+      "quantity": 1000,
+      "typeId": 34
+    },
+    {
+      "cost": 1600000,
+      "m3": 1000,
+      "name": "Pyerite",
+      "quantity": 100000,
+      "typeId": 35
+    },
+    {
+      "cost": 1100000,
+      "m3": 200,
+      "name": "Mexallon",
+      "quantity": 20000,
+      "typeId": 36
+    }
+  ],
+  "multibuy": "Tritanium\t1000\nPyerite\t100000\nMexallon\t20000",
+  "names": null,
+  "ores": null,
+  "refinedM3": 0,
+  "surplus": null,
+  "totalCost": 2704000,
+  "totalM3": 1210,
+  "yieldBasis": "yields per ore at Home Tatara by character 90000001, after 1.00% reprocessing tax"
+}

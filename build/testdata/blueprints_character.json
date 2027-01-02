@@ -1,0 +1,110 @@
+{
+  "blueprints": [
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "container": "Blueprints",
+      "inActiveJob": false,
+      "itemId": 1,
+      "locationFlag": "Unlocked",
+      "locationId": 500,
+      "me": 10,
+      "original": false,
+      "rootLocationId": 60003760,
+      "runs": 10,
+      "te": 20
+    },
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "container": "Blueprints",
+      "inActiveJob": true,
+      "itemId": 2,
+      "locationFlag": "Unlocked",
+      "locationId": 500,
+      "me": 9,
+      "original": false,
+      "rootLocationId": 60003760,
+      "runs": 5,
+      "te": 18
+    },
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "inActiveJob": false,
+      "itemId": 3,
+      "locationFlag": "Hangar",
+      "locationId": 60003760,
+      "me": 8,
+      "original": true,
+      "rootLocationId": 60003760,
+      "runs": -1,
+      "te": 16
+    },
+    {
+      "blueprintName": "Thrasher Blueprint",
+      "blueprintTypeId": 16243,
+      "inActiveJob": false,
+      "itemId": 4,
+      "locationFlag": "Cargo",
+      "locationId": 601,
+      "me": 0,
+      "original": true,
+      "rootLocationId": 1022167642188,
+      "runs": -1,
+      "te": 0
+    },
+    {
+      "blueprintName": "Thrasher Blueprint",
+      "blueprintTypeId": 16243,
+      "inActiveJob": false,
+      "itemId": 5,
+      "locationFlag": "Hangar",
+      "locationId": 999,
+      "me": 2,
+      "original": false,
+      "rootLocationId": 999,
+      "runs": 7,
+      "te": 4
+    },
+    {
+      "blueprintName": "",
+      "blueprintTypeId": 5,
+      "inActiveJob": false,
+      "itemId": 6,
+      "locationFlag": "Hangar",
+      "locationId": 60003760,
+      "me": 0,
+      "original": false,
+      "rootLocationId": 60003760,
+      "runs": 1,
+      "te": 0
+    }
+  ],
+  "groups": [
+    {
+      "blueprintName": "",
+      "blueprintTypeId": 5,
+      "copies": 1,
+      "freeRuns": 1,
+      "inActiveJobs": 0,
+      "originals": 0
+    },
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "copies": 2,
+      "freeRuns": 10,
+      "inActiveJobs": 1,
+      "originals": 1
+    },
+    {
+      "blueprintName": "Thrasher Blueprint",
+      "blueprintTypeId": 16243,
+      "copies": 1,
+      "freeRuns": 7,
+      "inActiveJobs": 0,
+      "originals": 1
+    }
+  ]
+}

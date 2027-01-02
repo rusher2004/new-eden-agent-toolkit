@@ -100,12 +100,12 @@ type FacilityView struct {
 
 // describeFacility resolves prof, and what it means for a product when
 // productTypeID isn't 0.
-func (p *Planner) describeFacility(ctx context.Context, prof config.FacilityProfile, productTypeID int64) (FacilityView, error) {
-	f, err := p.Facility(ctx, prof)
+func (p *planner) describeFacility(ctx context.Context, prof config.FacilityProfile, productTypeID int64) (FacilityView, error) {
+	f, err := p.facility(ctx, prof)
 	if err != nil {
 		return FacilityView{}, err
 	}
-	sys, err := p.System(ctx, prof.SystemID)
+	sys, err := p.routing.System(ctx, prof.SystemID)
 	if err != nil {
 		return FacilityView{}, err
 	}
@@ -118,13 +118,13 @@ func (p *Planner) describeFacility(ctx context.Context, prof config.FacilityProf
 		v.Modifiers = append(v.Modifiers, FacilityModifierView{Activity: m.Activity, Kind: m.Kind, Value: m.Value, Applies: applies, Source: m.Source})
 	}
 	if productTypeID != 0 {
-		b, err := p.TypeBasics(ctx, []int64{productTypeID})
+		b, err := p.typeBasics(ctx, []int64{productTypeID})
 		if err != nil {
 			return FacilityView{}, err
 		}
 		pb := b[productTypeID]
 		v.Product = pb.Name
-		r, ok, err := p.Recipe(ctx, productTypeID)
+		r, ok, err := p.recipe(ctx, productTypeID)
 		if err != nil {
 			return FacilityView{}, err
 		}
@@ -179,7 +179,7 @@ func (s *Service) SaveProfile(ctx context.Context, in SaveFacilityProfileInput) 
 		}
 		prof.SystemID = st.SystemID
 	} else {
-		ids, err := p.SystemIDs(ctx, []string{in.System})
+		ids, err := p.routing.SystemIDs(ctx, []string{in.System})
 		if err != nil {
 			return FacilityView{}, fmt.Errorf("save facility profile: %w", err)
 		}
@@ -214,7 +214,7 @@ func (s *Service) SaveProfile(ctx context.Context, in SaveFacilityProfileInput) 
 	if err != nil {
 		return FacilityView{}, err
 	}
-	if sys, err := p.System(ctx, prof.SystemID); err == nil {
+	if sys, err := p.routing.System(ctx, prof.SystemID); err == nil {
 		prof.SystemName = sys.Name
 	}
 	if _, err := s.store.Update(func(cfg *config.Config) error {
@@ -244,7 +244,7 @@ type DescribeFacilityInput struct {
 // they come to for a product if one is given.
 func (s *Service) DescribeProfile(ctx context.Context, in DescribeFacilityInput) (FacilityView, error) {
 	p := s.planner()
-	prof, err := p.FacilityProfile(in.Name)
+	prof, err := p.facilityProfile(in.Name)
 	if err != nil {
 		return FacilityView{}, err
 	}
@@ -285,10 +285,10 @@ type CalibrateFacilityProfileOutput struct {
 // and saves it on the named profile.
 func (s *Service) CalibrateProfile(ctx context.Context, in CalibrateFacilityProfileInput) (CalibrateFacilityProfileOutput, error) {
 	p := s.planner()
-	if err := p.RequireCharacter(in.CharacterID); err != nil {
+	if err := p.requireCharacter(in.CharacterID); err != nil {
 		return CalibrateFacilityProfileOutput{}, err
 	}
-	prof, err := p.FacilityProfile(in.Name)
+	prof, err := p.facilityProfile(in.Name)
 	if err != nil {
 		return CalibrateFacilityProfileOutput{}, err
 	}
@@ -307,7 +307,7 @@ func (s *Service) CalibrateProfile(ctx context.Context, in CalibrateFacilityProf
 	if !ok {
 		return CalibrateFacilityProfileOutput{}, fmt.Errorf("calibrate: blueprint %d has no activity %d", job.BlueprintTypeID, job.ActivityID)
 	}
-	prices, err := p.AdjustedPrices(ctx)
+	prices, err := p.adjustedPrices(ctx)
 	if err != nil {
 		return CalibrateFacilityProfileOutput{}, err
 	}
@@ -318,7 +318,7 @@ func (s *Service) CalibrateProfile(ctx context.Context, in CalibrateFacilityProf
 	eiv := industry.EstimatedItemValue(mats, prices, job.Runs)
 	rate := industry.CalibrateFeeRate(eiv, *job.Cost)
 	out := CalibrateFacilityProfileOutput{EstimatedValue: eiv, ChargedFee: *job.Cost, FeeRate: rate}
-	f, err := p.Facility(ctx, prof)
+	f, err := p.facility(ctx, prof)
 	if err != nil {
 		return CalibrateFacilityProfileOutput{}, err
 	}
@@ -326,7 +326,7 @@ func (s *Service) CalibrateProfile(ctx context.Context, in CalibrateFacilityProf
 	if job.ActivityID == sde.ActivityReactions {
 		activity = industry.ActReaction
 	}
-	ci, err := p.CostIndex(ctx, prof.SystemID, activity)
+	ci, err := p.costIndex(ctx, prof.SystemID, activity)
 	if err != nil {
 		return CalibrateFacilityProfileOutput{}, err
 	}

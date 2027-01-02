@@ -1,28 +1,29 @@
-package mcp
+package build
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
-	"time"
-
-	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/haul"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
+	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
 
+// --- plan_build ---
+
+// PlanBuildInput is plan_build's input.
 type PlanBuildInput struct {
-	CharacterID      int32             `json:"characterId" jsonschema:"logged-in character; with corporationId, one with roles to read corp blueprints, assets and jobs"`
+	CharacterID      int32             `json:"characterId" jsonschema:"logged-in character; with {{in plan_build.corporationId}}, one with roles to read corp blueprints, assets and jobs"`
 	CorporationID    int64             `json:"corporationId,omitempty" jsonschema:"use this corporation's blueprints, stock and jobs"`
 	Product          string            `json:"product" jsonschema:"what to build, e.g. Minokawa"`
 	BlueprintItemIDs []int64           `json:"blueprintItemIds,omitempty" jsonschema:"specific owned blueprints to run for the product; default every owned copy not in an active job"`
@@ -30,11 +31,11 @@ type PlanBuildInput struct {
 	Facility         string            `json:"facility" jsonschema:"facility profile for manufacturing"`
 	ReactionFacility string            `json:"reactionFacility,omitempty" jsonschema:"facility profile for reactions, if any are built"`
 	RefineFacility   string            `json:"refineFacility,omitempty" jsonschema:"facility profile where compressed ore is reprocessed"`
-	RefinerID        int32             `json:"refinerId,omitempty" jsonschema:"character who reprocesses; default characterId"`
-	BuilderIDs       []int32           `json:"builderIds,omitempty" jsonschema:"characters who install jobs; default characterId"`
+	RefinerID        int32             `json:"refinerId,omitempty" jsonschema:"character who reprocesses; default {{in plan_build.characterId}}"`
+	BuilderIDs       []int32           `json:"builderIds,omitempty" jsonschema:"characters who install jobs; default {{in plan_build.characterId}}"`
 	HaulProfile      string            `json:"haulProfile,omitempty" jsonschema:"haul profile for the trip from the hub; omit to skip hauling"`
 	Hub              string            `json:"hub,omitempty" jsonschema:"hub profile; default Jita 4-4"`
-	UseCompressedOre bool              `json:"useCompressedOre,omitempty" jsonschema:"buy compressed ore for minerals where it's cheaper (needs refineFacility)"`
+	UseCompressedOre bool              `json:"useCompressedOre,omitempty" jsonschema:"buy compressed ore for minerals where it's cheaper (needs {{in plan_build.refineFacility}})"`
 	UseImplant       *bool             `json:"useImplant,omitempty" jsonschema:"count the refiner's reprocessing implant (default true)"`
 	Decisions        map[string]string `json:"decisions,omitempty" jsonschema:"item name → build or buy, overriding the defaults"`
 	StockLocationID  int64             `json:"stockLocationId,omitempty" jsonschema:"station or structure whose stock to use; default the build facility's structure"`
@@ -43,6 +44,7 @@ type PlanBuildInput struct {
 	FreightPerM3     float64           `json:"freightPerM3,omitempty" jsonschema:"ISK per m³ when there's no haul profile"`
 }
 
+// CostLine is one part of what a plan costs.
 type CostLine struct {
 	Item   string  `json:"item"`
 	Detail string  `json:"detail,omitempty"`
@@ -50,6 +52,7 @@ type CostLine struct {
 	M3     float64 `json:"m3,omitempty"`
 }
 
+// DecisionLine is what the plan does about one item, and why.
 type DecisionLine struct {
 	Name      string `json:"name"`
 	Decision  string `json:"decision"`
@@ -61,11 +64,13 @@ type DecisionLine struct {
 	Surplus   int64  `json:"surplus,omitempty"`
 }
 
+// BuildBuyView compares building an intermediate with buying it.
 type BuildBuyView struct {
 	Name string `json:"name"`
 	industry.BuildBuy
 }
 
+// JobGroup is every job making one product.
 type JobGroup struct {
 	Product     string  `json:"product"`
 	Activity    string  `json:"activity"`
@@ -78,6 +83,7 @@ type JobGroup struct {
 	OutputM3    float64 `json:"outputM3"`
 }
 
+// StockUse is owned stock the plan uses, at hub prices.
 type StockUse struct {
 	Name     string  `json:"name"`
 	Quantity int64   `json:"quantity"`
@@ -85,6 +91,7 @@ type StockUse struct {
 	M3       float64 `json:"m3"`
 }
 
+// PlanBuildOutput is the whole plan.
 type PlanBuildOutput struct {
 	Product     string               `json:"product"`
 	Units       int64                `json:"units"`
@@ -107,6 +114,7 @@ type PlanBuildOutput struct {
 	PlanPath    string               `json:"planPath"`
 }
 
+// ScheduleSummary is how long the jobs take across the builders.
 type ScheduleSummary struct {
 	ComponentHours float64  `json:"intermediateHours" jsonschema:"wall-clock hours for all non-final jobs if slots are refilled as they free"`
 	FinalHours     float64  `json:"finalHours" jsonschema:"wall-clock hours for the final product's jobs"`
@@ -114,52 +122,43 @@ type ScheduleSummary struct {
 	Unassigned     []string `json:"unassigned,omitempty"`
 }
 
-// AddPlanBuild registers plan_build. openESI and openPublicESI build the ESI clients;
-// any client with the methods the planner and this tool call will do.
-func AddPlanBuild[C plannerClient, P plannerPublicClient](s *mcpsdk.Server, userAgent string, openESI func(ctx context.Context, characterID int32) (C, error), openPublicESI func() P, store plannerConfig, sdeStore plannerSDE) {
-	mcpsdk.AddTool(s, &mcpsdk.Tool{
-		Name:        "plan_build",
-		Description: "Plan building owned blueprints end to end: expand the build tree with your copies' ME and the facility's bonuses, net stock, price purchases on live order books, optionally buy compressed ore and refine it, compare building against buying every intermediate, price job fees, pack haul loads with fuel and dotlan route links, and estimate job time across builders. Returns cost, decisions, shopping and Multibuy lists, loads, jobs and assumptions, and saves the full plan under ~/.neat/plans/.",
-	}, planBuildHandler(userAgent, openESI, openPublicESI, store, sdeStore))
-}
-
-func planBuildHandler[C plannerClient, P plannerPublicClient](userAgent string, openESI func(ctx context.Context, characterID int32) (C, error), openPublicESI func() P, store plannerConfig, sdeStore plannerSDE) mcpsdk.ToolHandlerFor[PlanBuildInput, PlanBuildOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in PlanBuildInput) (*mcpsdk.CallToolResult, PlanBuildOutput, error) {
-		p := newPlanner(userAgent, plannerOpener(openESI), plannerPublicOpener(openPublicESI), store, sdeStore)
-		out, err := p.planBuild(ctx, in)
-		if err != nil {
-			return nil, PlanBuildOutput{}, fmt.Errorf("plan build: %w", err)
-		}
-		return nil, out, nil
+// PlanBuild plans a whole build, from the blueprints and stock owned through
+// purchases, hauling and jobs, and saves the full plan.
+func (s *Service) PlanBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOutput, error) {
+	out, err := s.planner().planBuild(ctx, in)
+	if err != nil {
+		return PlanBuildOutput{}, fmt.Errorf("plan build: %w", err)
 	}
+	return out, nil
 }
 
+// planBuild is PlanBuild on one planner.
 func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOutput, error) {
 	var out PlanBuildOutput
-	p.Prices.SetFallbackMarketCharacter(in.CharacterID)
-	pid, err := p.ResolveType(ctx, in.Product)
+	p.prices.SetFallbackMarketCharacter(in.CharacterID)
+	pid, err := p.resolveType(ctx, in.Product)
 	if err != nil {
 		return out, err
 	}
-	rootRecipe, ok, err := p.Recipe(ctx, pid)
+	rootRecipe, ok, err := p.recipe(ctx, pid)
 	if err != nil {
 		return out, err
 	}
 	if !ok {
-		return out, fmt.Errorf("%s isn't manufactured or reacted", in.Product)
+		return out, operation.BadInput(fmt.Errorf("%s isn't manufactured or reacted", in.Product))
 	}
-	out.Product = p.TypeName(ctx, pid)
-	hub, err := p.Prices.Hub(in.Hub)
+	out.Product = p.typeName(ctx, pid)
+	hub, err := p.prices.Hub(in.Hub)
 	if err != nil {
 		return out, err
 	}
 
 	// Facilities.
-	buildProf, err := p.FacilityProfile(in.Facility)
+	buildProf, err := p.facilityProfile(in.Facility)
 	if err != nil {
 		return out, err
 	}
-	buildFac, err := p.Facility(ctx, buildProf)
+	buildFac, err := p.facility(ctx, buildProf)
 	if err != nil {
 		return out, err
 	}
@@ -167,18 +166,18 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	var rxFac *industry.Facility
 	var rxProf config.FacilityProfile
 	if in.ReactionFacility != "" {
-		if rxProf, err = p.FacilityProfile(in.ReactionFacility); err != nil {
+		if rxProf, err = p.facilityProfile(in.ReactionFacility); err != nil {
 			return out, err
 		}
-		f, err := p.Facility(ctx, rxProf)
+		f, err := p.facility(ctx, rxProf)
 		if err != nil {
 			return out, err
 		}
 		rxFac = &f
 		out.Warnings = append(out.Warnings, f.Warnings...)
 	}
-	mult := p.MultipliersFor(ctx, &buildFac, rxFac)
-	if b, err := p.TypeBasics(ctx, []int64{pid}); err == nil {
+	mult := p.multipliersFor(ctx, &buildFac, rxFac)
+	if b, err := p.typeBasics(ctx, []int64{pid}); err == nil {
 		if err := buildFac.CanRun(rootRecipe.Activity, industry.Product{Name: out.Product, CategoryID: b[pid].CategoryID, GroupID: b[pid].GroupID}); err != nil {
 			out.Warnings = append(out.Warnings, err.Error())
 		}
@@ -214,7 +213,9 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		rootCopies = nil
 	}
 	if len(rootCopies) == 0 && in.Quantity <= 0 {
-		return out, fmt.Errorf("no free copies of the %s blueprint found; pass quantity to plan from an original or without owned blueprints", out.Product)
+		return out, operation.BadInput(operation.NewWorded(func(n operation.Names) string {
+			return fmt.Sprintf("no free copies of the %s blueprint found; pass %s to plan from an original or without owned blueprints", out.Product, operation.InputAnyForm(n, "plan_build", "quantity"))
+		}))
 	}
 	decisions := map[int64]string{}
 	if len(in.Decisions) > 0 {
@@ -229,10 +230,10 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		for n, d := range in.Decisions {
 			id, ok := ids[n]
 			if !ok {
-				return out, fmt.Errorf("decisions: unknown item %q", n)
+				return out, operation.BadInput(fmt.Errorf("decisions: unknown item %q", n))
 			}
 			if d != industry.DecideBuild && d != industry.DecideBuy {
-				return out, fmt.Errorf("decisions: %q must be build or buy", n)
+				return out, operation.BadInput(fmt.Errorf("decisions: %q must be build or buy", n))
 			}
 			decisions[id] = d
 		}
@@ -247,7 +248,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	if len(builderIDs) == 0 {
 		builderIDs = []int32{in.CharacterID}
 	}
-	builders, err := p.Builders(ctx, builderIDs)
+	builders, err := p.builders(ctx, builderIDs)
 	if err != nil {
 		return out, err
 	}
@@ -263,7 +264,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	// Recipes are loaded on demand; ExpandTree needs a non-failing lookup.
 	var recipeErr error
 	recipeFn := func(t int64) (industry.Recipe, bool) {
-		r, ok, err := p.Recipe(ctx, t)
+		r, ok, err := p.recipe(ctx, t)
 		if err != nil && recipeErr == nil {
 			recipeErr = err
 		}
@@ -288,7 +289,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	for _, n := range tree.Nodes {
 		ids = append(ids, n.TypeID)
 	}
-	basics, err := p.TypeBasics(ctx, ids)
+	basics, err := p.typeBasics(ctx, ids)
 	if err != nil {
 		return out, err
 	}
@@ -308,11 +309,11 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		}
 		var ok bool
 		if haulProf, ok = cfg.HaulProfile(in.HaulProfile); !ok {
-			return out, fmt.Errorf("no haul profile named %q", in.HaulProfile)
+			return out, operation.BadInput(fmt.Errorf("no haul profile named %q", in.HaulProfile))
 		}
 		st, ok, err := p.sde.NPCStationIndustryData(ctx, p.userAgent, hub.StationID)
 		if err != nil || !ok {
-			return out, fmt.Errorf("hub station %d isn't an NPC station in the SDE: %v", hub.StationID, err)
+			return out, noIndustry(err, fmt.Errorf("hub station %d isn't an NPC station in the SDE: %v", hub.StationID, err))
 		}
 		hubSystem = st.SystemID
 		pre, err := haul.Plan(ctx, p.haulSources(), []config.HaulProfile{haulProf}, hub, hubSystem, buildProf.SystemID, nil, nil)
@@ -325,7 +326,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	// Purchases: minerals through the ore solver when asked, the rest quoted.
 	var mineralNeeds = map[int64]int64{}
 	var direct []industry.TypeQty
-	buyBasics, err := p.TypeBasics(ctx, typeIDs(tree.Buy))
+	buyBasics, err := p.typeBasics(ctx, typeIDs(tree.Buy))
 	if err != nil {
 		return out, err
 	}
@@ -338,9 +339,11 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	}
 	if len(mineralNeeds) > 0 {
 		if in.RefineFacility == "" {
-			return out, fmt.Errorf("useCompressedOre needs refineFacility")
+			return out, operation.BadInput(operation.NewWorded(func(n operation.Names) string {
+				return n.Input("plan_build", "useCompressedOre") + " needs " + operation.InputAnyForm(n, "plan_build", "refineFacility")
+			}))
 		}
-		refProf, err := p.FacilityProfile(in.RefineFacility)
+		refProf, err := p.facilityProfile(in.RefineFacility)
 		if err != nil {
 			return out, err
 		}
@@ -367,11 +370,11 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 			bookIDs = append(bookIDs, m.TypeID)
 		}
 	}
-	books, err := p.Prices.HubBooks(ctx, hub, bookIDs)
+	books, err := p.prices.HubBooks(ctx, hub, bookIDs)
 	if err != nil {
 		return out, err
 	}
-	shopping, err := p.Quote(ctx, hub, allPriced, books)
+	shopping, err := p.quote(ctx, hub, allPriced, books)
 	if err != nil {
 		return out, err
 	}
@@ -385,7 +388,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	}
 
 	// Fees and job groups.
-	adj, err := p.AdjustedPrices(ctx)
+	adj, err := p.adjustedPrices(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -393,7 +396,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	feesByProduct := map[int64]float64{}
 	var totalFees float64
 	for _, j := range tree.Jobs {
-		r, _, err := p.Recipe(ctx, j.ProductTypeID)
+		r, _, err := p.recipe(ctx, j.ProductTypeID)
 		if err != nil {
 			return out, err
 		}
@@ -405,7 +408,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		if j.Activity == industry.ActReaction && rxFac != nil {
 			f, prof = *rxFac, rxProf
 		}
-		fee, err := p.JobFee(ctx, f, prof, j.Activity, j.ProductTypeID, industry.EstimatedItemValue(mats, adj, j.Runs), false)
+		fee, err := p.jobFee(ctx, f, prof, j.Activity, j.ProductTypeID, industry.EstimatedItemValue(mats, adj, j.Runs), false)
 		if err != nil {
 			return out, err
 		}
@@ -413,7 +416,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		feesByProduct[j.ProductTypeID] += fee.Fee
 		g := groups[j.ProductTypeID]
 		if g == nil {
-			pb, err := p.TypeBasics(ctx, []int64{j.ProductTypeID})
+			pb, err := p.typeBasics(ctx, []int64{j.ProductTypeID})
 			if err != nil {
 				return out, err
 			}
@@ -428,8 +431,8 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 			g.CopiesUsed++
 		}
 	}
-	for _, id := range sortedKeys(groups) {
-		b, err := p.TypeBasics(ctx, []int64{id})
+	for _, id := range slices.Sorted(maps.Keys(groups)) {
+		b, err := p.typeBasics(ctx, []int64{id})
 		if err != nil {
 			return out, err
 		}
@@ -449,7 +452,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 			}
 			for _, m := range j.Materials {
 				q := market.WalkBook(m.TypeID, books[m.TypeID], m.Quantity, hub.StationID)
-				mb, err := p.TypeBasics(ctx, []int64{m.TypeID})
+				mb, err := p.typeBasics(ctx, []int64{m.TypeID})
 				if err != nil {
 					return out, err
 				}
@@ -467,11 +470,11 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 
 	// Stock used, valued at hub prices.
 	if len(tree.StockUsed) > 0 {
-		sb, err := p.TypeBasics(ctx, typeIDs(tree.StockUsed))
+		sb, err := p.typeBasics(ctx, typeIDs(tree.StockUsed))
 		if err != nil {
 			return out, err
 		}
-		sq, err := p.Quote(ctx, hub, tree.StockUsed, books)
+		sq, err := p.quote(ctx, hub, tree.StockUsed, books)
 		if err != nil {
 			return out, err
 		}
@@ -513,7 +516,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 			items = append(items, cargo.Cargo{TypeID: l.TypeID, Name: l.Name, Quantity: l.Quantity, UnitM3: b.Volume, Dest: destBuild})
 		}
 		if out.OreMix != nil {
-			ob, err := p.TypeBasics(ctx, oreIDs(out.OreMix.OreMix))
+			ob, err := p.typeBasics(ctx, oreIDs(out.OreMix.OreMix))
 			if err != nil {
 				return out, err
 			}
@@ -578,7 +581,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	out.Schedule.Unassigned = append(si.Reasons, sf.Reasons...)
 	for _, s := range append(si.Jobs, sf.Jobs...) {
 		for i := range out.Jobs {
-			if out.Jobs[i].Product == p.TypeName(ctx, s.Job.ProductTypeID) && s.Hours > out.Jobs[i].HoursPerJob {
+			if out.Jobs[i].Product == p.typeName(ctx, s.Job.ProductTypeID) && s.Hours > out.Jobs[i].HoursPerJob {
 				out.Jobs[i].HoursPerJob = s.Hours
 			}
 		}
@@ -600,6 +603,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	return out, nil
 }
 
+// typeIDs are the type IDs of a list.
 func typeIDs(list []industry.TypeQty) []int64 {
 	out := make([]int64, len(list))
 	for i, t := range list {
@@ -608,6 +612,7 @@ func typeIDs(list []industry.TypeQty) []int64 {
 	return out
 }
 
+// oreIDs are the type IDs of a mix's ores.
 func oreIDs(m industry.OreMix) []int64 {
 	var out []int64
 	for _, o := range m.Ores {
@@ -616,25 +621,32 @@ func oreIDs(m industry.OreMix) []int64 {
 	return out
 }
 
-// savePlan writes the full plan next to the config file, under plans/.
-func (p *planner) savePlan(out PlanBuildOutput) (string, error) {
-	dir := filepath.Join(filepath.Dir(p.store.Path()), "plans")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", fmt.Errorf("create plans directory: %w", err)
+// routeSources is what route.PlanRoute reads through, on the planner's own
+// per-call memos.
+func (p *planner) routeSources() route.Sources {
+	public := p.openPublic()
+	return route.Sources{
+		UserAgent: p.userAgent, Routing: p.routing, SDE: p.sde, Public: public, Config: p.store,
+		Skills: p.skills, TypeBasics: p.typeBasics,
+		BadStanding: func(ctx context.Context, pilotID int32) (map[int64]bool, error) {
+			return route.BadStandingAlliances(ctx, p.openCharacter, public, pilotID)
+		},
 	}
-	name := strings.ToLower(strings.Map(func(r rune) rune {
-		if r == ' ' || r == '/' {
-			return '-'
-		}
-		return r
-	}, out.Product))
-	path := filepath.Join(dir, time.Now().UTC().Format("20060102T150405Z")+"-"+name+".json")
+}
+
+// haulSources is what haul.Plan reads through, on the planner's own per-call
+// memos.
+func (p *planner) haulSources() haul.Sources {
+	return haul.Sources{Route: p.routeSources(), Prices: p.prices}
+}
+
+// savePlan saves the full plan under a name made of the time and the product,
+// and returns where it is.
+func (p *planner) savePlan(out PlanBuildOutput) (string, error) {
 	data, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("marshal plan: %w", err)
 	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return "", fmt.Errorf("write plan: %w", err)
-	}
-	return path, nil
+	product := strings.ToLower(strings.NewReplacer(" ", "-", "/", "-").Replace(out.Product))
+	return p.plans.SavePlan(p.now().UTC().Format("20060102T150405Z")+"-"+product+".json", data)
 }

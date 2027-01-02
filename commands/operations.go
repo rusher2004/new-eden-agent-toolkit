@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -11,9 +13,11 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/calendar"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
+	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/contact"
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/factionwarfare"
 	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
 	"github.com/rusher2004/new-eden-agent-toolkit/fleet"
@@ -35,6 +39,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
 	"github.com/rusher2004/new-eden-agent-toolkit/route"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/server"
 	"github.com/rusher2004/new-eden-agent-toolkit/ship"
@@ -48,6 +53,31 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/wallet"
 	"github.com/rusher2004/new-eden-agent-toolkit/war"
 )
+
+// toolDeps are the concrete producers this composition root builds once and
+// hands to each domain service. The domain packages never name these types:
+// each constructor takes only the small interfaces its package declares, and
+// the values here satisfy them. A value with far more methods than the
+// interface lists is the point, as with an *http.Client passed as a one-method
+// doer.
+type toolDeps struct {
+	userAgent string
+	store     *config.Store
+	sde       *sde.Store
+	clientID  string
+}
+
+// openESI builds an authenticated ESI client for a logged-in character.
+func (d toolDeps) openESI(ctx context.Context, characterID int32) (*esi.Client, error) {
+	c, err := esi.NewClient(ctx, d.clientID, characterID, d.userAgent)
+	if err != nil {
+		return nil, fmt.Errorf("character %d: %w", characterID, err)
+	}
+	return c, nil
+}
+
+// openPublicESI builds an ESI client for endpoints that need no character.
+func (d toolDeps) openPublicESI() *esi.Client { return esi.NewPublicClient(d.userAgent) }
 
 // Operations builds every domain service over d's sources and returns their
 // operations, which the MCP server registers with mcp.Register and the CLI
@@ -100,7 +130,7 @@ func Operations(d toolDeps) []operation.Operation {
 		planet.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		wallet.New(d.openESI, d.store, types).Operations(),
 		war.New(d.openPublicESI).Operations(),
-		build.New(d.openESI, d.openPublicESI, d.store, types, names, d.sde, d.userAgent, build.WithClock(time.Now)).Operations(),
+		build.New(d.openESI, d.openPublicESI, d.store, types, names, d.sde, d.store, d.userAgent, build.WithClock(time.Now)).Operations(),
 		asset.New(d.openESI, d.store, types, volumes).Operations(),
 		mercenaryden.New(d.openESI, d.store, types, names).Operations(),
 		militarycampaign.New(d.openESI, d.openPublicESI, d.store).Operations(),

@@ -48,19 +48,22 @@ var pinnedNow = time.Date(2027, 1, 1, 12, 30, 0, 0, time.UTC)
 // panics on the nil client.
 type world struct {
 	*esi.Client
-	mu       sync.Mutex                // order books are read concurrently
-	fail     map[string]bool           // calls that fail with errUnread
-	unopened bool                      // no character's client can be opened
-	prices   map[int64]float64         // adjusted prices
-	book     map[int64]float64         // sell prices at Jita 4-4
-	skills   map[int32]map[int64]int64 // character to skill levels
-	implants []int64                   // in every character's clone
-	charJobs []esiapi.CharactersCharacterIdIndustryJobsGetInner
-	corpJobs map[int32][]esiapi.CorporationsCorporationIdIndustryJobsGetInner // by page
-	onJobs   func()                                                           // called while a job is being looked up
-	opened   []int32                                                          // every client opened, in order
-	calls    []string                                                         // every ESI call, in order
-	markets  []int32                                                          // who read a structure's market
+	holdings
+	mu        sync.Mutex                // order books are read concurrently
+	fail      map[string]bool           // calls that fail with errUnread
+	unopened  bool                      // no character's client can be opened
+	opensLeft *int                      // how many more can be; nil is no limit
+	prices    map[int64]float64         // adjusted prices
+	book      map[int64]float64         // sell prices at Jita 4-4
+	scarce    map[int64]int64           // units for sale of a type there, if not plenty
+	skills    map[int32]map[int64]int64 // character to skill levels
+	implants  []int64                   // in every character's clone
+	charJobs  []esiapi.CharactersCharacterIdIndustryJobsGetInner
+	corpJobs  map[int32][]esiapi.CorporationsCorporationIdIndustryJobsGetInner // by page
+	onJobs    func()                                                           // called while a job is being looked up
+	opened    []int32                                                          // every client opened, in order
+	calls     []string                                                         // every ESI call, in order
+	markets   []int32                                                          // who read a structure's market
 }
 
 func (w *world) call(name string) error {
@@ -92,8 +95,11 @@ type member struct {
 
 func (w *world) open(_ context.Context, id int32) (member, error) {
 	w.opened = append(w.opened, id)
-	if w.unopened {
+	if w.unopened || w.opensLeft != nil && *w.opensLeft == 0 {
 		return member{}, errUnopened
+	}
+	if w.opensLeft != nil {
+		*w.opensLeft--
 	}
 	return member{w, id}, nil
 }
@@ -115,14 +121,17 @@ func (m member) CharacterIndustryJobs(_ context.Context, includeCompleted bool) 
 		m.onJobs()
 	}
 	if !includeCompleted {
-		return nil, errors.New("the completed jobs were left out")
+		return m.running, m.call("character jobs")
 	}
 	return m.charJobs, m.call("character jobs")
 }
 
 func (m member) CorporationIndustryJobs(_ context.Context, corporation int64, includeCompleted bool, page int32) ([]esiapi.CorporationsCorporationIdIndustryJobsGetInner, int32, error) {
-	if corporation != corp || !includeCompleted {
-		return nil, 0, errors.New("the wrong jobs were asked for")
+	if corporation != corp {
+		return nil, 0, errors.New("the wrong corporation's jobs were asked for")
+	}
+	if !includeCompleted {
+		return m.corpRunning[page], int32(len(m.corpRunning)), m.call("corporation jobs")
 	}
 	return m.corpJobs[max(page, 1)], int32(len(m.corpJobs)), m.call("corporation jobs")
 }
@@ -166,7 +175,11 @@ func (w *world) MarketOrders(_ context.Context, _ int64, orderType string, typeI
 	if !ok || orderType == "buy" {
 		return nil, 1, nil
 	}
-	return []esiapi.MarketsRegionIdOrdersGetInner{{TypeId: typeID, Price: price, VolumeRemain: 1e9, LocationId: jitaStation}}, 1, nil
+	volume, ok := w.scarce[typeID]
+	if !ok {
+		volume = 1e9
+	}
+	return []esiapi.MarketsRegionIdOrdersGetInner{{TypeId: typeID, Price: price, VolumeRemain: volume, LocationId: jitaStation}}, 1, nil
 }
 
 // fixtureSDE is the shared fixture, recording in the world's calls the reads
@@ -175,6 +188,7 @@ type fixtureSDE struct {
 	*sde.Store
 	world *world
 	attrs map[int64]map[int64]float64 // type to attribute overrides
+	ores  []sde.Ore                   // compressed ores besides the fixture's
 }
 
 func (f *fixtureSDE) TypeAttributes(ctx context.Context, ua string, id int64) (map[int64]float64, error) {
@@ -204,6 +218,14 @@ func (f *fixtureSDE) TypeBasics(ctx context.Context, ua string, ids []int64) (ma
 		}
 	}
 	return f.Store.TypeBasics(ctx, ua, ids)
+}
+
+func (f *fixtureSDE) CompressedOres(ctx context.Context, ua string) ([]sde.Ore, error) {
+	if err := f.world.call("ores"); err != nil {
+		return nil, err
+	}
+	out, err := f.Store.CompressedOres(ctx, ua)
+	return append(out, f.ores...), err
 }
 
 // savedConfig is a real config store in a temp directory, counting the
@@ -283,7 +305,7 @@ var fraction = regexp.MustCompile(`":-?\d+\.\d+`)
 func (e *env) run(t *testing.T, tool, input string) (string, error) {
 	t.Helper()
 	if e.svc == nil {
-		e.svc = build.New(e.world.open, func() *world { return e.world }, e.store, fakeNames{}, fakeNames{}, e.sde, "test-agent",
+		e.svc = build.New(e.world.open, func() *world { return e.world }, e.store, fakeNames{}, fakeNames{}, e.sde, e.store, "test-agent",
 			build.WithClock(func() time.Time { return pinnedNow }))
 	}
 	return run(t, e.svc, tool, input)
@@ -469,6 +491,9 @@ func TestInvention_Errors(t *testing.T) {
 	e.fails(t, "estimate_invention", in("Sabre", "Nope", ""), `no facility profile named "Nope" (saved: Home Sotiyo, Home Tatara, Jita)`, true)
 	e.world.unopened = true
 	e.fails(t, "estimate_invention", in("Sabre", "Home Sotiyo", ""), `read skills: no refresh token`, false)
+	// An SDE that can't be read isn't the caller's mistake, whatever was named.
+	e.world.fail = map[string]bool{"blueprints of 22456": true}
+	e.fails(t, "estimate_invention", in("Sabre", "Home Sotiyo", ""), `Sabre isn't manufactured: no scope`, false)
 }
 
 // --- estimate_reprocessing_yield ---

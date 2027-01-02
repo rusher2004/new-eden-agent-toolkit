@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1263,7 +1264,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mining.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
-		build.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, shipSDE, "test-agent").Operations(),
+		build.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, shipSDE, noPlans{}, "test-agent").Operations(),
 		route.New(member, public, onePilot{}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations(),
 		shipParityOps,
 		haulParityOps,
@@ -1778,7 +1779,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
-		build.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, (*sde.Store)(nil), "test-agent").Operations(),
+		build.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, (*sde.Store)(nil), noPlans{}, "test-agent").Operations(),
 		route.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations(),
 		structure.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
@@ -2428,7 +2429,7 @@ func industryOps(t *testing.T, store interface {
 		*opened = append(*opened, id)
 		return fakeMemberESI{}, nil
 	}
-	return build.New(open, func() fakePublicESI { return fakePublicESI{} }, store, numberedNames{}, numberedNames{}, (*sde.Store)(nil), "test-agent").Operations(), opened
+	return build.New(open, func() fakePublicESI { return fakePublicESI{} }, store, numberedNames{}, numberedNames{}, (*sde.Store)(nil), noPlans{}, "test-agent").Operations(), opened
 }
 
 // industry jobs and industry blueprints are one command each for a character
@@ -2578,7 +2579,7 @@ func facilityOps(t *testing.T) ([]operation.Operation, string) {
 	static := sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("invention"))
 	clock := func() time.Time { return time.Date(2026, 11, 20, 15, 4, 5, 0, time.UTC) }
 	return build.New(func(context.Context, int32) (industryMember, error) { return industryMember{}, nil },
-		func() hubMarketESI { return hubMarketESI{} }, store, numberedNames{}, numberedNames{}, static, "test-agent", build.WithClock(clock)).Operations(), dir
+		func() hubMarketESI { return hubMarketESI{} }, store, numberedNames{}, numberedNames{}, static, store, "test-agent", build.WithClock(clock)).Operations(), dir
 }
 
 func readFacilities(t *testing.T, dir string) string {
@@ -2734,6 +2735,283 @@ func TestCLI_FacilityProfileAndEstimateErrors(t *testing.T) {
 				t.Errorf("facilities.yaml changed to:\n%s", after)
 			}
 		})
+	}
+}
+
+// noPlans refuses to save a build plan, for tests that plan none.
+type noPlans struct{}
+
+func (noPlans) SavePlan(string, []byte) (string, error) { return "", errors.New("no plans here") }
+
+// planMember is industryMember trained to fly a jump freighter too, owning a
+// free 10-run Capital Siege Array copy and some Tritanium at Jita, as its
+// corporation does with half the runs and twice the Tritanium.
+type planMember struct{ industryMember }
+
+func (m planMember) CharacterSkills(ctx context.Context) (*esiapi.CharactersSkills, error) {
+	out, err := m.industryMember.CharacterSkills(ctx)
+	for id, level := range map[int64]int64{21611: 5, 21610: 5, 29029: 4} {
+		out.Skills = append(out.Skills, esiapi.CharactersSkillsSkill{SkillId: id, ActiveSkillLevel: level})
+	}
+	return out, err
+}
+
+func (planMember) CharacterBlueprints(context.Context, int32) ([]esiapi.CharactersCharacterIdBlueprintsGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdBlueprintsGetInner{
+		{ItemId: 2, TypeId: 21040, MaterialEfficiency: 10, TimeEfficiency: 20, Runs: 10, Quantity: -2, LocationId: 60003760, LocationFlag: "Hangar"}}, 1, nil
+}
+
+func (planMember) CorporationBlueprints(context.Context, int64, int32) ([]esiapi.CorporationsCorporationIdBlueprintsGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdBlueprintsGetInner{
+		{ItemId: 3, TypeId: 21040, MaterialEfficiency: 10, TimeEfficiency: 20, Runs: 5, Quantity: -2, LocationId: 60003760, LocationFlag: "CorpSAG2"}}, 1, nil
+}
+
+func (planMember) Assets(context.Context, int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
+	return []esiapi.CharactersCharacterIdAssetsGetInner{
+		{ItemId: 11, TypeId: 34, LocationId: 60003760, LocationFlag: "Hangar", LocationType: "station", Quantity: 100}}, 1, nil
+}
+
+func (planMember) CorporationAssets(context.Context, int64, int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdAssetsGetInner{
+		{ItemId: 12, TypeId: 34, LocationId: 60003760, LocationFlag: "CorpSAG2", LocationType: "station", Quantity: 200}}, 1, nil
+}
+
+// plentyESI is hubMarketESI with all anyone could buy of everything.
+type plentyESI struct{ hubMarketESI }
+
+func (m plentyESI) MarketOrders(ctx context.Context, regionID int64, orderType string, typeID int64, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error) {
+	out, pages, err := m.hubMarketESI.MarketOrders(ctx, regionID, orderType, typeID, page)
+	for i := range out {
+		out[i].VolumeRemain = 1e9
+	}
+	return out, pages, err
+}
+
+// planOps builds the build operations, as commands.Operations does over a real
+// config store that the plans are saved beside, in a new directory. It returns
+// the directory and every character whose client was opened.
+func planOps(t *testing.T) (ops []operation.Operation, dir string, opened *[]int32) {
+	t.Helper()
+	dir = t.TempDir()
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}},
+		FacilityProfiles: []config.FacilityProfile{
+			{Name: "Sotiyo", Kind: "upwell", StructureType: 35827, SystemID: 30001324, StationID: 60003760, Services: []string{"manufacturing", "capital_shipyard"}},
+			{Name: "Tatara", Kind: "upwell", StructureType: 35836, SystemID: 30001324, Services: []string{"reprocessing"}, ReprocessingRigTier: 1}},
+		HaulProfiles: []config.HaulProfile{{Name: "JF", ShipTypeID: 28846, PilotID: 7, HoldM3: 158400}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	opened = new([]int32)
+	open := func(_ context.Context, id int32) (planMember, error) {
+		*opened = append(*opened, id)
+		return planMember{}, nil
+	}
+	static := gatedSDE{sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("invention"))}
+	clock := func() time.Time { return time.Date(2027, 1, 1, 12, 30, 0, 0, time.UTC) }
+	return build.New(open, func() plentyESI { return plentyESI{} }, store, numberedNames{}, numberedNames{}, static, store, "test-agent", build.WithClock(clock)).Operations(), dir, opened
+}
+
+// savedPlans reads every plan saved under dir, by file name.
+func savedPlans(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "plans", "*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[filepath.Base(f)] = string(raw)
+	}
+	return out
+}
+
+// withoutDir is a plan's JSON with the directory it was saved in left out,
+// which is the one thing two config directories may differ in.
+func withoutDir(t *testing.T, data, dir string) string {
+	t.Helper()
+	quoted, err := json.Marshal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.ReplaceAll(data, strings.Trim(string(quoted), `"`), "")
+}
+
+// The blueprint, stock, ore mix and build plan commands and tools answer the
+// same, and a plan is saved as the same bytes under the same name: through
+// both adapters, over separate config directories.
+func TestCLIAndMCPPlanTheSameBuilds(t *testing.T) {
+	cliOps, cliDir, _ := planOps(t)
+	mcpOps, mcpDir, _ := planOps(t)
+	const siege = "20270101T123000Z-capital-siege-array.json"
+	plan := []string{"industry", "plan-build", "--character", "7", "--product", "Capital Siege Array", "--facility", "Sotiyo"}
+	for _, tc := range []struct {
+		name string
+		args []string
+		tool string
+		in   string
+		want string
+	}{
+		{"blueprints", []string{"industry", "find-blueprints", "--character", "7"}, "find_owned_blueprints", `{"characterId":7}`, `"freeRuns":10`},
+		{"blueprints of a corporation by product", []string{"industry", "find-blueprints", "--character", "7", "--corporation", "98", "--product", "Capital Siege Array"}, "find_owned_blueprints",
+			`{"characterId":7,"corporationId":98,"product":"Capital Siege Array"}`, `"freeRuns":5`},
+		{"blueprints by name", []string{"industry", "find-blueprints", "--character", "7", "--blueprint", "nothing"}, "find_owned_blueprints",
+			`{"characterId":7,"blueprint":"nothing"}`, `{"blueprints":null,"groups":null}`},
+		{"stock", []string{"industry", "check-stock", "--json", `{"characterId":7,"locationId":60003760,"materials":[{"name":"Tritanium","quantity":150}]}`}, "check_material_stock",
+			`{"characterId":7,"locationId":60003760,"materials":[{"name":"Tritanium","quantity":150}]}`, `"inStock":100,"name":"Tritanium","needed":150,"remaining":50`},
+		{"stock of a corporation's division", []string{"industry", "check-stock", "--json", `{"characterId":7,"corporationId":98,"division":"CorpSAG2","locationId":60003760,"materials":[{"typeId":34,"quantity":150}]}`}, "check_material_stock",
+			`{"characterId":7,"corporationId":98,"division":"CorpSAG2","locationId":60003760,"materials":[{"typeId":34,"quantity":150}]}`, `"inStock":200,"name":"Tritanium","needed":150,"remaining":0`},
+		{"ore mix", []string{"industry", "solve-ore-mix", "--json", `{"refinerId":7,"facility":"Tatara","minerals":[{"name":"Tritanium","quantity":1000},{"name":"Pyerite","quantity":1000}]}`}, "solve_ore_mix",
+			`{"refinerId":7,"facility":"Tatara","minerals":[{"name":"Tritanium","quantity":1000},{"name":"Pyerite","quantity":1000}]}`, `"yieldBasis":"yields per ore at Tatara by character 7 with `},
+		{"plan", plan, "plan_build", `{"characterId":7,"product":"Capital Siege Array","facility":"Sotiyo"}`, `"units":10}`},
+		{"plan for a corporation", append(slices.Clone(plan), "--corporation", "98", "--ignore-stock", "--builder-ids", "7", "--blueprint-item-ids", "3", "--freight-per-m3", "250.5"), "plan_build",
+			`{"characterId":7,"product":"Capital Siege Array","facility":"Sotiyo","corporationId":98,"ignoreStock":true,"builderIds":[7],"blueprintItemIds":[3],"freightPerM3":250.5}`, `"units":5}`},
+		{"plan hauled with compressed ore", append(slices.Clone(plan), "--haul-profile", "JF", "--use-compressed-ore", "--refine-facility", "Tatara", "--quantity", "2"), "plan_build",
+			`{"characterId":7,"product":"Capital Siege Array","facility":"Sotiyo","haulProfile":"JF","useCompressedOre":true,"refineFacility":"Tatara","quantity":2}`, `"oreMix":{`},
+		// decisions has no flag, so giving it means giving everything as JSON.
+		{"plan with decisions", []string{"industry", "plan-build", "--json", `{"characterId":7,"product":"Capital Siege Array","facility":"Sotiyo","decisions":{"Reinforced Carbon Fiber":"buy"}}`}, "plan_build",
+			`{"characterId":7,"product":"Capital Siege Array","facility":"Sotiyo","decisions":{"Reinforced Carbon Fiber":"buy"}}`, `"reason":"your choice"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var in map[string]any
+			if err := json.Unmarshal([]byte(tc.in), &in); err != nil {
+				t.Fatal(err)
+			}
+			fromCLI := withoutDir(t, throughCLI(t, cli.DefaultTable(), cliOps, tc.args...), cliDir)
+			fromMCP := withoutDir(t, throughMCP(t, mcpOps, tc.tool, in), mcpDir)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+			cliPlans, mcpPlans := savedPlans(t, cliDir), savedPlans(t, mcpDir)
+			if !maps.Equal(cliPlans, mcpPlans) {
+				t.Errorf("the saved plans differ:\nCLI:\n%s\nMCP:\n%s", cliPlans, mcpPlans)
+			}
+			if tc.tool == "plan_build" && (len(cliPlans) != 1 || cliPlans[siege] == "" || !strings.Contains(fromCLI, siege)) {
+				t.Errorf("saved %v, want %s, named in %s", cliPlans, siege, fromCLI)
+			}
+			if tc.tool != "plan_build" && len(cliPlans) != 0 {
+				t.Errorf("%s saved %v", tc.tool, cliPlans)
+			}
+		})
+	}
+}
+
+// useImplant left out reaches plan_build and solve_ore_mix as absent, which
+// counts the refiner's implant, and false as false, which doesn't.
+func TestCLI_PlanBuildAndSolveOreMixUseImplant(t *testing.T) {
+	plan := func(flag ...string) []string {
+		return append([]string{"industry", "plan-build", "--character", "7", "--product", "Capital Siege Array", "--facility", "Sotiyo", "--use-compressed-ore", "--refine-facility", "Tatara"}, flag...)
+	}
+	mix := func(field string) []string {
+		return []string{"industry", "solve-ore-mix", "--json", `{"refinerId":7,"facility":"Tatara","minerals":[{"name":"Pyerite","quantity":1000}]` + field + `}`}
+	}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want *bool
+	}{
+		{"plan: left out", plan(), nil},
+		{"plan: true", plan("--use-implant"), new(true)},
+		{"plan: false", plan("--use-implant=false"), new(false)},
+		{"mix: left out", mix(""), nil},
+		{"mix: true", mix(`,"useImplant":true`), new(true)},
+		{"mix: false", mix(`,"useImplant":false`), new(false)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, _, _ := planOps(t)
+			var got *bool
+			ran := false
+			for i, op := range ops {
+				if op.Name == "plan_build" || op.Name == "solve_ore_mix" {
+					ops[i].Run = func(ctx context.Context, in any) (any, error) {
+						ran = true
+						switch in := in.(type) {
+						case *build.PlanBuildInput:
+							got = in.UseImplant
+						case *build.SolveOreMixInput:
+							got = in.UseImplant
+						}
+						return op.Run(ctx, in)
+					}
+				}
+			}
+			out := throughCLI(t, cli.DefaultTable(), ops, tc.args...)
+			if !ran {
+				t.Fatal("the operation didn't run")
+			}
+			if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+				t.Errorf("useImplant = %v, want %v", got, tc.want)
+			}
+			if implant := tc.want == nil || *tc.want; strings.Contains(out, "Beancounter") != implant {
+				t.Errorf("output %s: want an implant counted %v", out, implant)
+			}
+		})
+	}
+}
+
+// What is wrong with the input is a usage error (exit 2); missing flags are one
+// before any client is opened, and no failed plan saves a file.
+func TestCLI_PlanBuildAndOwnershipErrors(t *testing.T) {
+	plan := func(flags ...string) []string {
+		return append([]string{"industry", "plan-build", "--character", "7", "--facility", "Sotiyo"}, flags...)
+	}
+	for _, tc := range []struct {
+		name   string
+		args   []string
+		code   int
+		want   string
+		opened bool // whether a client may have been opened
+	}{
+		{"find: no character", []string{"industry", "find-blueprints"}, 2, "--character", false},
+		{"find: corporation alone", []string{"industry", "find-blueprints", "--corporation", "98"}, 2, "--character", false},
+		{"find: unknown product", []string{"industry", "find-blueprints", "--character", "7", "--product", "Nope"}, 2, `unknown item \"Nope\"`, true},
+		{"find: unknown character", []string{"industry", "find-blueprints", "--character", "8"}, 1, "character 8: character not found", false},
+		{"stock: flags can't give materials", []string{"industry", "check-stock", "--character", "7", "--location", "60003760"}, 2, "--json", false},
+		{"stock: corporation alone", []string{"industry", "check-stock", "--json", `{"corporationId":98,"locationId":1,"materials":[]}`}, 2, "characterId", false},
+		{"stock: unknown item", []string{"industry", "check-stock", "--json", `{"characterId":7,"locationId":1,"materials":[{"name":"Nope","quantity":1}]}`}, 2, `unknown item \"Nope\"`, false},
+		{"mix: flags can't give minerals", []string{"industry", "solve-ore-mix", "--refiner", "7", "--facility", "Tatara"}, 2, "--json", false},
+		{"mix: unknown facility", []string{"industry", "solve-ore-mix", "--json", `{"refinerId":7,"facility":"Nope","minerals":[{"name":"Pyerite","quantity":1}]}`}, 2, `no facility profile named \"Nope\"`, false},
+		{"plan: no product", plan(), 2, "--product", false},
+		{"plan: corporation alone", []string{"industry", "plan-build", "--corporation", "98", "--product", "Capital Siege Array", "--facility", "Sotiyo"}, 2, "--character", false},
+		{"plan: decisions beside flags", plan("--product", "Capital Siege Array", "--json", `{"decisions":{"Tritanium":"buy"}}`), 2, "--json", false},
+		{"plan: raw material", plan("--product", "Tritanium"), 2, "plan build: Tritanium isn't manufactured or reacted", false},
+		{"plan: unknown haul profile", plan("--product", "Capital Siege Array", "--haul-profile", "Nope"), 2, `no haul profile named \"Nope\"`, true},
+		{"plan: unknown builder", plan("--product", "Capital Siege Array", "--builder-ids", "8"), 1, "plan build: character 8: character not found", true},
+		{"plan: no free copies", plan("--product", "Capital Siege Array", "--blueprint-item-ids", "404"), 2, "pass --quantity, or quantity in the --json input to plan from an original", true},
+		{"plan: no refinery", plan("--product", "Capital Siege Array", "--use-compressed-ore"), 2, "plan build: --use-compressed-ore needs --refine-facility, or refineFacility in the --json input", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, dir, opened := planOps(t)
+			stdout, stderr, code := exitOf(t, ops, tc.args...)
+			if code != tc.code || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want %d, nothing and %q", code, stdout, stderr, tc.code, tc.want)
+			}
+			if !tc.opened && len(*opened) != 0 {
+				t.Errorf("opened clients for %v, want none", *opened)
+			}
+			if plans := savedPlans(t, dir); len(plans) != 0 {
+				t.Errorf("saved %v, want nothing", plans)
+			}
+		})
+	}
+	// MCP words the same errors with the field names.
+	ops, _, _ := planOps(t)
+	for want, rest := range map[string]map[string]any{
+		"plan build: useCompressedOre needs refineFacility": {"useCompressedOre": true},
+		"plan build: no free copies of the Capital Siege Array blueprint found; pass quantity to plan from an original or without owned blueprints": {"blueprintItemIds": []int64{404}},
+	} {
+		in := map[string]any{"characterId": 7, "product": "Capital Siege Array", "facility": "Sotiyo"}
+		maps.Copy(in, rest)
+		if got := mcpErrorText(t, ops, "plan_build", in); got != want {
+			t.Errorf("MCP error = %q, want %q", got, want)
+		}
 	}
 }
 

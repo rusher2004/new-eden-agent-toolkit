@@ -1,11 +1,10 @@
 //go:generate go run ../tools/gentooldocs -out ../docs/reference/tools.md
 
-// Package mcp holds neat's MCP tools. Each tool file declares the small
-// interfaces it needs, a handler constructor that takes them, and an exported
-// Add function that registers the tool; the composition root (commands/)
-// builds the concrete config store, SDE cache, ESI clients and login flow and
-// passes them to each Add function, so nothing here constructs one. See
-// loyalty.go.
+// Package mcp is the MCP adapter: Register exposes operation.Operation values
+// as tools, and NewServer makes the server they go on, with the instructions
+// every client gets. The tools' logic is in the domain packages, whose
+// operations the composition root (commands.Operations) collects; nothing here
+// knows what any of them does.
 package mcp
 
 import (
@@ -13,8 +12,8 @@ import (
 )
 
 // NewServer returns an MCP server that carries neat's instructions and no
-// tools. The composition root (commands.NewMCPServer) registers every tool on
-// it, one explicit Add call each.
+// tools. The composition root (commands.NewMCPServer) registers every operation
+// on it with Register.
 func NewServer(version string) *mcpsdk.Server {
 	return mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: version}, &mcpsdk.ServerOptions{Instructions: Instructions})
 }

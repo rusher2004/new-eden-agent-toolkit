@@ -190,6 +190,10 @@ func DefaultTable() Table {
 			"estimate_research":              {Path: []string{"industry", "estimate-research"}},
 			"estimate_invention":             {Path: []string{"industry", "estimate-invention"}},
 			"estimate_reprocessing_yield":    {Path: []string{"industry", "estimate-reprocessing"}},
+			"find_owned_blueprints":          {Path: []string{"industry", "find-blueprints"}},
+			"check_material_stock":           {Path: []string{"industry", "check-stock"}},
+			"solve_ore_mix":                  {Path: []string{"industry", "solve-ore-mix"}},
+			"plan_build":                     {Path: []string{"industry", "plan-build"}},
 
 			"get_route":       {Path: []string{"route", "plan"}},
 			"plan_jump_route": {Path: []string{"route", "plan-jump"}},

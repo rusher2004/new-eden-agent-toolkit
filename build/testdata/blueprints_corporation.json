@@ -1,0 +1,83 @@
+{
+  "blueprints": [
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "inActiveJob": false,
+      "itemId": 11,
+      "locationFlag": "CorpSAG6",
+      "locationId": 800,
+      "me": 10,
+      "original": false,
+      "rootLocationId": 60003760,
+      "runs": 10,
+      "te": 20
+    },
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "container": "BPC box",
+      "inActiveJob": true,
+      "itemId": 12,
+      "locationFlag": "Unlocked",
+      "locationId": 801,
+      "me": 10,
+      "original": false,
+      "rootLocationId": 60003760,
+      "runs": 1,
+      "te": 20
+    },
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "container": "BPC box",
+      "inActiveJob": true,
+      "itemId": 13,
+      "locationFlag": "Unlocked",
+      "locationId": 801,
+      "me": 10,
+      "original": false,
+      "rootLocationId": 60003760,
+      "runs": 2,
+      "te": 20
+    },
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "container": "BPC box",
+      "inActiveJob": true,
+      "itemId": 14,
+      "locationFlag": "Unlocked",
+      "locationId": 801,
+      "me": 10,
+      "original": false,
+      "rootLocationId": 60003760,
+      "runs": 3,
+      "te": 20
+    },
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "container": "BPC box",
+      "inActiveJob": false,
+      "itemId": 15,
+      "locationFlag": "Unlocked",
+      "locationId": 801,
+      "me": 10,
+      "original": false,
+      "rootLocationId": 60003760,
+      "runs": 4,
+      "te": 20
+    }
+  ],
+  "groups": [
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "copies": 5,
+      "freeRuns": 14,
+      "inActiveJobs": 3,
+      "originals": 0
+    }
+  ]
+}

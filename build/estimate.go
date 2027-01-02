@@ -42,7 +42,7 @@ type CheckBuildSkillsOutput struct {
 // which items in a product's build tree it can build or what it lacks.
 func (s *Service) CheckSkills(ctx context.Context, in CheckBuildSkillsInput) (CheckBuildSkillsOutput, error) {
 	p := s.planner()
-	pid, err := p.ResolveType(ctx, in.Product)
+	pid, err := p.resolveType(ctx, in.Product)
 	if err != nil {
 		return CheckBuildSkillsOutput{}, err
 	}
@@ -53,7 +53,7 @@ func (s *Service) CheckSkills(ctx context.Context, in CheckBuildSkillsInput) (Ch
 		if _, seen := recipes[t]; seen || depth > 8 {
 			return nil
 		}
-		r, ok, err := p.Recipe(ctx, t)
+		r, ok, err := p.recipe(ctx, t)
 		if err != nil || !ok {
 			return err
 		}
@@ -75,11 +75,11 @@ func (s *Service) CheckSkills(ctx context.Context, in CheckBuildSkillsInput) (Ch
 			allIDs = append(allIDs, s.TypeID)
 		}
 	}
-	basics, err := p.TypeBasics(ctx, allIDs)
+	basics, err := p.typeBasics(ctx, allIDs)
 	if err != nil {
 		return CheckBuildSkillsOutput{}, err
 	}
-	builders, err := p.Builders(ctx, in.CharacterIDs)
+	builders, err := p.builders(ctx, in.CharacterIDs)
 	if err != nil {
 		return CheckBuildSkillsOutput{}, err
 	}
@@ -125,21 +125,21 @@ type EstimateJobCostOutput struct {
 	Calibrated         bool    `json:"calibrated" jsonschema:"true when the profile's observed fee rate was used"`
 }
 
-// JobFee prices installing a job whose inputs are worth eiv: at the rate
+// jobFee prices installing a job whose inputs are worth eiv: at the rate
 // calibrated on the profile if it has one, else from the system's cost index,
 // the structure's bonus and the taxes.
-func (p *Planner) JobFee(ctx context.Context, f industry.Facility, prof config.FacilityProfile, activity string, product int64, eiv float64, alpha bool) (EstimateJobCostOutput, error) {
+func (p *planner) jobFee(ctx context.Context, f industry.Facility, prof config.FacilityProfile, activity string, product int64, eiv float64, alpha bool) (EstimateJobCostOutput, error) {
 	out := EstimateJobCostOutput{EstimatedItemValue: eiv, FacilityTax: f.FacilityTax}
 	if prof.Calibration != nil && prof.Calibration.FeeRate > 0 {
 		out.FeeRate, out.Calibrated = prof.Calibration.FeeRate, true
 		out.Fee = eiv * out.FeeRate
 		return out, nil
 	}
-	ci, err := p.CostIndex(ctx, prof.SystemID, activity)
+	ci, err := p.costIndex(ctx, prof.SystemID, activity)
 	if err != nil {
 		return out, err
 	}
-	b, err := p.TypeBasics(ctx, []int64{product})
+	b, err := p.typeBasics(ctx, []int64{product})
 	if err != nil {
 		return out, err
 	}
@@ -156,26 +156,26 @@ func (p *Planner) JobFee(ctx context.Context, f industry.Facility, prof config.F
 // facility profile.
 func (s *Service) JobCost(ctx context.Context, in EstimateJobCostInput) (EstimateJobCostOutput, error) {
 	p := s.planner()
-	pid, err := p.ResolveType(ctx, in.Product)
+	pid, err := p.resolveType(ctx, in.Product)
 	if err != nil {
 		return EstimateJobCostOutput{}, err
 	}
-	r, ok, err := p.Recipe(ctx, pid)
+	r, ok, err := p.recipe(ctx, pid)
 	if err != nil {
 		return EstimateJobCostOutput{}, err
 	}
 	if !ok {
 		return EstimateJobCostOutput{}, operation.BadInput(fmt.Errorf("%s isn't manufactured or reacted", in.Product))
 	}
-	prof, err := p.FacilityProfile(in.Facility)
+	prof, err := p.facilityProfile(in.Facility)
 	if err != nil {
 		return EstimateJobCostOutput{}, err
 	}
-	f, err := p.Facility(ctx, prof)
+	f, err := p.facility(ctx, prof)
 	if err != nil {
 		return EstimateJobCostOutput{}, err
 	}
-	prices, err := p.AdjustedPrices(ctx)
+	prices, err := p.adjustedPrices(ctx)
 	if err != nil {
 		return EstimateJobCostOutput{}, err
 	}
@@ -183,7 +183,7 @@ func (s *Service) JobCost(ctx context.Context, in EstimateJobCostInput) (Estimat
 	for _, m := range r.Materials {
 		mats[m.TypeID] = m.Quantity
 	}
-	return p.JobFee(ctx, f, prof, r.Activity, pid, industry.EstimatedItemValue(mats, prices, in.Runs), in.Alpha)
+	return p.jobFee(ctx, f, prof, r.Activity, pid, industry.EstimatedItemValue(mats, prices, in.Runs), in.Alpha)
 }
 
 // noIndustry returns msg, as bad input when the lookup itself worked (cause is
@@ -226,7 +226,7 @@ func (s *Service) Research(ctx context.Context, in EstimateResearchInput) (Estim
 	if (in.Kind == "me" || in.Kind == "te") && (in.FromLevel < 0 || in.ToLevel > 10 || in.ToLevel <= in.FromLevel) {
 		return EstimateResearchOutput{}, operation.BadInput(fmt.Errorf("fromLevel and toLevel must be research levels 0-10 with fromLevel below toLevel, got %d and %d; for TE a level is the TE percent divided by 2 (TE 14 is level 7)", in.FromLevel, in.ToLevel))
 	}
-	bid, err := p.ResolveType(ctx, in.Blueprint)
+	bid, err := p.resolveType(ctx, in.Blueprint)
 	if err != nil {
 		return EstimateResearchOutput{}, err
 	}
@@ -234,19 +234,19 @@ func (s *Service) Research(ctx context.Context, in EstimateResearchInput) (Estim
 	if err != nil || !ok {
 		return EstimateResearchOutput{}, noIndustry(err, fmt.Errorf("%s has no industry data: %v", in.Blueprint, err))
 	}
-	prof, err := p.FacilityProfile(in.Facility)
+	prof, err := p.facilityProfile(in.Facility)
 	if err != nil {
 		return EstimateResearchOutput{}, err
 	}
-	f, err := p.Facility(ctx, prof)
+	f, err := p.facility(ctx, prof)
 	if err != nil {
 		return EstimateResearchOutput{}, err
 	}
-	skills, err := p.Skills(ctx, in.CharacterID)
+	skills, err := p.skills(ctx, in.CharacterID)
 	if err != nil {
 		return EstimateResearchOutput{}, err
 	}
-	prices, err := p.AdjustedPrices(ctx)
+	prices, err := p.adjustedPrices(ctx)
 	if err != nil {
 		return EstimateResearchOutput{}, err
 	}
@@ -286,7 +286,7 @@ func (s *Service) Research(ctx context.Context, in EstimateResearchInput) (Estim
 	default:
 		return EstimateResearchOutput{}, operation.BadInput(fmt.Errorf("kind must be me, te or copy"))
 	}
-	fee, err := p.JobFee(ctx, f, config.FacilityProfile{SystemID: prof.SystemID}, activity, bid, base, false)
+	fee, err := p.jobFee(ctx, f, config.FacilityProfile{SystemID: prof.SystemID}, activity, bid, base, false)
 	if err != nil {
 		return EstimateResearchOutput{}, err
 	}
@@ -327,11 +327,11 @@ type EstimateInventionOutput struct {
 // item's blueprint without a decryptor and with each one the hub sells.
 func (s *Service) Invention(ctx context.Context, in EstimateInventionInput) (EstimateInventionOutput, error) {
 	p := s.planner()
-	pid, err := p.ResolveType(ctx, in.Product)
+	pid, err := p.resolveType(ctx, in.Product)
 	if err != nil {
 		return EstimateInventionOutput{}, err
 	}
-	t2, ok, err := p.Recipe(ctx, pid)
+	t2, ok, err := p.recipe(ctx, pid)
 	if err != nil || !ok {
 		return EstimateInventionOutput{}, noIndustry(err, fmt.Errorf("%s isn't manufactured: %v", in.Product, err))
 	}
@@ -356,7 +356,7 @@ func (s *Service) Invention(ctx context.Context, in EstimateInventionInput) (Est
 	if prob <= 0 {
 		return EstimateInventionOutput{}, fmt.Errorf("the SDE has no invention chance for the %s blueprint from blueprint %d", in.Product, srcs[0].BlueprintTypeID)
 	}
-	skills, err := p.Skills(ctx, in.CharacterID)
+	skills, err := p.skills(ctx, in.CharacterID)
 	if err != nil {
 		return EstimateInventionOutput{}, err
 	}
@@ -364,7 +364,7 @@ func (s *Service) Invention(ctx context.Context, in EstimateInventionInput) (Est
 	for _, s := range inv.Skills {
 		skillIDs = append(skillIDs, s.SkillID)
 	}
-	basics, err := p.TypeBasics(ctx, append(skillIDs, srcs[0].BlueprintTypeID))
+	basics, err := p.typeBasics(ctx, append(skillIDs, srcs[0].BlueprintTypeID))
 	if err != nil {
 		return EstimateInventionOutput{}, err
 	}
@@ -383,7 +383,7 @@ func (s *Service) Invention(ctx context.Context, in EstimateInventionInput) (Est
 	if len(sciences) > 1 {
 		ii.Science2 = sciences[1]
 	}
-	hub, err := p.Prices.Hub(in.Hub)
+	hub, err := p.prices.Hub(in.Hub)
 	if err != nil {
 		return EstimateInventionOutput{}, err
 	}
@@ -398,7 +398,7 @@ func (s *Service) Invention(ctx context.Context, in EstimateInventionInput) (Est
 	for _, id := range decIDs {
 		buy = append(buy, industry.TypeQty{TypeID: id, Quantity: 1})
 	}
-	lines, err := p.Quote(ctx, hub, buy, nil)
+	lines, err := p.quote(ctx, hub, buy, nil)
 	if err != nil {
 		return EstimateInventionOutput{}, err
 	}
@@ -415,19 +415,19 @@ func (s *Service) Invention(ctx context.Context, in EstimateInventionInput) (Est
 	for _, m := range inv.Materials {
 		pr, ok := price[m.TypeID]
 		if !ok {
-			notes = append(notes, fmt.Sprintf("%s has no sell orders at %s; attempt costs leave it out", p.TypeName(ctx, m.TypeID), hub.Name))
+			notes = append(notes, fmt.Sprintf("%s has no sell orders at %s; attempt costs leave it out", p.typeName(ctx, m.TypeID), hub.Name))
 		}
 		datacores += pr * float64(m.Quantity)
 	}
-	prof, err := p.FacilityProfile(in.Facility)
+	prof, err := p.facilityProfile(in.Facility)
 	if err != nil {
 		return EstimateInventionOutput{}, err
 	}
-	f, err := p.Facility(ctx, prof)
+	f, err := p.facility(ctx, prof)
 	if err != nil {
 		return EstimateInventionOutput{}, err
 	}
-	prices, err := p.AdjustedPrices(ctx)
+	prices, err := p.adjustedPrices(ctx)
 	if err != nil {
 		return EstimateInventionOutput{}, err
 	}
@@ -435,7 +435,7 @@ func (s *Service) Invention(ctx context.Context, in EstimateInventionInput) (Est
 	for _, m := range t2.Materials {
 		mats[m.TypeID] = m.Quantity
 	}
-	fee, err := p.JobFee(ctx, f, config.FacilityProfile{SystemID: prof.SystemID}, industry.ActInvention, pid, industry.CopyBaseValue(industry.EstimatedItemValue(mats, prices, 1), 1, 1), false)
+	fee, err := p.jobFee(ctx, f, config.FacilityProfile{SystemID: prof.SystemID}, industry.ActInvention, pid, industry.CopyBaseValue(industry.EstimatedItemValue(mats, prices, 1), 1, 1), false)
 	if err != nil {
 		return EstimateInventionOutput{}, err
 	}
@@ -495,8 +495,8 @@ type EstimateReprocessingYieldOutput struct {
 }
 
 // implantRefiningBonus is the character's reprocessing implant bonus (0–1).
-func (p *Planner) implantRefiningBonus(ctx context.Context, characterID int32) (float64, string, error) {
-	client, err := p.open(ctx, characterID)
+func (p *planner) implantRefiningBonus(ctx context.Context, characterID int32) (float64, string, error) {
+	client, err := p.openCharacter(ctx, characterID)
 	if err != nil {
 		return 0, "", fmt.Errorf("implants: %w", err)
 	}
@@ -511,16 +511,16 @@ func (p *Planner) implantRefiningBonus(ctx context.Context, characterID int32) (
 			return 0, "", err
 		}
 		if v := attrs[attrImplantRefiningBonus] / 100; v > best {
-			best, name = v, p.TypeName(ctx, id)
+			best, name = v, p.typeName(ctx, id)
 		}
 	}
 	return best, name, nil
 }
 
-// ReprocessYield returns a function giving a character's yield for an ore
+// reprocessYield returns a function giving a character's yield for an ore
 // processing skill at a facility, plus the implant used and the tax.
-func (p *Planner) ReprocessYield(ctx context.Context, characterID int32, prof config.FacilityProfile, useImplant bool) (func(skillID int64) float64, string, float64, error) {
-	skills, err := p.Skills(ctx, characterID)
+func (p *planner) reprocessYield(ctx context.Context, characterID int32, prof config.FacilityProfile, useImplant bool) (func(skillID int64) float64, string, float64, error) {
+	skills, err := p.skills(ctx, characterID)
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -539,7 +539,7 @@ func (p *Planner) ReprocessYield(ctx context.Context, characterID int32, prof co
 		}
 		return func(skill int64) float64 { return industry.NPCYield(st.ReprocessingEfficiency, rs, skills[skill]) }, implant, industry.NPCReprocessingTax(prof.Standing), nil
 	default:
-		sys, err := p.System(ctx, prof.SystemID)
+		sys, err := p.routing.System(ctx, prof.SystemID)
 		if err != nil {
 			return nil, "", 0, err
 		}
@@ -556,12 +556,12 @@ func (p *Planner) ReprocessYield(ctx context.Context, characterID int32, prof co
 // profile, before tax.
 func (s *Service) ReprocessingYield(ctx context.Context, in EstimateReprocessingYieldInput) (EstimateReprocessingYieldOutput, error) {
 	p := s.planner()
-	prof, err := p.FacilityProfile(in.Facility)
+	prof, err := p.facilityProfile(in.Facility)
 	if err != nil {
 		return EstimateReprocessingYieldOutput{}, err
 	}
 	use := in.UseImplant == nil || *in.UseImplant
-	yield, implant, tax, err := p.ReprocessYield(ctx, in.CharacterID, prof, use)
+	yield, implant, tax, err := p.reprocessYield(ctx, in.CharacterID, prof, use)
 	if err != nil {
 		return EstimateReprocessingYieldOutput{}, err
 	}
@@ -576,11 +576,11 @@ func (s *Service) ReprocessingYield(ctx context.Context, in EstimateReprocessing
 		}
 	}
 	ids := slices.Sorted(maps.Keys(skillSet))
-	basics, err := p.TypeBasics(ctx, ids)
+	basics, err := p.typeBasics(ctx, ids)
 	if err != nil {
 		return EstimateReprocessingYieldOutput{}, err
 	}
-	skills, err := p.Skills(ctx, in.CharacterID)
+	skills, err := p.skills(ctx, in.CharacterID)
 	if err != nil {
 		return EstimateReprocessingYieldOutput{}, err
 	}

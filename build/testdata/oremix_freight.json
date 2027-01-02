@@ -1,0 +1,68 @@
+{
+  "byproducts": [
+    {
+      "quantity": 1127,
+      "typeId": 36
+    },
+    {
+      "quantity": 601,
+      "typeId": 37
+    }
+  ],
+  "freightCost": 500000,
+  "fromOre": [
+    {
+      "quantity": 1000,
+      "typeId": 35
+    }
+  ],
+  "minerals": null,
+  "multibuy": "Compressed Gneiss IV-Grade\t100",
+  "names": [
+    {
+      "name": "Pyerite",
+      "typeId": 35
+    },
+    {
+      "name": "Mexallon",
+      "typeId": 36
+    },
+    {
+      "name": "Isogen",
+      "typeId": 37
+    }
+  ],
+  "ores": [
+    {
+      "cost": 200000,
+      "m3": 5,
+      "name": "Compressed Gneiss IV-Grade",
+      "quantity": 100,
+      "typeId": 62555,
+      "yields": [
+        {
+          "quantity": 1503,
+          "typeId": 35
+        },
+        {
+          "quantity": 1127,
+          "typeId": 36
+        },
+        {
+          "quantity": 601,
+          "typeId": 37
+        }
+      ]
+    }
+  ],
+  "refinedM3": 10,
+  "surplus": [
+    {
+      "quantity": 503,
+      "typeId": 35
+    }
+  ],
+  "totalCost": 200000,
+  "totalM3": 5,
+  "yieldBasis": "yields per ore at Jita by character 90000001, after 2.50% reprocessing tax"
+}

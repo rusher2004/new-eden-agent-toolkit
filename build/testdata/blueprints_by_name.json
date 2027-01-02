@@ -1,0 +1,40 @@
+{
+  "blueprints": [
+    {
+      "blueprintName": "Thrasher Blueprint",
+      "blueprintTypeId": 16243,
+      "inActiveJob": false,
+      "itemId": 4,
+      "locationFlag": "Cargo",
+      "locationId": 601,
+      "me": 0,
+      "original": true,
+      "rootLocationId": 1022167642188,
+      "runs": -1,
+      "te": 0
+    },
+    {
+      "blueprintName": "Thrasher Blueprint",
+      "blueprintTypeId": 16243,
+      "inActiveJob": false,
+      "itemId": 5,
+      "locationFlag": "Hangar",
+      "locationId": 999,
+      "me": 2,
+      "original": false,
+      "rootLocationId": 999,
+      "runs": 7,
+      "te": 4
+    }
+  ],
+  "groups": [
+    {
+      "blueprintName": "Thrasher Blueprint",
+      "blueprintTypeId": 16243,
+      "copies": 1,
+      "freeRuns": 7,
+      "inActiveJobs": 0,
+      "originals": 1
+    }
+  ]
+}

@@ -1,10 +1,12 @@
 // Package build answers industry questions: a character's or corporation's
 // industry jobs and blueprints, every industry facility and system cost index,
 // the facility profiles saved in neat's config with the bonuses they resolve
-// to, who can build what, and what jobs, research, invention and reprocessing
-// cost and yield. The calculations themselves are in the industry package;
-// Planner gathers their inputs. Its operations are exposed by the MCP server
-// and the CLI through operation.Operation.
+// to, who can build what, what jobs, research, invention and reprocessing cost
+// and yield, what blueprints and materials are owned, the cheapest ore for a
+// mineral need, and a whole build planned from hub to product. The calculations
+// themselves are in the industry package; this one gathers their inputs. Its
+// operations are exposed by the MCP server and the CLI through
+// operation.Operation.
 package build
 
 import (
@@ -18,19 +20,39 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 )
 
-// characterESI is the ESI calls Service makes as a logged-in character.
+// characterESI is the ESI calls Service makes as a logged-in character: jobs
+// and blueprints, skills and implants, a player structure's market, the assets
+// stock and containers are found in, and the contacts a route avoids bad
+// standings by.
 type characterESI interface {
 	characterJobsESI
 	corporationJobsESI
 	characterBlueprintsESI
 	corporationBlueprintsESI
-	plannerESI
+	CharacterSkills(ctx context.Context) (*esiapi.CharactersSkills, error)
+	CharacterImplants(ctx context.Context) ([]int64, error)
+	StructureMarketOrders(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error)
+	Assets(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error)
+	CorporationAssets(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error)
+	AssetNames(ctx context.Context, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
+	CorporationAssetNames(ctx context.Context, corporationID int64, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
+	CharacterContacts(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdContactsGetInner, int32, error)
+	CorporationContacts(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdContactsGetInner, int32, error)
+	AllianceContacts(ctx context.Context, allianceID int64, page int32) ([]esiapi.AlliancesAllianceIdContactsGetInner, int32, error)
 }
 
-// publicESI is the public ESI calls Service makes.
+// publicESI is the public ESI calls Service makes: facilities, cost indices,
+// adjusted prices and order books, and the state of space a haul is routed
+// through.
 type publicESI interface {
+	industrySystemsESI
 	IndustryFacilities(ctx context.Context) ([]esiapi.IndustryFacilitiesGetInner, error)
-	plannerPublicESI
+	MarketPrices(ctx context.Context) ([]esiapi.MarketsPricesGetInner, error)
+	MarketOrders(ctx context.Context, regionID int64, orderType string, typeID int64, page int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error)
+	CharacterAffiliations(ctx context.Context, characterIDs []int64) ([]esiapi.CharactersAffiliationPostInner, error)
+	SovereigntySystems(ctx context.Context) ([]esiapi.SovereigntySystemsSolarsystem, error)
+	Incursions(ctx context.Context) ([]esiapi.IncursionsGetInner, error)
+	UniverseSystemKills(ctx context.Context) ([]esiapi.UniverseSystemKillsGetInner, error)
 }
 
 // configStore is the config calls Service makes: Load for the logged-in check
@@ -56,13 +78,30 @@ type placeNames interface {
 
 // staticSDE is the SDE calls Service makes. *sde.Store satisfies it.
 type staticSDE interface {
-	plannerSDE
+	Blueprint(ctx context.Context, userAgent string, blueprintTypeID int64) (sde.Blueprint, bool, error)
+	BlueprintsForProduct(ctx context.Context, userAgent string, productTypeID int64) ([]sde.BlueprintSource, error)
 	BlueprintSourcesForActivity(ctx context.Context, userAgent string, productTypeID, activityID int64) ([]sde.BlueprintSource, error)
 	CompressedOres(ctx context.Context, userAgent string) ([]sde.Ore, error)
+	IndustryModifiers(ctx context.Context, userAgent string, typeID int64) ([]sde.IndustryModifierSource, error)
+	NPCStationIndustryData(ctx context.Context, userAgent string, stationID int64) (sde.NPCStationIndustry, bool, error)
+	RigInfo(ctx context.Context, userAgent string, typeID int64) (sde.Rig, bool, error)
+	// RoutingSystems and StargateConnections are what route.Routing calls.
+	RoutingSystems(ctx context.Context, userAgent string) ([]sde.RoutingSystem, error)
+	StargateConnections(ctx context.Context, userAgent string) ([][2]int64, error)
+	TargetFilters(ctx context.Context, userAgent string) (map[int64]sde.TargetFilter, error)
+	TypeAttributes(ctx context.Context, userAgent string, typeID int64) (map[int64]float64, error)
+	TypeBasics(ctx context.Context, userAgent string, ids []int64) (map[int64]sde.TypeBasic, error)
+	TypesByName(ctx context.Context, userAgent string, names []string) (map[string]int64, error)
 }
 
-// Service holds the build operations. It keeps no state between calls: what
-// the estimates read is remembered by a Planner made for each call.
+// planFiles is where plan_build saves full plans: SavePlan writes one under a
+// file name and returns its path. *config.Store satisfies it.
+type planFiles interface {
+	SavePlan(name string, data []byte) (string, error)
+}
+
+// Service holds the build operations. It keeps no state between calls: what a
+// call reads is remembered by a planner made for it.
 type Service struct {
 	openCharacter func(ctx context.Context, characterID int32) (characterESI, error)
 	openPublic    func() publicESI
@@ -70,6 +109,7 @@ type Service struct {
 	types         typeNames
 	names         placeNames
 	sde           staticSDE
+	plans         planFiles
 	userAgent     string
 	now           func() time.Time
 }
@@ -77,19 +117,20 @@ type Service struct {
 // Option changes how a Service is built.
 type Option func(*Service)
 
-// WithClock replaces time.Now as the clock a calibration is dated by.
+// WithClock replaces time.Now as the clock a calibration is dated and a saved
+// plan named by.
 func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
 
 // New returns a Service. openCharacter builds a character's ESI client and
 // openPublic the public one, store is the config store (the logged-in
 // character registry and the saved facility profiles), types resolves type
-// names, names region, system and station names, and static is the SDE. It is
-// generic so callers outside the package can pass concrete values without
-// naming the unexported interfaces.
-func New[C characterESI, P publicESI, L configStore, T typeNames, N placeNames, S staticSDE](
+// names, names region, system and station names, static is the SDE, and plans
+// is where plan_build saves. It is generic so callers outside the package can
+// pass concrete values without naming the unexported interfaces.
+func New[C characterESI, P publicESI, L configStore, T typeNames, N placeNames, S staticSDE, F planFiles](
 	openCharacter func(ctx context.Context, characterID int32) (C, error),
 	openPublic func() P,
-	store L, types T, names N, static S, userAgent string, opts ...Option,
+	store L, types T, names N, static S, plans F, userAgent string, opts ...Option,
 ) *Service {
 	s := &Service{
 		openCharacter: func(ctx context.Context, characterID int32) (characterESI, error) {
@@ -105,6 +146,7 @@ func New[C characterESI, P publicESI, L configStore, T typeNames, N placeNames, 
 		types:      types,
 		names:      names,
 		sde:        static,
+		plans:      plans,
 		userAgent:  userAgent,
 		now:        time.Now,
 	}
@@ -112,11 +154,6 @@ func New[C characterESI, P publicESI, L configStore, T typeNames, N placeNames, 
 		o(s)
 	}
 	return s
-}
-
-// planner returns a Planner for one call.
-func (s *Service) planner() *Planner {
-	return NewPlanner(s.userAgent, s.openCharacter, s.openPublic, s.store, s.sde)
 }
 
 // Operations wraps each method as an operation.Operation.
@@ -170,6 +207,18 @@ func (s *Service) Operations() []operation.Operation {
 		operation.New("estimate_reprocessing_yield",
 			"Reprocessing yield per ore category for a character at a facility profile (NPC station or Upwell), counting skills, structure, rigs, security and the character's implant, plus the tax.",
 			operation.Read, s.ReprocessingYield),
+		operation.New("find_owned_blueprints",
+			"Find a character's or corporation's blueprints by product or name, with ME, TE, runs, whether each is tied up in an active job, the station or structure it's in and any named container, plus per-blueprint totals.",
+			operation.Read, s.FindBlueprints),
+		operation.New("check_material_stock",
+			"Net a list of materials against what a character or corporation holds at a station or structure (optionally one hangar division), with the volume of stock used.",
+			operation.Read, s.CheckStock),
+		operation.New("solve_ore_mix",
+			"Find the cheapest mix of compressed ore and refined minerals at a hub to cover a mineral need, counting the refiner's yield, freight per m³ and live order-book depth; returns purchases, refined output, surplus, byproducts and a Multibuy list.",
+			operation.Read, s.OreMix),
+		operation.New("plan_build",
+			"Plan building owned blueprints end to end: expand the build tree with your copies' ME and the facility's bonuses, net stock, price purchases on live order books, optionally buy compressed ore and refine it, compare building against buying every intermediate, price job fees, pack haul loads with fuel and dotlan route links, and estimate job time across builders. Returns cost, decisions, shopping and Multibuy lists, loads, jobs and assumptions, and saves the full plan under ~/.neat/plans/.",
+			operation.Write, s.PlanBuild),
 	}
 }
 

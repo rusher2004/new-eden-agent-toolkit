@@ -1,0 +1,55 @@
+{
+  "blueprints": [
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "container": "Blueprints",
+      "inActiveJob": false,
+      "itemId": 1,
+      "locationFlag": "Unlocked",
+      "locationId": 500,
+      "me": 10,
+      "original": false,
+      "rootLocationId": 60003760,
+      "runs": 10,
+      "te": 20
+    },
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "container": "Blueprints",
+      "inActiveJob": true,
+      "itemId": 2,
+      "locationFlag": "Unlocked",
+      "locationId": 500,
+      "me": 9,
+      "original": false,
+      "rootLocationId": 60003760,
+      "runs": 5,
+      "te": 18
+    },
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "inActiveJob": false,
+      "itemId": 3,
+      "locationFlag": "Hangar",
+      "locationId": 60003760,
+      "me": 8,
+      "original": true,
+      "rootLocationId": 60003760,
+      "runs": -1,
+      "te": 16
+    }
+  ],
+  "groups": [
+    {
+      "blueprintName": "Capital Siege Array Blueprint",
+      "blueprintTypeId": 21040,
+      "copies": 2,
+      "freeRuns": 10,
+      "inActiveJobs": 1,
+      "originals": 1
+    }
+  ]
+}
