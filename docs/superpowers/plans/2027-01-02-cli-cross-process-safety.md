@@ -4,7 +4,7 @@
 
 **Goal:** Make several `neat` processes (parallel CLI calls, plus `neat mcp`) safe to run at once: a cross-process lock for config writes, safe token refresh, and an SDE freshness window so each command skips the network check.
 
-**Architecture:** One small `filelock` package wraps an advisory OS file lock that works on Linux, macOS and Windows and is released by the OS when a process dies. `config`, `sso` and `sde` each take it around the work that must not interleave, beside the in-process mutexes they already have. The SDE gains a persisted "last checked" time in `meta.json`.
+**Architecture:** One small `filelock` package wraps an advisory OS file lock that works on Linux, macOS and Windows and is released by the OS when a process dies. `config`, `sso` and `sde` each take it around the work that must not interleave, beside the in-process mutexes they already have. The SDE gains a persisted "last checked" time and a retry delay for each source (the dump and each EVE Ref dataset).
 
 **Tech Stack:** Go 1.26, `github.com/gofrs/flock` (new dependency; it wraps `flock(2)` and `LockFileEx`), standard library tests.
 
@@ -23,25 +23,36 @@
 ## Rulings
 
 1. **Mechanism: `gofrs/flock`, wrapped once.** Hand-written `flock`/`LockFileEx` needs build-tagged code that only Windows CI would exercise. A wrapper package keeps the dependency in one place. `x/sys` is already indirect.
-2. **Lock API: `filelock.Acquire(ctx, path string, timeout time.Duration) (release func() error, err error)`.** It creates the parent directory (mode 0700) and the lock file (0600), retries until `ctx` ends or `timeout` passes, and returns an error naming the path on timeout. Lock files are never deleted (deleting races with waiters). Named `Acquire`, not `New`, so `ifaceaudit`'s `CONCRETE_CTOR` rule doesn't apply.
-3. **Config: one lock file, `~/.neat/config.lock`, for all of the config store.** `config.json` and the six YAML files are written in one `saveChanges`, so one lock around `Update`/`Save`/`SaveChanges` from load to save is the whole fix, and avoids lock-ordering between per-file locks. The in-process mutexes stay (a flock held twice by one process would not exclude, and waiting on the mutex first keeps goroutines from each opening the file).
-4. **`Load` locks only when it must write.** `Load` migrates old `config.json` sections and seeds built-in hubs, which write. It reads without the lock and takes it only to do those writes, re-checking under the lock. An ordinary `Load` on an up-to-date install never locks, so read-only commands don't wait on a writer.
-5. **Temp files become unique.** `config.json.tmp`, each YAML file's `.tmp` and `SavePlan`'s plain `WriteFile` use fixed names two processes would share. They use `os.CreateTemp` in the same directory and rename, as `sde` and `analytics` already do. `SavePlan` becomes atomic too.
-6. **Token refresh: one lock file per character, `~/.neat/locks/character-<id>.lock`.** Inside `persistingTokenSource.Token`, under the lock, re-read the keychain's refresh token; if it differs from the one this source holds, another process rotated it, so restart the base source from the stored token instead of refreshing with a dead one. Then refresh and persist as today. `replaceCharacterRefreshToken` and `RemoveCharacter` take the same lock around their keychain write. FC's docs say refresh tokens are reusable, so today's risk is small; this closes it without relying on that.
-7. **`sso` learns the lock directory through a parameter,** threaded from the composition root (`commands`) through `esi.NewClient`'s opener, rather than a package variable. The implementer picks the exact signature; the constraint is that `sso` never resolves `~/.neat` itself.
-8. **SDE window: 6 hours, persisted as `checkedAt` in `meta.json`.** Within the window, with a matching `schemaVersion` and a database that opens, `sync` skips the dump version check and the EVE Ref index checks. A successful check, whether or not the version changed, stores the new time. A failed check stores nothing. The window is a constant in `sde/sync.go`; a `sde.WithClock` option on `OpenAt`/`Open`'s constructor (whichever exists) fakes time in tests.
-9. **SDE sync lock: `<sde dir>/sync.lock`, held across `sync`.** Without it, two first-run processes each download 176 MB. The second waits (timeout 10 minutes, ctx-aware), then finds fresh meta and skips the work.
-10. **Not in scope:** locking `analytics.json` (already atomic, and the CLI sends no analytics), network filesystems, and the `neat mcp` in-memory `SDE` overlay.
+2. **Lock API: `filelock.Acquire(ctx, path string, timeout time.Duration) (release func() error, err error)`.** It creates the parent directory (mode 0700) and the lock file (0600), retries until `ctx` ends or `timeout` passes, and returns an error wrapping `ErrTimeout` and naming the path on timeout. Lock files are never deleted (deleting races with waiters). Named `Acquire`, not `New`, so `ifaceaudit`'s `CONCRETE_CTOR` rule doesn't apply. A process's own second `Acquire` on a path it holds does not get through, so no code path may take a lock it already holds (rulings 4 and 6).
+3. **Config: one lock file, `~/.neat/config.lock`, for the whole config store, always taken before any per-file mutex.** `config.json` and the six YAML files are written in one `saveChanges`, so one lock around `Update`/`Save`/`SaveChanges` from load to save is the whole fix. The lock order is fixed: `config.lock` (in-process mutex, then the file lock), then `lockFile(config.json)` and the YAML files' `lockFile`s. `migrate`, `seedHubs`, `saveFile` and `yamlList.sync` already take the per-file mutexes and must never wait for `config.lock` while holding one.
+4. **`Load` is split in two.** The internal `load` assumes `config.lock` is held whenever it has to write, and never acquires it; `Update` (which already holds the lock) calls `load`. The public `Load` reads without the lock, and only when a migration or hub seeding is due does it take `config.lock`, re-check under it, then call the same internal write steps. An up-to-date install never locks on `Load`, so read-only commands don't wait on a writer, and no call path acquires `config.lock` twice.
+5. **What a failed lock means in `Load`.** Failing to get the lock for hub seeding keeps today's behavior: log a warning, return the built-in hubs from memory, try again next load ("loading must work even where neat can't write"). Failing to get it for a migration returns a wrapped error, as a failed migration write does today. `Update`, `Save` and `SaveChanges` always return a lock failure.
+6. **Temp files become unique, and the rename tolerates Windows readers.** `config.json.tmp`, each YAML file's `.tmp` and `SavePlan`'s plain `WriteFile` use fixed names two processes would share. They use `os.CreateTemp` in the same directory and rename, as `sde` and `analytics` already do; `SavePlan` becomes atomic too. On Windows, Go opens files for reading without `FILE_SHARE_DELETE`, so a rename over a file another process is reading fails. Renames go through one helper in `config` that retries a bounded time (20 ms steps, up to 2 s) on a Windows sharing or access error and returns the last error after that; the non-Windows build renames once. Unlocked readers stay unlocked.
+7. **Token refresh: one lock file per character, `~/.neat/locks/character-<id>.lock`.** Inside `persistingTokenSource.Token`, under the lock, re-read the keychain's refresh token. If the read fails (including `creds.ErrNotFound`, meaning another process removed the character), `Token` returns that error wrapped and neither refreshes nor saves. If the stored token differs from the one this source holds, another process rotated it, so restart the base source from the stored token instead of refreshing with a dead one. Then refresh and persist as today. FC's docs say refresh tokens are reusable, so today's risk is small; this closes it without relying on that.
+8. **Token lock order and duration.** `RemoveCharacter` and `replaceCharacterRefreshToken` take the character's file lock first and `clientCacheMu` second, and no code waits for a file lock while holding `clientCacheMu`, so one character's refresh never stalls `AuthenticatedClient` for another. The refresh request gets its own 30-second HTTP timeout (today it has none), and the character lock's timeout is 45 seconds, so a stuck refresh makes waiters fail with an error wrapping `filelock.ErrTimeout` instead of hanging. `oauth2.TokenSource.Token()` takes no context, so a waiting command can't be cancelled from inside it; Ctrl-C ends the process, and the OS releases its lock.
+9. **`sso` learns the lock directory through a parameter,** threaded from the composition root (`commands`) through `esi.NewClient`'s opener, rather than a package variable. The implementer picks the exact signature; the constraint is that `sso` never resolves `~/.neat` itself.
+10. **SDE window: 6 hours, with a separate check time per source.** The dump's `checkedAt` lives in `meta.json`; each EVE Ref dataset's `checkedAt` lives with its values in `everef.json`. Each source follows the same rules:
+    - A check that finishes (version unchanged, or the update downloaded and installed) stores `checkedAt = now`.
+    - A check that fails (the version request, the download or the rename) stores `retryAfter = now + 15 minutes` and leaves `checkedAt`. The old cache keeps serving. Inside `checkedAt + 6h` or before `retryAfter`, the source is not checked, so a Windows rename refused by a running `neat mcp` costs one attempt per 15 minutes, not one 176 MB download per command, and a failed update is never reported as fresh.
+    - A first run whose EVE Ref fetch fails leaves `Radius`, `AllianceID` and `SofDNA` empty until `retryAfter` passes; that is today's best-effort behavior with a delay added.
+    - A schema bump (`schemaVersion`, or `supplementsVersion` for `everef.json`), a missing or unreadable file, or a missing database counts as outside the window.
+11. **Inside the window the SDE still loads everything.** `syncSupplements` is also what loads `everef.json` into `typeRadii`, `raceAlliances` and `graphicSofDNA`. Inside the window it still reads the saved file and sets those fields; it skips only the index and archive requests.
+12. **SDE sync lock: `<sde dir>/sync.lock`, taken only when a check is due, after the existing database is open.** `sync` reads `meta.json` and opens `eve.db` first, as it does today. If no source is due, it takes no lock. If one is due, it takes the lock, re-reads `meta.json` and `everef.json` (another process may have just finished), and checks only what is still due. The lock timeout is 20 minutes, above the longest legitimate holder (the dump and the two archives each have a 5-minute HTTP timeout, about 15 minutes in all), and the wait honors `ctx`. If the lock can't be had but a usable database is open, `sync` returns the wrapped error and the store keeps serving the open database and the saved EVE Ref values; `ensureSynced` already logs it, and this is the existing documented path where lookups answer from the cache on disk when a sync fails, so `CLAUDE.md` gets no new exception. With no usable database, the error is returned as today.
+13. **Not in scope:** locking `analytics.json` (already atomic, and the CLI sends no analytics), network filesystems, and the `neat mcp` in-memory SDE overlay.
 
 ## Review Focus
 
-- **A crashed holder.** A process killed while holding a lock must not wedge the next one (tests: a helper process killed mid-hold, then `Acquire` succeeds).
+- **A crashed holder.** A process killed while holding a lock must not wedge the next one (test: a helper process killed mid-hold, then `Acquire` succeeds).
 - **A lock that is never free.** A timeout returns an error naming the lock path, not a hang (test with a short timeout).
-- **Waiting on a long SDE download.** The second process's wait honors `ctx` cancellation and reports why it waited.
-- **Read-only or missing `~/.neat`.** `Acquire` on an unwritable directory returns a wrapped error, and read-only commands that never write don't create lock files.
-- **Windows rename over an open file.** The YAML and `config.json` rename still works while another process holds the lock file open (CI's Windows run covers it).
-- **An unchanged remote inside the window.** No network request is made at all (test with a fake server that counts requests).
-- **A corrupt or missing `meta.json`.** Behaves as "never checked": checks and rewrites it.
+- **`Update` on a fresh or legacy install.** `Update` on an empty `~/.neat` and on a legacy `config.json` that needs migration and hub seeding completes without waiting on its own lock, and no two goroutines or processes deadlock on `config.lock` and a per-file mutex.
+- **Read-only or missing `~/.neat`.** `Load` on an unwritable directory still returns the built-in hubs with a warning; a held `config.lock` with hubs still to seed does the same; `Acquire` on an unwritable directory returns a wrapped error, and read-only commands that never write create no lock files.
+- **Windows readers during a rename.** Helper processes call `Load` in a loop while another runs `Update`; no `Update` fails (runs on every OS, and is the point of Windows CI).
+- **An unchanged remote inside the window.** No network request is made at all, and `Radius`, `AllianceID` and `SofDNA` are still returned.
+- **Partly failed syncs.** Dump HEAD fails; HEAD succeeds but the download or rename fails; the dump is fine but EVE Ref fails: each leaves the old cache serving, advances no `checkedAt`, sets `retryAfter`, and is not retried by the next command within 15 minutes.
+- **A usable SDE and a lock that can't be had.** A held or unwritable `sync.lock` leaves lookups answering from the existing database.
+- **A corrupt or missing `meta.json` or `everef.json`.** Behaves as "never checked": checks and rewrites it.
+- **A removed character during a refresh.** A refresh waiting on the lock while another process removes the character returns the keychain error and saves nothing.
+- **A stuck token endpoint.** A second source waiting on the character lock gets an error wrapping `filelock.ErrTimeout`, and `AuthenticatedClient` for another character still returns promptly while `RemoveCharacter` waits.
 
 ---
 
@@ -78,8 +89,11 @@
   - `TestUpdateReportsLockTimeout`: hold `config.lock` from the test, call `Update` with the store's timeout lowered through an option `config.WithLockTimeout(d)` (add it; default 30 s); the error wraps `filelock.ErrTimeout` and names the path.
   - `TestLoadOnUpToDateInstallDoesNotLock`: hold `config.lock`, call `Load` on a saved store; it returns without waiting.
   - `TestSavePlanIsAtomic`: concurrent `SavePlan` of the same name from helpers leaves one complete file.
+  - `TestUpdateOnFreshAndLegacyInstall`: `Update` on an empty directory and on a legacy `config.json` (old `characters` and `facilityProfiles` sections, no hubs yet) returns in well under the lock timeout and leaves migrated, seeded files.
+  - `TestLoadSeedingFailureKeepsBuiltinHubs`: with `config.lock` held, and separately with an unwritable directory, `Load` returns the built-in hubs without an error; a pending migration under the same conditions returns a wrapped error.
+  - `TestLoadDuringUpdateNeverFails`: helper processes loop `Load` while another loops `Update`; no call on either side fails.
 - [ ] **Step 2: Run** and expect the first test to fail.
-- [ ] **Step 3: Implement** rulings 3 to 5: `lockUpdates` returns a release that holds the in-process mutex and the file lock; unique temp files in `writeFile`, `yamlList.write` and `SavePlan`; `Load` takes the lock only to write.
+- [ ] **Step 3: Implement** rulings 3 to 6: `lockUpdates` returns a release that holds the in-process mutex and the file lock; split `Load` into `Load` and `load`; unique temp files and the rename helper in `writeFile`, `yamlList.write` and `SavePlan`.
 - [ ] **Step 4: Run** `go test ./config ./commands` and expect PASS.
 - [ ] **Step 5: Docs and commit:** change the `config/` row's "The lock is in-process only, so two `neat mcp` processes writing at once can still lose a change" to describe `config.lock`; `docs/README.md`; `VERSION` 0.38.0, CHANGELOG, `go generate ./...`; commit. Open PR A (tasks 1 and 2) against `main`.
 
@@ -95,9 +109,11 @@
 - [ ] **Step 1: Write the failing tests** (mock keychain via `keyring.MockInit()`, a fake token endpoint):
   - `TestRefreshUsesTokenRotatedByAnotherProcess`: the keychain holds a newer refresh token than the source loaded; `Token()` refreshes with the newer one (the fake endpoint rejects the old one).
   - `TestRefreshesOfOneCharacterAreSerialized`: two sources for one character refresh concurrently; the fake endpoint sees them one at a time.
-  - `TestRemoveCharacterWaitsForRefresh`: a held character lock delays `RemoveCharacter` until released.
+  - `TestRemoveCharacterWaitsForRefresh`: a held character lock delays `RemoveCharacter` until released, and `AuthenticatedClient` for a different character returns promptly meanwhile.
+  - `TestRefreshAfterRemovalFails`: the character's token is deleted while a refresh waits for the lock; `Token()` returns an error wrapping `creds.ErrNotFound`, the endpoint sees no request, and nothing is saved.
+  - `TestStuckRefreshTimesOutWaiters`: a token endpoint that never answers; the first refresh fails at its 30-second timeout (lowered through a test hook), and a second source gets an error wrapping `filelock.ErrTimeout`.
 - [ ] **Step 2: Run** and expect failures.
-- [ ] **Step 3: Implement** ruling 6 and thread the lock directory from `commands`.
+- [ ] **Step 3: Implement** rulings 7 to 9 and thread the lock directory from `commands`.
 - [ ] **Step 4: Run** `go test ./sso ./esi ./commands` and expect PASS.
 - [ ] **Step 5: Docs and commit:** `sso/` row in `CLAUDE.md`, `docs/README.md`, `VERSION` 0.39.0, CHANGELOG; commit. Open PR B against PR A.
 
@@ -108,16 +124,17 @@
 
 **Interfaces:**
 - Consumes: `filelock.Acquire`.
-- Produces: `storeMeta.CheckedAt time.Time` (`json:"checkedAt"`); option `sde.WithClock(func() time.Time)`; const `checkWindow = 6 * time.Hour`.
+- Produces: `storeMeta.CheckedAt` and `storeMeta.RetryAfter` (`time.Time`, `json:"checkedAt"`/`json:"retryAfter"`), the same two fields on each dataset in `everef.json` (bumping `supplementsVersion`); option `sde.WithClock(func() time.Time)`; consts `checkWindow = 6 * time.Hour`, `retryDelay = 15 * time.Minute` and `syncLockTimeout = 20 * time.Minute`.
 
 - [ ] **Step 1: Write the failing tests** in `sync_test.go`:
-  - `TestSyncSkipsChecksInsideWindow`: after one sync, a second `Store` over the same directory 1 hour later makes zero requests to the fake dump, reference-data and esi-scrape servers.
+  - `TestSyncSkipsChecksInsideWindow`: after one sync, a second `Store` over the same directory 1 hour later makes zero requests to the fake dump, reference-data and esi-scrape servers, and still returns a type's `Radius`, a race's `AllianceID` and a graphic's `SofDNA`.
   - `TestSyncChecksAfterWindow`: 7 hours later it sends the version check, and `checkedAt` advances even when the ETag is unchanged.
-  - `TestFailedCheckDoesNotAdvanceCheckedAt`: a failing HEAD leaves `checkedAt` as it was.
+  - `TestFailedChecksSetRetryAfter`: three cases (HEAD fails; HEAD succeeds but the download fails; the dump is fine but EVE Ref fails): each keeps the old cache, leaves `checkedAt`, sets `retryAfter` 15 minutes out, and a second `Store` 5 minutes later makes no request while one 16 minutes later retries.
+  - `TestLockFailureKeepsUsableCache`: `sync.lock` held by the test and a check due; lookups still answer from the existing database and saved EVE Ref values, and the sync error wraps `filelock.ErrTimeout`.
   - `TestSchemaBumpIgnoresWindow`: a `meta.json` with an older `schemaVersion` re-downloads inside the window.
   - `TestCorruptMetaCountsAsNeverChecked`.
   - `TestConcurrentStoresDownloadOnce`: two helper processes open the same directory against a fake server that counts dump downloads; it sees one.
 - [ ] **Step 2: Run** and expect failures.
-- [ ] **Step 3: Implement** rulings 8 and 9. The version check and supplements run only outside the window; the lock wraps the whole `sync`; on acquiring it, re-read `meta.json` before deciding.
+- [ ] **Step 3: Implement** rulings 10 to 12. `sync` opens the existing database and reads `meta.json` and `everef.json` first; it takes the lock only when a source is due, re-reads both files under it, and checks only what is still due; supplements load `everef.json` into the store fields whether or not they are checked.
 - [ ] **Step 4: Run** `go test ./sde ./commands` and expect PASS; `GOOS=windows go vet ./...`.
 - [ ] **Step 5: Docs and commit:** `sde/` row in `CLAUDE.md` (one process-lifetime check becomes "at most once per window across processes"), `docs/README.md`, the spec's status line, `VERSION` 0.40.0, CHANGELOG; commit. Open PR C against PR B.
