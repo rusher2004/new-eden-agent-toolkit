@@ -154,7 +154,9 @@ func TestStore_SavePlan_ReportsWhatFailed(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(plans, "a.json"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if path, err := store.SavePlan("a.json", nil); path != "" || !errors.As(err, &pathErr) || !strings.HasPrefix(err.Error(), "write plan: ") {
+	var linkErr *os.LinkError
+	if path, err := store.SavePlan("a.json", nil); path != "" || !errors.As(err, &linkErr) || !strings.HasPrefix(err.Error(), "write plan: ") {
 		t.Errorf("with a directory in the way: %q, %v", path, err)
 	}
+	wantNoTempFiles(t, plans)
 }

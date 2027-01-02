@@ -4,15 +4,20 @@
 package config
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/rusher2004/new-eden-agent-toolkit/filelock"
 )
 
 // Character identifies a known EVE character by ID and display name, with
@@ -71,23 +76,43 @@ type legacyHaulProfile struct {
 // change only the fields that differ, so the user's comments, ordering,
 // notes and their own keys survive.
 type Store struct {
-	path string
+	path        string
+	lockTimeout time.Duration
+}
+
+// defaultLockTimeout is how long a write waits for another neat to finish
+// its own. A write takes milliseconds, so only a stuck process holds the
+// lock this long.
+const defaultLockTimeout = 30 * time.Second
+
+// Option changes how a Store works.
+type Option func(*Store)
+
+// WithLockTimeout sets how long a write waits for the lock on neat's saved
+// state before it fails with an error wrapping filelock.ErrTimeout. The
+// default is 30 seconds.
+func WithLockTimeout(d time.Duration) Option {
+	return func(s *Store) { s.lockTimeout = d }
 }
 
 // NewStore resolves the default config path, ~/.neat/config.json.
-func NewStore() (*Store, error) {
+func NewStore(opts ...Option) (*Store, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("resolve home directory: %w", err)
 	}
-	return NewStoreAt(filepath.Join(home, ".neat", "config.json")), nil
+	return NewStoreAt(filepath.Join(home, ".neat", "config.json"), opts...), nil
 }
 
 // NewStoreAt returns a Store backed by an explicit path, for tests and
 // callers that need to override the location. The YAML files sit in the
 // same directory.
-func NewStoreAt(path string) *Store {
-	return &Store{path: path}
+func NewStoreAt(path string, opts ...Option) *Store {
+	s := &Store{path: path, lockTimeout: defaultLockTimeout}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
 // Path returns config.json's path.
@@ -103,7 +128,7 @@ func (s *Store) SavePlan(name string, data []byte) (string, error) {
 		return "", fmt.Errorf("create plans directory: %w", err)
 	}
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	if err := writeAtomic(path, data); err != nil {
 		return "", fmt.Errorf("write plan: %w", err)
 	}
 	return path, nil
@@ -149,22 +174,70 @@ notes: why the route goes the way it does, for whoever plans with it next.`}
 // Load reads neat's state. Missing files are empty, not errors, so first run
 // has nothing special to handle. The first load after an upgrade moves
 // characters, facility profiles and haul profiles out of config.json into
-// their YAML files.
-func (s *Store) Load() (Config, error) {
+// their YAML files, and the first load of all starts hubs.yaml.
+//
+// Load takes the lock on neat's saved state only when it has one of those to
+// do, so reading an up-to-date install never waits for a writer. Without the
+// lock, a pending move is an error, and hubs that couldn't be added are
+// returned from memory for the next load to write.
+func (s *Store) Load() (cfg Config, err error) {
 	fc, err := s.loadFile()
 	if err != nil {
 		return Config{}, err
 	}
-	if len(fc.Characters)+len(fc.FacilityProfiles)+len(fc.HaulProfiles) > 0 {
+	if !fc.hasLegacySections() && !fc.hubsDue() {
+		return s.loadLists(fc, nil)
+	}
+	release, lockErr := s.lockUpdates()
+	if lockErr == nil {
+		defer releaseInto(&err, release)
+		return s.load()
+	}
+	// Whoever held the lock may have done the work meanwhile.
+	if fc, err = s.loadFile(); err != nil {
+		return Config{}, err
+	}
+	if fc.hasLegacySections() {
+		return Config{}, fmt.Errorf("move saved data out of config.json: %w", lockErr)
+	}
+	if !fc.hubsDue() {
+		return s.loadLists(fc, nil)
+	}
+	hubs, _, err := s.withFreshHubs(fc)
+	if err != nil {
+		return Config{}, err
+	}
+	warnHubsNotWritten(lockErr)
+	return s.loadLists(fc, hubs)
+}
+
+// load is Load for a caller that holds the lock from lockUpdates, which it
+// never takes itself: a second acquire in the same process would wait for
+// the first.
+func (s *Store) load() (Config, error) {
+	fc, err := s.loadFile()
+	if err != nil {
+		return Config{}, err
+	}
+	if fc.hasLegacySections() {
 		if fc, err = s.migrate(fc); err != nil {
 			return Config{}, err
 		}
 	}
-	seeded, err := s.seedHubs(fc)
-	if err != nil {
-		return Config{}, err
+	var hubs []HubProfile
+	if fc.hubsDue() {
+		if hubs, err = s.seedHubs(fc); err != nil {
+			return Config{}, err
+		}
 	}
-	cfg := Config{AnalyticsDisabled: fc.AnalyticsDisabled}
+	return s.loadLists(fc, hubs)
+}
+
+// loadLists reads the YAML files. hubs, if not nil, is used instead of
+// hubs.yaml, which may not hold them if it couldn't be written.
+func (s *Store) loadLists(fc fileConfig, hubs []HubProfile) (Config, error) {
+	cfg := Config{AnalyticsDisabled: fc.AnalyticsDisabled, HubProfiles: hubs}
+	var err error
 	if cfg.Characters, err = s.characters().load(); err != nil {
 		return Config{}, err
 	}
@@ -180,16 +253,39 @@ func (s *Store) Load() (Config, error) {
 	if cfg.Structures, err = s.structures().load(); err != nil {
 		return Config{}, err
 	}
-	if seeded != nil {
-		cfg.HubProfiles = seeded
-	} else if cfg.HubProfiles, err = s.hubs().load(); err != nil {
-		return Config{}, err
+	if hubs == nil {
+		if cfg.HubProfiles, err = s.hubs().load(); err != nil {
+			return Config{}, err
+		}
 	}
 	return cfg, nil
 }
 
+// hasLegacySections reports whether config.json still holds data that
+// belongs in the YAML files.
+func (fc fileConfig) hasLegacySections() bool {
+	return len(fc.Characters)+len(fc.FacilityProfiles)+len(fc.HaulProfiles) > 0
+}
+
+// hubsDue reports whether hubs.yaml is missing hubs: built-in ones not
+// offered yet, or ones config.json used to hold.
+func (fc fileConfig) hubsDue() bool {
+	return len(fc.HubProfiles) > 0 || len(fc.freshHubs()) > 0
+}
+
+// freshHubs are the built-in hubs not yet offered to the user.
+func (fc fileConfig) freshHubs() []HubProfile {
+	var fresh []HubProfile
+	for _, h := range BuiltinHubs {
+		if !slices.Contains(fc.OfferedHubIDs, h.StationID) {
+			fresh = append(fresh, h)
+		}
+	}
+	return fresh
+}
+
 func (s *Store) loadFile() (fileConfig, error) {
-	data, err := os.ReadFile(s.path)
+	data, err := readShared(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return fileConfig{}, nil
 	}
@@ -206,7 +302,8 @@ func (s *Store) loadFile() (fileConfig, error) {
 // migrate moves config.json's characters, facility profiles and haul
 // profiles into their YAML files. A YAML file that already exists wins (a
 // previous move was interrupted after writing it). config.json loses each
-// section only after its YAML file is written.
+// section only after its YAML file is written. The caller holds the lock from
+// lockUpdates.
 func (s *Store) migrate(fc fileConfig) (fileConfig, error) {
 	unlock := lockFile(s.path)
 	defer unlock()
@@ -269,28 +366,64 @@ func moveTo[T any](l yamlList[T], entries []T) error {
 	return nil
 }
 
-// updateLocks holds one lock per config.json path, so an Update's load and
-// save can't interleave with another Update or Save in this process, through
-// any Store for the same path.
+// updateLocks holds one in-process lock per config.lock path: a channel that
+// takes one token, so waiting for it can time out. It lets this process's
+// writers queue instead of polling the file lock against each other.
 var updateLocks sync.Map
 
-func (s *Store) lockUpdates() func() {
-	m, _ := updateLocks.LoadOrStore(s.path, &sync.Mutex{})
-	mu := m.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+// lockUpdates takes the lock on all of neat's saved state, config.json and
+// the YAML files: first within this process, then config.lock beside
+// config.json, which keeps out other neat processes. It is always taken
+// before any lockFile, never while holding one, and never twice by one call
+// path, since the second would wait for the first. Both waits together last
+// at most the store's lock timeout.
+func (s *Store) lockUpdates() (release func() error, err error) {
+	path := s.file("config.lock")
+	deadline := time.Now().Add(s.lockTimeout)
+	v, _ := updateLocks.LoadOrStore(path, make(chan struct{}, 1))
+	local := v.(chan struct{})
+	timer := time.NewTimer(s.lockTimeout)
+	defer timer.Stop()
+	select {
+	case local <- struct{}{}:
+	case <-timer.C:
+		return nil, fmt.Errorf("lock saved state: wait for lock %s: %w", path, filelock.ErrTimeout)
+	}
+	unlock, err := filelock.Acquire(context.Background(), path, time.Until(deadline))
+	if err != nil {
+		<-local
+		return nil, fmt.Errorf("lock saved state: %w", err)
+	}
+	return func() error {
+		defer func() { <-local }()
+		return unlock()
+	}, nil
+}
+
+// releaseInto releases a lock in a defer, adding any failure to the
+// function's own error.
+func releaseInto(err *error, release func() error) {
+	if rerr := release(); rerr != nil {
+		*err = errors.Join(*err, fmt.Errorf("release saved state: %w", rerr))
+	}
 }
 
 // Update loads neat's state, applies change to it and saves the result,
-// holding one lock from the load to the save. Every writer goes through
-// Update: a Save of a Config loaded earlier writes back that whole Config,
-// undoing whatever another writer saved in between (the login page and
-// parallel tool calls can both write). If change returns an error, nothing
-// is saved. Update returns every value it changed in the YAML files.
-func (s *Store) Update(change func(*Config) error) ([]Change, error) {
-	unlock := s.lockUpdates()
-	defer unlock()
-	cfg, err := s.Load()
+// holding one lock, against other goroutines and other neat processes, from
+// the load to the save. Every writer goes through Update: a Save of a Config
+// loaded earlier writes back that whole Config, undoing whatever another
+// writer saved in between (the login page, parallel tool calls and other
+// neat commands can all write). If change returns an error, nothing is
+// saved. change must not write through a Store itself: it would wait for the
+// lock its own Update holds. Update returns every value it changed in the
+// YAML files.
+func (s *Store) Update(change func(*Config) error) (changes []Change, err error) {
+	release, err := s.lockUpdates()
+	if err != nil {
+		return nil, err
+	}
+	defer releaseInto(&err, release)
+	cfg, err := s.load()
 	if err != nil {
 		return nil, err
 	}
@@ -304,17 +437,18 @@ func (s *Store) Update(change func(*Config) error) ([]Change, error) {
 // replaces everything with cfg, so use Update to change state that's
 // already saved.
 func (s *Store) Save(cfg Config) error {
-	unlock := s.lockUpdates()
-	defer unlock()
-	_, err := s.saveChanges(cfg)
+	_, err := s.SaveChanges(cfg)
 	return err
 }
 
 // SaveChanges writes cfg like Save and returns every value it changed in the
 // YAML files.
-func (s *Store) SaveChanges(cfg Config) ([]Change, error) {
-	unlock := s.lockUpdates()
-	defer unlock()
+func (s *Store) SaveChanges(cfg Config) (changes []Change, err error) {
+	release, err := s.lockUpdates()
+	if err != nil {
+		return nil, err
+	}
+	defer releaseInto(&err, release)
 	return s.saveChanges(cfg)
 }
 
@@ -347,8 +481,7 @@ func (s *Store) saveFile(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(s.path); err == nil && fc.AnalyticsDisabled == cfg.AnalyticsDisabled &&
-		len(fc.Characters)+len(fc.FacilityProfiles)+len(fc.HaulProfiles) == 0 {
+	if _, err := os.Stat(s.path); err == nil && fc.AnalyticsDisabled == cfg.AnalyticsDisabled && !fc.hasLegacySections() {
 		return nil
 	}
 	// Legacy hub profiles stay until seedHubs has written them to hubs.yaml.
@@ -358,49 +491,37 @@ func (s *Store) saveFile(cfg Config) error {
 // seedHubs starts hubs.yaml with the built-in hubs and any hub profiles
 // config.json had, and adds built-in hubs a later neat release introduced.
 // A built-in hub is offered once: if the user deletes it, it stays deleted.
-// It returns the hubs when it changed them, or nil when there was nothing
-// to do. Failing to write is not an error, since loading must work even
-// where neat can't write: the hubs are returned anyway, and the next load
-// tries again.
+// It returns the hubs. Failing to write is not an error, since loading must
+// work even where neat can't write: the hubs are returned anyway, and the
+// next load tries again. The caller holds the lock from lockUpdates.
 func (s *Store) seedHubs(fc fileConfig) ([]HubProfile, error) {
-	offered := map[int64]bool{}
-	for _, id := range fc.OfferedHubIDs {
-		offered[id] = true
-	}
-	var fresh []HubProfile
-	for _, h := range BuiltinHubs {
-		if !offered[h.StationID] {
-			fresh = append(fresh, h)
-		}
-	}
-	if len(fresh) == 0 && len(fc.HubProfiles) == 0 {
-		return nil, nil
-	}
 	unlock := lockFile(s.path)
 	defer unlock()
-	// Re-read under the lock, so another load or save since fc was read
-	// (a deleted hub recorded as offered, the analytics setting) isn't undone.
-	fc, err := s.loadFile()
+	hubs, fc, err := s.withFreshHubs(fc)
 	if err != nil {
 		return nil, err
 	}
-	fresh = fresh[:0]
-	offered = map[int64]bool{}
-	for _, id := range fc.OfferedHubIDs {
-		offered[id] = true
+	if _, err := s.hubs().sync(hubs); err != nil {
+		warnHubsNotWritten(err)
+		return hubs, nil
 	}
-	for _, h := range BuiltinHubs {
-		if !offered[h.StationID] {
-			fresh = append(fresh, h)
-		}
+	if err := s.writeFile(fc); err != nil {
+		slog.Default().Warn("config: couldn't record the built-in hubs added to hubs.yaml in config.json", "error", err)
 	}
-	if len(fresh) == 0 && len(fc.HubProfiles) == 0 {
-		return nil, nil
-	}
+	return hubs, nil
+}
+
+func warnHubsNotWritten(err error) {
+	slog.Default().Warn("config: couldn't write hubs.yaml; using the built-in hubs in memory and trying again next time", "error", err)
+}
+
+// withFreshHubs returns hubs.yaml's hubs plus the ones it's missing, and fc
+// recording them as added. It writes nothing.
+func (s *Store) withFreshHubs(fc fileConfig) ([]HubProfile, fileConfig, error) {
 	l := s.hubs()
 	hubs, err := l.load()
 	if err != nil {
-		return nil, err
+		return nil, fc, err
 	}
 	if _, err := os.Stat(l.path); errors.Is(err, os.ErrNotExist) {
 		// Hubs the user saved before come first, so the default stays theirs.
@@ -412,21 +533,14 @@ func (s *Store) seedHubs(fc fileConfig) ([]HubProfile, error) {
 	for _, h := range hubs {
 		have[h.StationID] = true
 	}
-	for _, h := range fresh {
+	for _, h := range fc.freshHubs() {
 		if !have[h.StationID] {
 			hubs = append(hubs, h)
 		}
 		fc.OfferedHubIDs = append(fc.OfferedHubIDs, h.StationID)
 	}
-	if _, err := l.sync(hubs); err != nil {
-		slog.Default().Warn("config: couldn't write hubs.yaml; using the built-in hubs in memory and trying again next time", "error", err)
-		return hubs, nil
-	}
 	fc.HubProfiles = nil
-	if err := s.writeFile(fc); err != nil {
-		slog.Default().Warn("config: couldn't record the built-in hubs added to hubs.yaml in config.json", "error", err)
-	}
-	return hubs, nil
+	return hubs, fc, nil
 }
 
 // writeFile writes config.json atomically (temp file + rename), creating
@@ -441,12 +555,30 @@ func (s *Store) writeFile(fc fileConfig) error {
 		return fmt.Errorf("marshal config: %w", err)
 	}
 
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return fmt.Errorf("write temp config: %w", err)
+	if err := writeAtomic(s.path, data); err != nil {
+		return fmt.Errorf("write config: %w", err)
 	}
-	if err := os.Rename(tmp, s.path); err != nil {
-		return fmt.Errorf("rename temp config into place: %w", err)
+	return nil
+}
+
+// writeAtomic replaces the file at path with data through a temporary file
+// of its own in the same directory, so a reader sees the old contents or the
+// new, never part of either, and two processes writing at once never share a
+// temporary file. The file is readable by the user only.
+func writeAtomic(path string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp file for %s: %w", path, err)
+	}
+	tmp := f.Name()
+	if _, err := f.Write(data); err != nil {
+		return errors.Join(fmt.Errorf("write %s: %w", tmp, err), f.Close(), os.Remove(tmp))
+	}
+	if err := f.Close(); err != nil {
+		return errors.Join(fmt.Errorf("close %s: %w", tmp, err), os.Remove(tmp))
+	}
+	if err := rename(tmp, path); err != nil {
+		return errors.Join(fmt.Errorf("move %s into place: %w", tmp, err), os.Remove(tmp))
 	}
 	return nil
 }

@@ -119,7 +119,7 @@ The [tool reference](docs/reference/tools.md) lists every tool.
 
 **Command line (preview):** every tool also runs straight from the terminal, with no Claude involved, such as `neat character` (log characters in, list and describe them), `neat wallet`, `neat asset`, `neat contract` and `neat loyalty`. Results are JSON on stdout. Run `neat --help` for every command group, and add `--help` to any command for its options.
 
-For now, run the commands that save something on your computer one at a time, and not while Claude is using neat: `neat character add`, `update` and `remove`, `neat structure saved save`, `delete` and `list` (which records the clone bays it finds), `neat market hub save`, `delete` and `validate`, `neat route saved save` and `delete`, `neat haul profile save` and `delete`, and `neat industry profile save`, `delete` and `calibrate`. Two copies of neat saving at once can lose one of the changes.
+Commands that save your characters, profiles, routes, structures or trade hubs can run at the same time as each other, and while Claude is using neat: each waits its turn to save, so no saved change is lost.
 
 ### Industry planning
 
