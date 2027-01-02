@@ -64,6 +64,7 @@ func TestReads_ErrorsKeepTheirCause(t *testing.T) {
 // with what it was reading.
 func TestReads_ReportUnopenableClients(t *testing.T) {
 	e := newEnv(t)
+	sellOre(e)
 	for _, tc := range []struct {
 		name, tool, input, want string
 		opens                   int // clients that open before none do
@@ -74,6 +75,7 @@ func TestReads_ReportUnopenableClients(t *testing.T) {
 		{"corporation jobs", "calibrate_facility_profile", `{"name":"Home Sotiyo","characterId":90000001,"corporationId":98000001,"jobId":1}`, "corporation jobs: ", 0},
 		{"character blueprints", "find_owned_blueprints", `{"characterId":90000001}`, "character blueprints: ", 0},
 		{"corporation blueprints", "find_owned_blueprints", `{"characterId":90000001,"corporationId":98000001}`, "corporation blueprints: ", 0},
+		{"structure market", "solve_ore_mix", `{"minerals":[{"typeId":34,"quantity":1}],"refinerId":90000001,"facility":"Home Tatara","hub":"Amamake"}`, "read structure 1022167642188's market through character 90000001", 2},
 	} {
 		e.world.opensLeft = new(tc.opens)
 		if _, err := e.run(t, tc.tool, tc.input); !errors.Is(err, errUnopened) || !strings.Contains(err.Error(), tc.want) {

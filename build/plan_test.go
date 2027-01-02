@@ -208,7 +208,6 @@ func TestPlan_BuildVersusBuy(t *testing.T) {
 		}
 	}
 	// A builder without the skills doesn't get the job; one of two with them does.
-	e.plan(t, in+`}`)
 	for builders, want := range map[string]string{`[90000002]`: industry.DecideBuy, `[90000002,90000001]`: industry.DecideBuild} {
 		for _, d := range e.plan(t, in+`,"builderIds":`+builders+`}`).Decisions {
 			if d.Name == "Reinforced Carbon Fiber" && d.Decision != want {
