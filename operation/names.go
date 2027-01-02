@@ -2,7 +2,6 @@ package operation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"reflect"
@@ -249,18 +248,45 @@ func InputAnyForm(n Names, op, field string) string {
 	return name + ", or " + field + " in the --json input"
 }
 
-// ErrorText is err's message with the first Worded error in it reworded for n.
-// Context wrapped around it ("list members: ...") is kept. An error with no
-// Worded in it gives err.Error().
+// ErrorText is err's message with every Worded error in it reworded for n,
+// including each of several joined ones. Context wrapped around them
+// ("list members: ...") is kept. An error with no Worded in it gives
+// err.Error().
 func ErrorText(err error, n Names) string {
 	if err == nil {
 		return ""
 	}
 	full := err.Error()
-	var w Worded
-	if !errors.As(err, &w) || w.Error() == "" {
-		return full
+	var b strings.Builder
+	for _, w := range wordedIn(err) {
+		// Each replaces one occurrence, after the one before it, so two with
+		// the same text are both reworded and nothing is reworded twice.
+		before, after, ok := strings.Cut(full, w.Error())
+		if !ok || w.Error() == "" {
+			continue
+		}
+		b.WriteString(before)
+		b.WriteString(w.ErrorFor(n))
+		full = after
 	}
-	// Only the first occurrence of the worded text is replaced.
-	return strings.Replace(full, w.Error(), w.ErrorFor(n), 1)
+	return b.String() + full
+}
+
+// wordedIn lists the outermost Worded errors in err's tree, in the order their
+// messages read.
+func wordedIn(err error) []Worded {
+	if w, ok := err.(Worded); ok {
+		return []Worded{w}
+	}
+	switch e := err.(type) {
+	case interface{ Unwrap() error }:
+		return wordedIn(e.Unwrap())
+	case interface{ Unwrap() []error }:
+		var out []Worded
+		for _, sub := range e.Unwrap() {
+			out = append(out, wordedIn(sub)...)
+		}
+		return out
+	}
+	return nil
 }

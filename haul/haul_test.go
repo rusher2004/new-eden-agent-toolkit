@@ -57,11 +57,21 @@ type world struct {
 	opened     []int32                                                      // every client opened, in order
 	skillReads []int32                                                      // whose skills were read
 	marketRead []int32                                                      // who read a structure's market
+	refusal    error                                                        // what a failing call fails with; nil is errUnread
+	onOpen     func(id int32)                                               // called as each client is opened
+	onOrders   func(typeID int64)                                           // called as an order book is read
+}
+
+func (w *world) refused() error {
+	if w.refusal != nil {
+		return w.refusal
+	}
+	return errUnread
 }
 
 func (w *world) err(call string) error {
 	if w.fail[call] {
-		return errUnread
+		return w.refused()
 	}
 	return nil
 }
@@ -74,6 +84,9 @@ type member struct {
 
 func (w *world) open(_ context.Context, id int32) (member, error) {
 	w.opened = append(w.opened, id)
+	if w.onOpen != nil {
+		w.onOpen(id)
+	}
 	if w.unopened[id] {
 		return member{}, errors.New("no refresh token")
 	}
@@ -92,7 +105,7 @@ func (m member) CharacterSkills(context.Context) (*esiapi.CharactersSkills, erro
 func (m member) Assets(context.Context, int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
 	a, ok := m.assets[m.id]
 	if !ok {
-		return nil, 0, errUnread
+		return nil, 0, m.refused()
 	}
 	return a, max(m.pages, 1), m.err("assets")
 }
@@ -114,8 +127,11 @@ func (m member) StructureMarketOrders(context.Context, int64, int32) ([]esiapi.M
 }
 
 func (w *world) MarketOrders(_ context.Context, _ int64, _ string, typeID int64, _ int32) ([]esiapi.MarketsRegionIdOrdersGetInner, int32, error) {
+	if w.onOrders != nil {
+		w.onOrders(typeID)
+	}
 	if w.noPrice[typeID] {
-		return nil, 0, errUnread
+		return nil, 0, w.refused()
 	}
 	price, ok := map[int64]float64{34: 4, 35: 16, isotopes: 590}[typeID]
 	if !ok {
@@ -208,6 +224,11 @@ func newEnv(t *testing.T, w *world, edit func(*config.Config)) *env {
 // with a Service made for the call. The result has its keys sorted.
 func (e *env) run(t *testing.T, tool, input string) (string, error) {
 	t.Helper()
+	return e.runWith(t, context.Background(), tool, input)
+}
+
+func (e *env) runWith(t *testing.T, ctx context.Context, tool, input string) (string, error) {
+	t.Helper()
 	svc := haul.New(e.world.open, func() *world { return e.world }, e.store, universe.NewNamer(e.sde, "test"), e.sde, "test")
 	for _, op := range svc.Operations() {
 		if op.Name != tool {
@@ -217,7 +238,7 @@ func (e *env) run(t *testing.T, tool, input string) (string, error) {
 		if err != nil {
 			t.Fatalf("%s: decoding %s: %v", tool, input, err)
 		}
-		out, err := op.Run(context.Background(), in)
+		out, err := op.Run(ctx, in)
 		if err != nil {
 			return "", err
 		}
@@ -647,5 +668,39 @@ func TestDeleteHaulProfile(t *testing.T) {
 	_, err := e.run(t, "delete_haul_profile", `{"name":"jf"}`)
 	if err == nil || !strings.Contains(err.Error(), `"jf"`) || !errors.Is(err, operation.ErrInvalidInput) || e.store.updates != 2 {
 		t.Errorf("deleting it again: err = %v after %d updates, want bad input from inside the second", err, e.store.updates)
+	}
+}
+
+// cliNames words operations as a command line would.
+type cliNames struct{}
+
+func (cliNames) Op(name string) string        { return "neat " + name }
+func (cliNames) Input(_, field string) string { return "--" + field }
+
+// A fuel price that needs a scope not granted names the adapter's own command,
+// for the first ship and the others.
+func TestPlanHaul_MissingScopeIsWordedForTheAdapter(t *testing.T) {
+	w := &world{noPrice: map[int64]bool{isotopes: true}, refusal: &esi.MissingScopeError{CharacterID: jfPilot, Scope: "esi-markets.structure_markets.v1", Group: "market"}}
+	ctx := operation.WithNames(context.Background(), cliNames{})
+	got, err := newEnv(t, w, nil).runWith(t, ctx, "plan_haul", `{"haulProfile":"JF","with":["JF two"],`+trip+`}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(got, "call neat add_character") != 2 || strings.Contains(got, "call add_character") {
+		t.Errorf("result = %s, want both notes to name the adapter's command", got)
+	}
+}
+
+// Interrupted while pricing fuel, it fails instead of returning a free trip.
+func TestPlanHaul_CancelledIsAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &world{noPrice: map[int64]bool{isotopes: true}, onOrders: func(typeID int64) {
+		if typeID == isotopes {
+			cancel()
+		}
+	}}
+	if got, err := newEnv(t, w, nil).runWith(t, ctx, "plan_haul", `{"haulProfile":"JF",`+trip+`}`); !errors.Is(err, context.Canceled) {
+		t.Errorf("result = %s, err = %v, want context.Canceled", got, err)
 	}
 }

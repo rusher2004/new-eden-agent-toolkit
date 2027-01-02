@@ -92,7 +92,7 @@ func ReadOthers[C characterClonesESI](ctx context.Context, open func(ctx context
 		}
 		cl, err := readClones(ctx, open, c.ID)
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("couldn't read %s's jump clones, so clone bays they'd prove aren't counted: %v", c.Name, err))
+			warnings = append(warnings, fmt.Sprintf("couldn't read %s's jump clones, so clone bays they'd prove aren't counted: %s", c.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 			continue
 		}
 		clones = append(clones, cl)
@@ -206,17 +206,17 @@ func (s *Service) ListJumpClones(ctx context.Context, in ListJumpClonesInput) (L
 	for _, c := range chars {
 		client, err := s.openCharacter(ctx, c.ID)
 		if err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's clones: %v", c.Name, err))
+			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's clones: %s", c.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 			continue
 		}
 		clones, err := Read(ctx, client, c.ID)
 		if err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's clones: %v", c.Name, err))
+			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's clones: %s", c.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 			continue
 		}
 		allClones = append(allClones, clones)
 		if _, st, sr, err := location.ReadLocation(ctx, client); err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's location, so whether they can clone jump from there is unknown: %v", c.Name, err))
+			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's location, so whether they can clone jump from there is unknown: %s", c.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 		} else {
 			located[c.ID] = true
 			if st != nil {
@@ -227,7 +227,7 @@ func (s *Service) ListJumpClones(ctx context.Context, in ListJumpClonesInput) (L
 		}
 		skills, err := skill.ActiveLevels(ctx, s.characters, s.openCharacter, c.ID)
 		if err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's skills, so their cooldown and clone capacity assume untrained skills: %v", c.Name, err))
+			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's skills, so their cooldown and clone capacity assume untrained skills: %s", c.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 			skills = map[int64]int{}
 		}
 		sync := skills[nav.SkillInfomorphSynchronizing]
@@ -253,7 +253,7 @@ func (s *Service) ListJumpClones(ctx context.Context, in ListJumpClonesInput) (L
 			cc.JumpClones = append(cc.JumpClones, call.cloneLocation(ctx, cfg, jc.LocationID, jc.LocationType, jc.Implants))
 		}
 		if implants, err := ReadImplants(ctx, client); err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read the implants in %s's current clone, so they're unknown, not none: %v", c.Name, err))
+			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read the implants in %s's current clone, so they're unknown, not none: %s", c.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 		} else {
 			names := []string{}
 			for _, imp := range implants {
@@ -277,6 +277,11 @@ func (s *Service) ListJumpClones(ctx context.Context, in ListJumpClonesInput) (L
 			cc.JumpFromHere = CheckJumpFromHere(ctx, s.names, cfg, docked[cc.CharacterID], proven)
 		}
 		cc.ReadyNow = cc.CooldownReady && cc.JumpFromHere.Status == JumpFromYes
+	}
+	// A cancelled read isn't one the game refused: fail rather than return the rest
+	// as if it were everything.
+	if err := ctx.Err(); err != nil {
+		return ListJumpClonesOutput{}, fmt.Errorf("list jump clones: %w", err)
 	}
 	return out, nil
 }

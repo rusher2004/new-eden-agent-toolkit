@@ -7,6 +7,7 @@ import (
 
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/nav"
+	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
@@ -225,7 +226,7 @@ func (s *Service) ListCapabilities(ctx context.Context, in ListCharacterCapabili
 	for _, c := range chars {
 		skills, err := skill.ActiveLevels(ctx, s.characters, s.open, c.ID)
 		if err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's skills: %v", c.Name, err))
+			out.Warnings = append(out.Warnings, fmt.Sprintf("couldn't read %s's skills: %s", c.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 			continue
 		}
 		cc := CharacterCapabilities{CharacterID: c.ID, CharacterName: c.Name, Account: c.Account, Abilities: []AbilityView{}, Hulls: flyableClasses(skills, classTypes, classHulls)}
@@ -240,6 +241,11 @@ func (s *Service) ListCapabilities(ctx context.Context, in ListCharacterCapabili
 			cc.Abilities = append(cc.Abilities, v)
 		}
 		out.Characters = append(out.Characters, cc)
+	}
+	// A cancelled read isn't one the game refused: fail rather than return the rest
+	// as if it were everything.
+	if err := ctx.Err(); err != nil {
+		return ListCharacterCapabilitiesOutput{}, fmt.Errorf("list character capabilities: %w", err)
 	}
 	return out, nil
 }

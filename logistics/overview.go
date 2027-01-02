@@ -177,13 +177,13 @@ func (s *Service) Overview(ctx context.Context, in GetLogisticsOverviewInput) (G
 		r := s.readOverview(ctx, c.ID)
 		oc := OverviewCharacter{CharacterID: c.ID, CharacterName: c.Name, Account: c.Account, Abilities: []string{}, Hulls: []HullClass{}}
 		if r.openErr != nil {
-			oc.Unread = append(oc.Unread, fmt.Sprintf("everything (the ESI client couldn't be opened): %v", r.openErr))
+			oc.Unread = append(oc.Unread, fmt.Sprintf("everything (the ESI client couldn't be opened): %s", operation.ErrorText(r.openErr, operation.NamesFrom(ctx))))
 		}
 		unread := func(part string, err error) {
 			if r.openErr != nil {
 				return // already reported once above
 			}
-			oc.Unread = append(oc.Unread, fmt.Sprintf("%s: %v", part, err))
+			oc.Unread = append(oc.Unread, fmt.Sprintf("%s: %s", part, operation.ErrorText(err, operation.NamesFrom(ctx))))
 		}
 
 		if r.onlineErr != nil {
@@ -309,6 +309,11 @@ func (s *Service) Overview(ctx context.Context, in GetLogisticsOverviewInput) (G
 			out.Conflicts = append(out.Conflicts, fmt.Sprintf("%s are all labelled %q but are online at the same time, so they aren't all on one account. Ask the user which account each is on and fix the labels with %s.", strings.Join(on, " and "), l, operation.NamesFrom(ctx).Op("update_character_details")))
 		}
 	}
+	// A cancelled read isn't one the game refused: fail rather than return the rest
+	// as if it were everything.
+	if err := ctx.Err(); err != nil {
+		return GetLogisticsOverviewOutput{}, fmt.Errorf("logistics overview: %w", err)
+	}
 	return out, nil
 }
 
@@ -378,12 +383,12 @@ func (s *Service) confirmOnlineConflicts(ctx context.Context, suspect map[string
 		for _, c := range chars {
 			client, err := s.open(ctx, c.ID)
 			if err != nil {
-				warnings = append(warnings, fmt.Sprintf("couldn't re-check %s's online status, so an account conflict involving them may be missed: open ESI client: %v", c.Name, err))
+				warnings = append(warnings, fmt.Sprintf("couldn't re-check %s's online status, so an account conflict involving them may be missed: open ESI client: %s", c.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 				continue
 			}
 			st, err := location.ReadOnline(ctx, client)
 			if err != nil || st == nil {
-				warnings = append(warnings, fmt.Sprintf("couldn't re-check %s's online status, so an account conflict involving them may be missed: %v", c.Name, err))
+				warnings = append(warnings, fmt.Sprintf("couldn't re-check %s's online status, so an account conflict involving them may be missed: %s", c.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 				continue
 			}
 			if st.Online {

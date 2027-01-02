@@ -98,9 +98,14 @@ func (s *Service) PlanJump(ctx context.Context, in PlanJumpRouteInput) (PlanJump
 	}
 	lines, err := pricer.Quote(ctx, hub, []trade.Item{{TypeID: req.Drive.FuelTypeID, Quantity: max(out.Routes[0].Fuel, 1)}}, nil)
 	if err != nil {
-		out.Notes = append(out.Notes, "fuel price unavailable: "+err.Error())
+		out.Notes = append(out.Notes, "fuel price unavailable: "+operation.ErrorText(err, operation.NamesFrom(ctx)))
 	} else if len(lines) == 1 {
 		out.FuelPrice = lines[0].Average
+	}
+	// A cancelled read isn't one the game refused: fail rather than return the rest
+	// as if it were everything.
+	if err := ctx.Err(); err != nil {
+		return PlanJumpRouteOutput{}, fmt.Errorf("plan jump route: %w", err)
 	}
 	return out, nil
 }

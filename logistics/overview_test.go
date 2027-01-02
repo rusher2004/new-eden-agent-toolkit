@@ -57,6 +57,7 @@ type world struct {
 	mu       sync.Mutex
 	onlines  map[int32]int // online reads so far
 	opened   []int32
+	refusal  error // what a refused read fails with; nil is errScope
 }
 
 var errScope = errors.New("missing scope")
@@ -80,6 +81,9 @@ func (m member) read(call string) error {
 		m.onRead(call, m.id)
 	}
 	if m.refused[fmt.Sprintf("%s %d", call, m.id)] {
+		if m.refusal != nil {
+			return m.refusal
+		}
 		return errScope
 	}
 	return nil
@@ -709,5 +713,37 @@ func TestPlanningReads_RememberNothingBetweenCalls(t *testing.T) {
 		if reads[0] == 0 || reads[0] != reads[1] {
 			t.Errorf("%s: basic type reads per call = %v, want the same number each time", tool, reads)
 		}
+	}
+}
+
+// A part left out for want of a scope names the adapter's own command.
+func TestOverview_MissingScopeIsWordedForTheAdapter(t *testing.T) {
+	w := &world{skills: map[int32]map[int64]int64{reconPilot: {}, carrierPilot: {}}, refused: map[string]bool{"clones 101": true, "clones 102": true},
+		refusal: &esi.MissingScopeError{CharacterID: reconPilot, Scope: "esi-clones.read_clones.v1", Group: "clones"}}
+	got, err := newPlanEnv(t, w, nil).run(t, operation.WithNames(context.Background(), cliNames{}), "get_logistics_overview", `{"characterIds":[101]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(got, "call neat add_character") != 2 || strings.Contains(got, "call add_character") {
+		t.Errorf("result = %s, want the unread part and the warning to name the adapter's command", got)
+	}
+}
+
+// Interrupted between characters, both reads of several characters fail
+// instead of returning the ones they had.
+func TestPlanningReads_CancelledIsAnError(t *testing.T) {
+	for _, tool := range []string{"get_logistics_overview", capabilitiesTool} {
+		t.Run(tool, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			w := &world{skills: map[int32]map[int64]int64{reconPilot: {}, carrierPilot: {}}, onRead: func(_ string, id int32) {
+				if id == carrierPilot {
+					cancel()
+				}
+			}}
+			if got, err := newPlanEnv(t, w, nil).run(t, ctx, tool, `{}`); !errors.Is(err, context.Canceled) {
+				t.Errorf("result = %s, err = %v, want context.Canceled", got, err)
+			}
+		})
 	}
 }

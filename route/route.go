@@ -132,7 +132,7 @@ type GetRouteInput struct {
 	DestinationSystemID int64                  `json:"destinationSystemId" jsonschema:"the destination solar system ID"`
 	AvoidSystems        []int64                `json:"avoidSystems,omitempty" jsonschema:"solar system IDs to avoid; omit for no restriction"`
 	Connections         []RouteConnectionInput `json:"connections,omitempty" jsonschema:"additional one-way connections (e.g. jump bridges) between systems; omit for none"`
-	Preference          *string                `json:"preference,omitempty" jsonschema:"route preference: shortest, secure, or insecure; omit for ESI's default (shortest)"`
+	Preference          *string                `json:"preference,omitempty" jsonschema:"route preference: Shorter, Safer or LessSecure, spelled exactly so; omit for ESI's default (Shorter)"`
 	SecurityPenalty     *int64                 `json:"securityPenalty,omitempty" jsonschema:"strictness of the security preference; omit for ESI's default"`
 }
 

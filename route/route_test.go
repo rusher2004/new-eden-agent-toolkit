@@ -117,6 +117,11 @@ func newService(fake *fakeESI, names fakeNames) *route.Service {
 // run, encode the output.
 func run(t *testing.T, svc *route.Service, tool, input string) (string, error) {
 	t.Helper()
+	return runWith(t, context.Background(), svc, tool, input)
+}
+
+func runWith(t *testing.T, ctx context.Context, svc *route.Service, tool, input string) (string, error) {
+	t.Helper()
 	for _, op := range svc.Operations() {
 		if op.Name != tool {
 			continue
@@ -125,7 +130,7 @@ func run(t *testing.T, svc *route.Service, tool, input string) (string, error) {
 		if err != nil {
 			t.Fatalf("%s: decoding %s: %v", tool, input, err)
 		}
-		out, err := op.Run(context.Background(), in)
+		out, err := op.Run(ctx, in)
 		if err != nil {
 			return "", err
 		}
@@ -156,7 +161,7 @@ func TestGetRoute_PinsFullOutputAndPassesEveryInputToESI(t *testing.T) {
 	names := fakeNames{30000142: "Jita", 30000144: "Perimeter", 30000145: "Urlen"}
 	got, err := run(t, newService(fake, names), "get_route", `{
 		"originSystemId":30000142,"destinationSystemId":30000145,"avoidSystems":[30000200],
-		"connections":[{"from":30000142,"to":30000144}],"preference":"secure","securityPenalty":1}`)
+		"connections":[{"from":30000142,"to":30000144}],"preference":"Safer","securityPenalty":1}`)
 	if err != nil {
 		t.Fatalf("returned error: %v", err)
 	}
@@ -171,8 +176,8 @@ func TestGetRoute_PinsFullOutputAndPassesEveryInputToESI(t *testing.T) {
 	if len(fake.gotConnections) != 1 || fake.gotConnections[0].From != 30000142 || fake.gotConnections[0].To != 30000144 {
 		t.Errorf("connections = %+v, want one 30000142 -> 30000144", fake.gotConnections)
 	}
-	if fake.gotPreference == nil || *fake.gotPreference != "secure" || fake.gotSecurityPenalty == nil || *fake.gotSecurityPenalty != 1 {
-		t.Errorf("preference = %v, security penalty = %v, want secure and 1", fake.gotPreference, fake.gotSecurityPenalty)
+	if fake.gotPreference == nil || *fake.gotPreference != "Safer" || fake.gotSecurityPenalty == nil || *fake.gotSecurityPenalty != 1 {
+		t.Errorf("preference = %v, security penalty = %v, want Safer and 1", fake.gotPreference, fake.gotSecurityPenalty)
 	}
 }
 

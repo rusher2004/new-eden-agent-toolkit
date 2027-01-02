@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/logistics"
+	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 )
 
 const capabilitiesTool = "list_character_capabilities"
@@ -113,5 +116,17 @@ func TestCapabilities_Errors(t *testing.T) {
 				t.Errorf("opened %v, want nobody", e.world.opened)
 			}
 		})
+	}
+}
+
+func TestCapabilities_MissingScopeIsWordedForTheAdapter(t *testing.T) {
+	w := &world{skills: map[int32]map[int64]int64{reconPilot: {}}, refused: map[string]bool{"skills 102": true},
+		refusal: &esi.MissingScopeError{CharacterID: carrierPilot, Scope: "esi-skills.read_skills.v1", Group: "skills"}}
+	got, err := newPlanEnv(t, w, nil).run(t, operation.WithNames(context.Background(), cliNames{}), capabilitiesTool, `{}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "call neat add_character") {
+		t.Errorf("result = %s, want the warning to name the adapter's command", got)
 	}
 }

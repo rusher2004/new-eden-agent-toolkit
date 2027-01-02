@@ -360,7 +360,7 @@ func Plan(ctx context.Context, src Sources, profs []config.HaulProfile, hub conf
 	out.FuelM3PerTrip = float64(out.FuelPerTrip) * fb[req.Drive.FuelTypeID].Volume
 	lines, err := src.Prices.Quote(ctx, hub, []trade.Item{{TypeID: req.Drive.FuelTypeID, Quantity: max(out.FuelPerTrip, 1)}}, nil)
 	if err != nil {
-		out.Notes = append(out.Notes, "fuel price unavailable, so fuel cost and freight are 0: "+err.Error())
+		out.Notes = append(out.Notes, "fuel price unavailable, so fuel cost and freight are 0: "+operation.ErrorText(err, operation.NamesFrom(ctx)))
 	} else if len(lines) == 1 {
 		out.FuelCostTrip = lines[0].Average * float64(out.FuelPerTrip)
 	}
@@ -407,7 +407,7 @@ func Plan(ctx context.Context, src Sources, profs []config.HaulProfile, hub conf
 			out.FuelM3PerTrip += float64(fuel) * ob[oreq.Drive.FuelTypeID].Volume
 			out.Notes = append(out.Notes, prefixNotes(other.Name, o.Notes)...)
 			if l, err := src.Prices.Quote(ctx, hub, []trade.Item{{TypeID: oreq.Drive.FuelTypeID, Quantity: max(fuel, 1)}}, nil); err != nil {
-				out.Notes = append(out.Notes, fmt.Sprintf("%s's fuel price unavailable, so its fuel is left out of fuel cost and freight: %v", other.Name, err))
+				out.Notes = append(out.Notes, fmt.Sprintf("%s's fuel price unavailable, so its fuel is left out of fuel cost and freight: %s", other.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 			} else if len(l) == 1 {
 				out.FuelCostTrip += l[0].Average * float64(fuel)
 			}
@@ -451,6 +451,11 @@ func Plan(ctx context.Context, src Sources, profs []config.HaulProfile, hub conf
 		}
 		out.TotalM3 += l.M3
 		out.Loads = append(out.Loads, lv)
+	}
+	// A cancelled read isn't one the game refused: fail rather than return the rest
+	// as if it were everything.
+	if err := ctx.Err(); err != nil {
+		return PlanHaulOutput{}, fmt.Errorf("plan haul: %w", err)
 	}
 	return out, nil
 }

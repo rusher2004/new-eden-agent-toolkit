@@ -347,6 +347,79 @@ func TestInventory_NothingReadableIsAnError(t *testing.T) {
 	}
 }
 
+// A character that hasn't granted the scope is told how to in the adapter's own
+// words, both as a warning and when nothing could be read.
+func TestInventory_MissingScopeIsWordedForTheAdapter(t *testing.T) {
+	missing := &esi.MissingScopeError{CharacterID: 2, Scope: "esi-assets.read_assets.v1", Group: "assets"}
+	ctx := operation.WithNames(context.Background(), cliNames{})
+	e := newEnv(twoChars, sdeNames, func(characterID, _ int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
+		if characterID == 2 {
+			return nil, 0, missing
+		}
+		return nil, 1, nil
+	})
+	got, err := runWith(t, ctx, e.svc, `{"locationId":60003760}`)
+	if err != nil {
+		t.Fatalf("returned error: %v", err)
+	}
+	if !strings.Contains(got, "call neat add_character") {
+		t.Errorf("result = %s, want the warning to name the adapter's command", got)
+	}
+	_, err = runWith(t, ctx, e.svc, `{"locationId":60003760,"characterIds":[2]}`)
+	if err == nil || !strings.Contains(err.Error(), "call neat add_character") {
+		t.Errorf("err = %v, want it to name the adapter's command", err)
+	}
+	got, err = run(t, e.svc, `{"locationId":60003760}`)
+	if err != nil || !strings.Contains(got, "call add_character") {
+		t.Errorf("result = %s, err = %v, want the operation's own name without an adapter", got, err)
+	}
+}
+
+// Interrupted after one owner was read, it fails instead of returning that
+// owner's assets as if they were everything.
+func TestInventory_CancelledIsAnErrorNotAPartialInventory(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e := newEnv(twoChars, sdeNames, func(characterID, _ int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
+		if characterID == 2 {
+			cancel()
+			return nil, 0, ctx.Err()
+		}
+		return []esiapi.CharactersCharacterIdAssetsGetInner{item(10, 34, 60003760, "Hangar", 100, false)}, 1, nil
+	})
+	got, err := runWith(t, ctx, e.svc, `{"locationId":60003760}`)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("result = %s, err = %v, want context.Canceled", got, err)
+	}
+}
+
+// cancellingNames cancels the call while it looks up volumes, which drops the
+// error.
+type cancellingNames struct {
+	fakeNames
+	cancel context.CancelFunc
+}
+
+func (c cancellingNames) TypeVolumes(context.Context, []int64) map[int64]universe.TypeVolume {
+	c.cancel()
+	return nil
+}
+
+func TestInventory_CancelledDuringTheVolumeLookupIsAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var calls []string
+	svc := logistics.New(func(_ context.Context, id int32) (fakeESI, error) {
+		return fakeESI{characterID: id, calls: &calls, characterPages: func(_, _ int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
+			return []esiapi.CharactersCharacterIdAssetsGetInner{item(10, 34, 60003760, "Hangar", 100, false)}, 1, nil
+		}}, nil
+	}, registry{chars: twoChars[:1]}, sdeNames, cancellingNames{sdeNames, cancel}, sdeNames, (*sde.Store)(nil), noRouting, "test")
+	got, err := runWith(t, ctx, svc, `{"locationId":60003760}`)
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("result = %s, err = %v, want context.Canceled", got, err)
+	}
+}
+
 func TestInventory_UnopenableClientIsAWarningNamingTheCause(t *testing.T) {
 	svc := logistics.New(func(context.Context, int32) (fakeESI, error) {
 		return fakeESI{}, errors.New("no refresh token")

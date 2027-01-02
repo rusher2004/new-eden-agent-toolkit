@@ -1,6 +1,7 @@
 package haul_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/haul"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 )
@@ -145,5 +147,48 @@ func TestListShips_UnknownClassReadsNothing(t *testing.T) {
 	e := newEnv(t, hangars(), func(c *config.Config) { c.HaulProfiles = nil })
 	if _, err := e.run(t, "list_haul_ships", `{"classes":["Battleship"]}`); err == nil || len(e.world.opened) != 0 {
 		t.Errorf("err = %v after opening %v, want an error and nobody opened", err, e.world.opened)
+	}
+}
+
+// Every warning about a scope not granted names the adapter's own command.
+func TestListShips_MissingScopeIsWordedForTheAdapter(t *testing.T) {
+	ctx := operation.WithNames(context.Background(), cliNames{})
+	for name, edit := range map[string]func(*world){
+		"assets":             func(w *world) { delete(w.assets, jfPilot) },
+		"names":              func(w *world) { w.fail = map[string]bool{"names": true} },
+		"corporation assets": func(w *world) { w.fail = map[string]bool{"corporation assets": true} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := hangars()
+			w.refusal = &esi.MissingScopeError{CharacterID: jfPilot, Scope: "esi-assets.read_assets.v1", Group: "assets"}
+			edit(w)
+			got, err := newEnv(t, w, nil).runWith(t, ctx, "list_haul_ships", `{"corporationId":98000001,"corporationCharacterId":102}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got, "call neat add_character") || strings.Contains(got, "call add_character") {
+				t.Errorf("result = %s, want only the adapter's command named", got)
+			}
+		})
+	}
+}
+
+// Interrupted between owners, or while reading ships' names, it fails instead
+// of returning what it had.
+func TestListShips_CancelledIsAnError(t *testing.T) {
+	for name, at := range map[string]int{"between owners": 2, "reading the last names": 4} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			w, opens := hangars(), 0
+			w.onOpen = func(int32) {
+				if opens++; opens == at {
+					cancel()
+				}
+			}
+			if got, err := newEnv(t, w, nil).runWith(t, ctx, "list_haul_ships", `{}`); !errors.Is(err, context.Canceled) {
+				t.Errorf("result = %s, err = %v, want context.Canceled", got, err)
+			}
+		})
 	}
 }

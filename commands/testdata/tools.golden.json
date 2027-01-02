@@ -8911,7 +8911,7 @@
           "type": "integer"
         },
         "preference": {
-          "description": "route preference: shortest, secure, or insecure; omit for ESI's default (shortest)",
+          "description": "route preference: Shorter, Safer or LessSecure, spelled exactly so; omit for ESI's default (Shorter)",
           "type": [
             "null",
             "string"
