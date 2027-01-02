@@ -53,6 +53,8 @@ const (
 	// syncLockTimeout is how long to wait for another process's sync. It is
 	// above the longest one: three downloads of up to httpClient.Timeout each.
 	syncLockTimeout = 20 * time.Minute
+	// syncLockNotice is how long to wait for it before saying so.
+	syncLockNotice = 3 * time.Second
 )
 
 // syncLockFile is the name, within the sde cache directory, of the lock a
@@ -113,7 +115,7 @@ func (s *Store) sync(ctx context.Context, userAgent string) (err error) {
 	if err := s.closeDB(); err != nil {
 		return fmt.Errorf("close sde db before waiting for the sync lock: %w", err)
 	}
-	release, lockErr := filelock.Acquire(ctx, filepath.Join(filepath.Dir(s.dbPath), syncLockFile), s.lockTimeout)
+	release, lockErr := s.acquireSyncLock(ctx)
 	meta, saved = s.openCache(ctx)
 	if lockErr != nil {
 		s.useSupplements(saved)
@@ -137,6 +139,22 @@ func (s *Store) sync(ctx context.Context, userAgent string) (err error) {
 	// Radius/AllianceID/SofDNA for the rest of the process.
 	s.syncSupplements(ctx, userAgent, saved)
 	return dumpErr
+}
+
+// acquireSyncLock takes sync.lock, logging once if that takes a while, since
+// the holder may be downloading for minutes.
+func (s *Store) acquireSyncLock(ctx context.Context) (release func() error, err error) {
+	logged := make(chan struct{})
+	notice := time.AfterFunc(s.lockNotice, func() {
+		defer close(logged)
+		slog.Default().InfoContext(ctx, "sde: waiting for another neat process to finish updating EVE's static data")
+	})
+	defer func() {
+		if !notice.Stop() {
+			<-logged
+		}
+	}()
+	return filelock.Acquire(ctx, filepath.Join(filepath.Dir(s.dbPath), syncLockFile), s.lockTimeout)
 }
 
 // openCache opens the database on disk, leaving s.db nil if it is missing or
@@ -192,19 +210,23 @@ func (s *Store) dumpDue(meta storeMeta) bool {
 
 // syncDump checks the dump if it is due and records the outcome in meta.json.
 // A failed check is not an error while s.db is usable: it logs a warning and
-// the existing cache keeps serving.
+// the existing cache keeps serving. A check that failed because ctx ended says
+// nothing about the source, so it records nothing and the next process checks.
 func (s *Store) syncDump(ctx context.Context, userAgent string, meta storeMeta) error {
 	if !s.dumpDue(meta) {
 		return nil
 	}
 	version, err := s.updateDump(ctx, userAgent, meta)
 	if err != nil {
-		// The versions stay as they were, so the update stays due.
-		meta.checkTimes = meta.failed(s.now())
 		if s.db != nil {
 			slog.Default().WarnContext(ctx, "sde: dump check failed, continuing with existing cache", "error", err)
 			err = nil
 		}
+		if ctx.Err() != nil {
+			return err
+		}
+		// The versions stay as they were, so the update stays due.
+		meta.checkTimes = meta.failed(s.now())
 	} else {
 		meta = storeMeta{SchemaVersion: schemaVersion, DumpVersion: version, checkTimes: finished(s.now())}
 	}
@@ -334,7 +356,7 @@ func (s *Store) downloadDump(ctx context.Context, userAgent string) (err error) 
 	if err := tmp.Close(); err != nil {
 		return errors.Join(fmt.Errorf("close temp dump file: %w", err), removeTemp(tmpPath))
 	}
-	if err := os.Rename(tmpPath, s.dbPath); err != nil {
+	if err := s.rename(tmpPath, s.dbPath); err != nil {
 		return errors.Join(fmt.Errorf("replace dump file: %w", err), removeTemp(tmpPath))
 	}
 	return nil

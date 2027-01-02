@@ -65,6 +65,10 @@ type Store struct {
 
 	now         func() time.Time
 	lockTimeout time.Duration
+	lockNotice  time.Duration
+	// rename puts a downloaded dump in place: os.Rename, except in tests of a
+	// refused one, which Windows does while another process has the old open.
+	rename func(oldpath, newpath string) error
 
 	syncOnce sync.Once
 	syncErr  error
@@ -127,6 +131,8 @@ func Open(path string, opts ...Option) (*Store, error) {
 		esiScrapeIndexURL:     esiScrapeIndexURL,
 		now:                   time.Now,
 		lockTimeout:           syncLockTimeout,
+		lockNotice:            syncLockNotice,
+		rename:                os.Rename,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -170,6 +176,7 @@ type checkTimes struct {
 	// its update was installed.
 	CheckedAt time.Time `json:"checkedAt"`
 	// RetryAfter is set by a failed check, and zero after one that finished.
+	// A check stopped by its caller changes neither.
 	RetryAfter time.Time `json:"retryAfter"`
 }
 
@@ -214,13 +221,13 @@ func (s *Store) readMeta() (storeMeta, error) {
 	return m, nil
 }
 
-// writeMeta persists m to the meta sidecar.
+// writeMeta persists m to the meta sidecar, whole or not at all.
 func (s *Store) writeMeta(m storeMeta) error {
 	data, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal sde meta: %w", err)
 	}
-	return os.WriteFile(s.metaPath, data, 0o600)
+	return replaceFile(s.metaPath, data)
 }
 
 // overlayKey namespaces the overlay sync.Map by resource kind so different

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -612,6 +613,11 @@ type fakeSources struct {
 	// getDelay holds back each dump download, so processes that don't take
 	// turns overlap.
 	getDelay time.Duration
+	// hangOn is a request that is never answered; onHang runs when it arrives.
+	hangOn string
+	onHang func()
+	// refuseRename makes processes fail to put a downloaded dump in place.
+	refuseRename bool
 }
 
 const (
@@ -638,7 +644,13 @@ func (f *fakeSources) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.requests = append(f.requests, req)
 	refused, etag := slices.Contains(f.failing, req), f.dumpETag
+	hang, onHang := req == f.hangOn, f.onHang
 	f.mu.Unlock()
+	if hang {
+		onHang()
+		<-r.Context().Done()
+		return
+	}
 	if refused {
 		http.Error(w, "unavailable", http.StatusInternalServerError)
 		return
@@ -673,6 +685,13 @@ func (f *fakeSources) set(dumpETag string, failing ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dumpETag, f.failing = dumpETag, failing
+}
+
+// hang makes req go unanswered, calling onHang when it arrives; "" undoes it.
+func (f *fakeSources) hang(req string, onHang func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hangOn, f.onHang = req, onHang
 }
 
 // wantRequests checks the requests made since it was last called.
@@ -726,8 +745,19 @@ func wantAnswers() answers {
 // its sync ended in.
 func process(t *testing.T, f *fakeSources, dbPath string, now time.Time) error {
 	t.Helper()
+	return processCtx(t, t.Context(), f, dbPath, now)
+}
+
+// processCtx is process with a context that ends during the sync; the lookups
+// that follow have one of their own.
+func processCtx(t *testing.T, ctx context.Context, f *fakeSources, dbPath string, now time.Time) error {
+	t.Helper()
 	s := openAt(t, dbPath, now, f.urls())
 	s.lockTimeout = 50 * time.Millisecond
+	if f.refuseRename {
+		s.rename = func(string, string) error { return errors.New("the file is in use") }
+	}
+	s.syncBestEffort(ctx, testUserAgent)
 	got, err := lookUp(t.Context(), s)
 	if err != nil {
 		t.Errorf("look up at %s: %v", now.Sub(testStart), err)
@@ -853,6 +883,7 @@ func TestFailedChecksSetRetryAfter(t *testing.T) {
 		etag    string
 		schema  string // what meta.json says before the failing check
 		failing []string
+		refused bool // the downloaded dump can't be put in place
 		tried   []string
 		state   savedState
 		retried []string
@@ -870,6 +901,16 @@ func TestFailedChecksSetRetryAfter(t *testing.T) {
 		},
 		"dump download fails": {
 			at: later, etag: "dump-2", failing: []string{getDump},
+			tried: []string{headDump, getDump, refIndex, scrapeIndex}, state: dumpFailed,
+			retried: []string{headDump, getDump},
+			healed: func(retry time.Time) savedState {
+				s := checkedAll("dump-2", later)
+				s.Meta.CheckedAt = retry
+				return s
+			},
+		},
+		"putting the dump in place fails": {
+			at: later, etag: "dump-2", refused: true,
 			tried: []string{headDump, getDump, refIndex, scrapeIndex}, state: dumpFailed,
 			retried: []string{headDump, getDump},
 			healed: func(retry time.Time) savedState {
@@ -905,13 +946,18 @@ func TestFailedChecksSetRetryAfter(t *testing.T) {
 				editMeta(t, dbPath, func(m *storeMeta) { m.SchemaVersion = tc.schema })
 			}
 			f.set(tc.etag, tc.failing...)
+			f.refuseRename = tc.refused
 			if err := process(t, f, dbPath, tc.at); err != nil {
 				t.Errorf("failing sync = %v, want nil with a usable cache", err)
 			}
 			f.wantRequests(t, "failing check", tc.tried...)
 			wantState(t, "failing check", dbPath, tc.state)
+			if left, err := filepath.Glob(filepath.Join(filepath.Dir(dbPath), "*.tmp")); err != nil || left != nil {
+				t.Errorf("temporary files left behind: %q, %v", left, err)
+			}
 
 			f.set(tc.etag)
+			f.refuseRename = false
 			if err := process(t, f, dbPath, tc.at.Add(5*time.Minute)); err != nil {
 				t.Error(err)
 			}
@@ -925,6 +971,140 @@ func TestFailedChecksSetRetryAfter(t *testing.T) {
 			f.wantRequests(t, "16 minutes later", tc.retried...)
 			wantState(t, "16 minutes later", dbPath, tc.healed(retry))
 		})
+	}
+}
+
+// A check the caller stopped says nothing about the source, so the next
+// process makes it at once; the checks that finished count.
+func TestCancelledCheckIsRetriedAtOnce(t *testing.T) {
+	later := testStart.Add(7 * time.Hour)
+	beforeScrape := checkedAll("dump-2", later)
+	beforeScrape.EsiScrape = checkTimes{CheckedAt: testStart}
+	onlyDump := beforeScrape
+	onlyDump.ReferenceData = checkTimes{CheckedAt: testStart}
+	for name, tc := range map[string]struct {
+		during       string
+		tried, again []string
+		state        savedState
+	}{
+		"dump version check": {headDump, []string{headDump},
+			[]string{headDump, getDump, refIndex, scrapeIndex}, checkedAll("dump-1", testStart)},
+		"dump download": {getDump, []string{headDump, getDump},
+			[]string{headDump, getDump, refIndex, scrapeIndex}, checkedAll("dump-1", testStart)},
+		"first dataset": {refIndex, []string{headDump, getDump, refIndex},
+			[]string{refIndex, scrapeIndex}, onlyDump},
+		"second dataset": {scrapeIndex, []string{headDump, getDump, refIndex, scrapeIndex},
+			[]string{scrapeIndex}, beforeScrape},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, dbPath := syncedCache(t)
+			f.set("dump-2")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			f.hang(tc.during, cancel)
+			if err := processCtx(t, ctx, f, dbPath, later); err != nil {
+				t.Errorf("cancelled sync = %v, want nil with a usable cache", err)
+			}
+			f.wantRequests(t, "cancelled", tc.tried...)
+			wantState(t, "cancelled", dbPath, tc.state)
+
+			f.hang("", nil)
+			if err := process(t, f, dbPath, later); err != nil {
+				t.Error(err)
+			}
+			f.wantRequests(t, "next process", tc.again...)
+			wantState(t, "next process", dbPath, checkedAll("dump-2", later))
+		})
+	}
+}
+
+// A source that never answers is a failure of the source, not a cancellation.
+func TestTimedOutCheckSetsRetryAfter(t *testing.T) {
+	f, dbPath := syncedCache(t)
+	old := httpClient
+	httpClient = &http.Client{Timeout: 500 * time.Millisecond}
+	t.Cleanup(func() { httpClient = old })
+	f.hang(headDump, func() {})
+	later := testStart.Add(7 * time.Hour)
+	if err := process(t, f, dbPath, later); err != nil {
+		t.Error(err)
+	}
+	f.wantRequests(t, "timed out", headDump, refIndex, scrapeIndex)
+	want := checkedAll("dump-1", later)
+	want.Meta.checkTimes = checkTimes{CheckedAt: testStart, RetryAfter: later.Add(retryDelay)}
+	wantState(t, "timed out", dbPath, want)
+}
+
+// Only a clock since set back leaves a retry further off than retryDelay.
+func TestSyncIgnoresRetryAfterTooFarAhead(t *testing.T) {
+	later := testStart.Add(7 * time.Hour)
+	for _, tc := range []struct {
+		wait     time.Duration
+		requests []string
+	}{
+		{retryDelay, []string{refIndex, scrapeIndex}},
+		{retryDelay + time.Second, []string{headDump, refIndex, scrapeIndex}},
+	} {
+		f, dbPath := syncedCache(t)
+		editMeta(t, dbPath, func(m *storeMeta) { m.RetryAfter = later.Add(tc.wait) })
+		if err := process(t, f, dbPath, later); err != nil {
+			t.Error(err)
+		}
+		f.wantRequests(t, "retry in "+tc.wait.String(), tc.requests...)
+	}
+}
+
+// everef.json as neat wrote it before it saved check times.
+func TestSupplementsWithoutCheckTimes(t *testing.T) {
+	const saved = `{"version":"1","referenceData":{"etag":"ref-1","typeRadii":{"587":31}},"esiScrape":{"etag":"scrape-1","raceAlliances":{"1":500001},"graphicSofDNA":{"2":"caldari:caldari:cal"}}}`
+	soon := testStart.Add(time.Hour)
+	checked, failed := checkTimes{CheckedAt: soon}, checkTimes{RetryAfter: soon.Add(retryDelay)}
+	for name, tc := range map[string]struct {
+		failing, requests []string
+		times             checkTimes
+	}{
+		"unchanged":    {nil, []string{refIndex, scrapeIndex}, checked},
+		"EVE Ref down": {[]string{refIndex, refArchive, scrapeIndex, scrapeArchive}, []string{refIndex, refArchive, scrapeIndex, scrapeArchive}, failed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, dbPath := syncedCache(t)
+			if err := os.WriteFile(filepath.Join(filepath.Dir(dbPath), "everef.json"), []byte(saved), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			f.set("dump-1", tc.failing...)
+			if err := process(t, f, dbPath, soon); err != nil {
+				t.Error(err)
+			}
+			f.wantRequests(t, name, tc.requests...)
+			want := checkedAll("dump-1", testStart)
+			want.ReferenceData, want.EsiScrape = tc.times, tc.times
+			wantState(t, name, dbPath, want)
+		})
+	}
+}
+
+// A wait for another process's sync is announced once, and only if it lasts.
+func TestSyncLockWaitIsLogged(t *testing.T) {
+	const notice = "sde: waiting for another neat process to finish updating EVE's static data"
+	for _, tc := range []struct {
+		after time.Duration
+		want  int
+	}{{10 * time.Millisecond, 1}, {time.Hour, 0}} {
+		f, dbPath := syncedCache(t)
+		holdSyncLock(t, dbPath)
+		var logs bytes.Buffer
+		old := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+		s := openAt(t, dbPath, testStart.Add(7*time.Hour), f.urls())
+		s.lockTimeout, s.lockNotice = 200*time.Millisecond, tc.after
+		err := s.sync(t.Context(), testUserAgent)
+		slog.SetDefault(old)
+		if !errors.Is(err, filelock.ErrTimeout) {
+			t.Errorf("sync = %v, want one wrapping filelock.ErrTimeout", err)
+		}
+		if got := strings.Count(logs.String(), notice); got != tc.want {
+			t.Errorf("notice after %s: logged %d times, want %d:\n%s", tc.after, got, tc.want, logs.String())
+		}
 	}
 }
 

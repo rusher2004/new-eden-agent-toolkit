@@ -24,10 +24,12 @@ const (
 	esiScrapeIndexURL     = "https://data.everef.net/esi-scrape/index.json"
 )
 
-// supplementsVersion identifies the shape of supplementsFile. Bump it when
-// supplementsCache's fields or their meaning change, so an existing file is
-// ignored and rebuilt rather than misread.
-const supplementsVersion = "2"
+// supplementsVersion identifies the shape of supplementsFile. Bump it when a
+// change would make an existing file be misread, so that it is ignored and
+// rebuilt, at the cost of downloading both archives again. A field whose zero
+// value is right for older files needs no bump: one without check times reads
+// as never checked.
+const supplementsVersion = "1"
 
 // supplementsFile is the name, within the sde cache directory, of the file
 // holding the values extracted from EVE Ref's archives.
@@ -81,17 +83,19 @@ func (s *Store) useSupplements(c supplementsCache) {
 // archive only when its etag in EVE Ref's index differs from the cached one
 // (or either is unknown), then uses and saves the result. Best-effort
 // throughout: any failure logs a warning and falls back to the cached values,
-// or leaves the field nil when nothing is cached.
+// or leaves the field nil when nothing is cached. Once ctx has ended it starts
+// no further check and keeps only the ones that finished.
 func (s *Store) syncSupplements(ctx context.Context, userAgent string, cache supplementsCache) {
 	refDue, scrapeDue := cache.due(s.now())
-	if refDue {
+	before := cache
+	if refDue && ctx.Err() == nil {
 		cache.ReferenceData = s.syncReferenceData(ctx, userAgent, cache.ReferenceData)
 	}
-	if scrapeDue {
+	if scrapeDue && ctx.Err() == nil {
 		cache.EsiScrape = s.syncEsiScrape(ctx, userAgent, cache.EsiScrape)
 	}
 	s.useSupplements(cache)
-	if !refDue && !scrapeDue {
+	if cache == before {
 		return
 	}
 	cache.Version = supplementsVersion
@@ -101,7 +105,8 @@ func (s *Store) syncSupplements(ctx context.Context, userAgent string, cache sup
 }
 
 // syncReferenceData checks the reference-data dataset and returns the values
-// to use, with the check's outcome recorded on them.
+// to use, with the check's outcome recorded on them. It returns cached itself
+// when ctx ended the check, which says nothing about the dataset.
 func (s *Store) syncReferenceData(ctx context.Context, userAgent string, cached *referenceDataCache) *referenceDataCache {
 	var next referenceDataCache
 	if cached != nil {
@@ -110,6 +115,9 @@ func (s *Store) syncReferenceData(ctx context.Context, userAgent string, cached 
 	remote, current := checkSupplement(ctx, "reference-data", s.referenceDataIndexURL, s.referenceDataURL, userAgent, next.ETag)
 	if !current {
 		radii := fetchReferenceDataTypeRadii(ctx, versionedArchiveURL(s.referenceDataURL, remote), userAgent)
+		if radii == nil && ctx.Err() != nil {
+			return cached
+		}
 		if radii == nil {
 			if next.TypeRadii != nil {
 				slog.Default().WarnContext(ctx, "sde: using previously saved reference-data")
@@ -124,7 +132,8 @@ func (s *Store) syncReferenceData(ctx context.Context, userAgent string, cached 
 }
 
 // syncEsiScrape checks the esi-scrape dataset and returns the values to use,
-// with the check's outcome recorded on them.
+// with the check's outcome recorded on them. It returns cached itself when ctx
+// ended the check, which says nothing about the dataset.
 func (s *Store) syncEsiScrape(ctx context.Context, userAgent string, cached *esiScrapeCache) *esiScrapeCache {
 	var next esiScrapeCache
 	if cached != nil {
@@ -133,6 +142,9 @@ func (s *Store) syncEsiScrape(ctx context.Context, userAgent string, cached *esi
 	remote, current := checkSupplement(ctx, "esi-scrape", s.esiScrapeIndexURL, s.esiScrapeURL, userAgent, next.ETag)
 	if !current {
 		data, ok := fetchEsiScrapeSupplements(ctx, versionedArchiveURL(s.esiScrapeURL, remote), userAgent)
+		if !ok && ctx.Err() != nil {
+			return cached
+		}
 		if !ok {
 			if next.RaceAlliances != nil || next.GraphicSofDNA != nil {
 				slog.Default().WarnContext(ctx, "sde: using previously saved esi-scrape data")
@@ -246,28 +258,11 @@ func (s *Store) readSupplements(ctx context.Context) supplementsCache {
 	return c
 }
 
-// writeSupplements saves c via a temp file and rename, so a process that
-// dies mid-write, or two neat processes saving at once, never leave a
-// half-written file behind.
+// writeSupplements saves c, whole or not at all.
 func (s *Store) writeSupplements(c supplementsCache) error {
 	data, err := json.Marshal(c)
 	if err != nil {
 		return fmt.Errorf("marshal EVE Ref data: %w", err)
 	}
-	dst := s.supplementsPath()
-	tmp, err := os.CreateTemp(filepath.Dir(dst), supplementsFile+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp file: %w", err)
-	}
-	tmpPath := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		return errors.Join(fmt.Errorf("write temp file: %w", err), discardTemp(tmp, tmpPath))
-	}
-	if err := tmp.Close(); err != nil {
-		return errors.Join(fmt.Errorf("close temp file: %w", err), removeTemp(tmpPath))
-	}
-	if err := os.Rename(tmpPath, dst); err != nil {
-		return errors.Join(fmt.Errorf("replace %s: %w", supplementsFile, err), removeTemp(tmpPath))
-	}
-	return nil
+	return replaceFile(s.supplementsPath(), data)
 }
