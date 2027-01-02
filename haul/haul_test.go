@@ -145,10 +145,18 @@ func (w *world) UniverseSystemKills(context.Context) ([]esiapi.UniverseSystemKil
 }
 
 // fixtureSDE is the shared fixture with a stargate between Jita and Hakonen,
-// counting the reads of basic type data.
+// counting the reads of basic type data. A set typesErr fails TypesByName.
 type fixtureSDE struct {
 	*sde.Store
 	basicsReads [][]int64
+	typesErr    error
+}
+
+func (f *fixtureSDE) TypesByName(ctx context.Context, ua string, names []string) (map[string]int64, error) {
+	if f.typesErr != nil {
+		return nil, f.typesErr
+	}
+	return f.Store.TypesByName(ctx, ua, names)
 }
 
 func (f *fixtureSDE) StargateConnections(context.Context, string) ([][2]int64, error) {
@@ -640,6 +648,18 @@ func TestSaveHaulProfile_WhatIsCheckedUnderTheLock(t *testing.T) {
 		if _, err := e.run(t, "save_haul_profile", tc.in); err == nil || e.store.updates != tc.want {
 			t.Errorf("%s: err = %v after %d updates, want an error after %d", name, err, e.store.updates, tc.want)
 		}
+	}
+}
+
+// A process's first SDE read may wait minutes for another process's sync, so
+// one is always made before the config lock is taken: the pinned routes' reads
+// inside it then find the SDE synced.
+func TestSaveHaulProfile_ReadsTheSDEBeforeTheLock(t *testing.T) {
+	e := newEnv(t, &world{}, nil)
+	e.sde.typesErr = errors.New("sde not ready")
+	_, err := e.run(t, "save_haul_profile", `{"name":"X","ship":"Nomad","pilotId":101,"holdM3":1,"prefs":{},"outbound":["Jita","Hakonen"]}`)
+	if !errors.Is(err, e.sde.typesErr) || e.store.updates != 0 {
+		t.Errorf("err = %v after %d updates, want %v after none", err, e.store.updates, e.sde.typesErr)
 	}
 }
 

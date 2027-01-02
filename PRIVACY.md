@@ -26,8 +26,8 @@ neat keeps a local copy of EVE's static game data (items, ships, blueprints, sys
 
 | Address | What for | When |
 |---|---|---|
-| `www.fuzzwork.co.uk` | A SQLite copy of FC's Static Data Export, about 176 MB to download and about 500 MB on disk | The first time neat needs game data in each session, it checks whether a newer copy exists, and downloads it if there is one |
-| `data.everef.net` | Three details missing from the fuzzwork copy: item sizes (radius), which alliance a race belongs to, and graphic details | The first time neat needs game data in each session, it checks a small index file to see whether either archive has changed, and downloads only one that has. What it uses from them is saved in `~/.neat/sde/everef.json` |
+| `www.fuzzwork.co.uk` | A SQLite copy of FC's Static Data Export, about 176 MB to download and about 500 MB on disk | When neat needs game data and hasn't checked in the last 6 hours, it checks whether a newer copy exists, and downloads it if there is one. After a check that failed it tries again 15 minutes later at the earliest, or the next time it starts if it has no copy yet |
+| `data.everef.net` | Three details missing from the fuzzwork copy: item sizes (radius), which alliance a race belongs to, and graphic details | When neat needs game data and hasn't checked in the last 6 hours (or 15 minutes after a check that failed), it checks a small index file to see whether either archive has changed, and downloads only one that has. What it uses from them is saved in `~/.neat/sde/everef.json` |
 
 ### Anonymous usage statistics
 
@@ -85,7 +85,8 @@ Every request to FC, fuzzwork, EVE Ref and Aptabase carries a User-Agent header 
 | `~/.neat/locks/` | One empty file per character, such as `character-12345.lock`, that copies of neat running at once use to take turns renewing that character's login | The file's name holds the character's ID. It stays there once created, also after you remove the character; you can delete it while neat isn't running. |
 | `~/.neat/analytics.json` | The random monthly ID for the anonymous usage statistics, and which month it belongs to | Replaced with a new random ID each month. Deleted by `neat analytics off`, and never created while it's off. |
 | `~/.neat/plans/` | One file per build plan you asked for, named by date and product: costs, build-or-buy decisions, shopping lists, haul loads and job schedules, including the stock you already own that the plan uses | Only your user account can read these. Delete them whenever you like. |
-| `~/.neat/sde/eve.db`, `~/.neat/sde/meta.json` and `~/.neat/sde/everef.json` | The downloaded copy of EVE's static game data, a note of which version it is, and the details neat uses from EVE Ref's archives along with their versions | Public game data only. Temporary `eve.db.*.tmp` and `everef.json.*.tmp` files sit next to them while a new copy is saved. |
+| `~/.neat/sde/eve.db`, `~/.neat/sde/meta.json` and `~/.neat/sde/everef.json` | The downloaded copy of EVE's static game data, a note of which version it is, the details neat uses from EVE Ref's archives along with their versions, and when neat last checked each for an update | Public game data only. Temporary `eve.db.*.tmp`, `meta.json.*.tmp` and `everef.json.*.tmp` files sit next to them while a new copy is saved. |
+| `~/.neat/sde/sync.lock` | Nothing: an empty file that copies of neat running at once use to take turns updating the game data | It stays there once created. |
 | Memory only (gone when neat stops) | Each character's short-lived access token, any game data neat fetched from ESI that the local copy was missing, and "tool used" messages waiting to be sent to Aptabase | Nothing in memory is written to disk. |
 
 neat doesn't write log files of its own. It prints warnings and errors, such as a failed download, to your AI app, which may save them in its own logs.

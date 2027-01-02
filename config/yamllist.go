@@ -16,6 +16,8 @@ import (
 	"github.com/goccy/go-yaml"
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
+
+	"github.com/rusher2004/new-eden-agent-toolkit/sharedfile"
 )
 
 // Change is one value a write changed in one of neat's YAML files, so a tool
@@ -55,7 +57,7 @@ func (l yamlList[T]) name() string { return filepath.Base(l.path) }
 
 // read returns the file's contents, or nil if it doesn't exist.
 func (l yamlList[T]) read() ([]byte, error) {
-	data, err := readShared(l.path)
+	data, err := sharedfile.ReadFile(l.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

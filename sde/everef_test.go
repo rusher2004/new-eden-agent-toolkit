@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // eveRefServer stands in for one EVE Ref dataset: /index.json lists
@@ -57,7 +58,8 @@ func (e *eveRefServer) indexURL() string   { return e.srv.URL + "/index.json" }
 
 // supplementsStore returns a func building Stores that share one cache
 // directory, each pointed at the same fake dump and EVE Ref servers, the way
-// successive neat processes share ~/.neat/sde.
+// successive neat processes share ~/.neat/sde, each started a day after the
+// one before so that every source is due a check.
 func supplementsStore(t *testing.T) (newStore func() *Store, ref, scrape *eveRefServer) {
 	t.Helper()
 	dumpBody := buildDumpGzip(t)
@@ -65,15 +67,14 @@ func supplementsStore(t *testing.T) (newStore func() *Store, ref, scrape *eveRef
 	ref = newEveRefServer(t, "reference-data-latest.tar.xz", "ref-1", buildReferenceDataArchive(t))
 	scrape = newEveRefServer(t, "eve-ref-esi-scrape-latest.tar.xz", "scrape-1", buildEsiScrapeArchive(t))
 	dbPath := filepath.Join(t.TempDir(), "eve.db")
+	now := testStart
 	newStore = func() *Store {
-		s := &Store{
-			dbPath: dbPath, metaPath: filepath.Join(filepath.Dir(dbPath), "meta.json"),
-			dumpURL:          dumpSrv.URL,
-			referenceDataURL: ref.archiveURL(), referenceDataIndexURL: ref.indexURL(),
-			esiScrapeURL: scrape.archiveURL(), esiScrapeIndexURL: scrape.indexURL(),
-		}
-		t.Cleanup(func() { s.Close() })
-		return s
+		now = now.Add(24 * time.Hour)
+		return openAt(t, dbPath, now, sourceURLs{
+			dump:          dumpSrv.URL,
+			referenceData: ref.archiveURL(), referenceDataIndex: ref.indexURL(),
+			esiScrape: scrape.archiveURL(), esiScrapeIndex: scrape.indexURL(),
+		})
 	}
 	return newStore, ref, scrape
 }

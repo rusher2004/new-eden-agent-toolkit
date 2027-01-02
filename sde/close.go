@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+
+	"github.com/rusher2004/new-eden-agent-toolkit/sharedfile"
 )
 
 // closeInto closes c and joins a failure into *err, for use as
@@ -32,4 +35,25 @@ func discardTemp(f *os.File, path string) error {
 		cerr = fmt.Errorf("close temp file %s: %w", path, err)
 	}
 	return errors.Join(cerr, removeTemp(path))
+}
+
+// replaceFile writes data to dst via a temp file beside it and a rename, so a
+// process that dies mid-write, or another one reading, never sees half a file.
+// Readers take no lock, so the rename waits out one that has dst open on Windows.
+func replaceFile(dst string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		return errors.Join(fmt.Errorf("write temp file: %w", err), discardTemp(tmp, tmpPath))
+	}
+	if err := tmp.Close(); err != nil {
+		return errors.Join(fmt.Errorf("close temp file: %w", err), removeTemp(tmpPath))
+	}
+	if err := sharedfile.Rename(tmpPath, dst); err != nil {
+		return errors.Join(fmt.Errorf("replace %s: %w", filepath.Base(dst), err), removeTemp(tmpPath))
+	}
+	return nil
 }

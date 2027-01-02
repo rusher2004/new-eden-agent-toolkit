@@ -2,6 +2,7 @@ package sde
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 )
 
@@ -33,7 +34,7 @@ func TestFactions_ReturnsEveryCachedFactionWithNilIsUnique(t *testing.T) {
 }
 
 func TestFactions_NeverSynced_ReturnsEmptySlice(t *testing.T) {
-	store := &Store{}
+	store := openAt(t, filepath.Join(t.TempDir(), "eve.db"), testStart, sourceURLs{})
 	got, err := store.Factions(context.Background(), testUserAgent)
 	if err != nil {
 		t.Fatalf("Factions returned error: %v", err)

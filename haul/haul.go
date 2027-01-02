@@ -595,6 +595,8 @@ func (s *Service) SaveProfile(ctx context.Context, in SaveHaulProfileInput) (con
 		return config.HaulProfile{}, fmt.Errorf("save haul profile: %w", err)
 	}
 	prof := config.HaulProfile{Name: strings.TrimSpace(in.Name), ShipTypeID: hull, ShipName: c.typeName(ctx, hull), PilotID: in.PilotID, HoldM3: in.HoldM3, Prefs: prefs}
+	// pin reads the SDE inside the store's lock. That never waits for an SDE
+	// sync, which a Store runs once, on its first read: TypesByName above.
 	if _, err := s.store.Update(func(cfg *config.Config) error {
 		if pilot, ok := cfg.Character(int32(in.PilotID)); ok {
 			prof.PilotName = pilot.Name

@@ -1,4 +1,4 @@
-package config
+package sharedfile
 
 import (
 	"errors"
@@ -10,7 +10,7 @@ import (
 // Windows refuses to replace a file another process has open for reading
 // (Go opens files without FILE_SHARE_DELETE), and for a moment refuses to
 // open a file that is being replaced. Readers take no lock, so both happen
-// when one neat loads while another saves, and both pass within
+// when one neat reads while another saves, and both pass within
 // milliseconds.
 const (
 	sharingRetryFor  = 2 * time.Second
@@ -19,15 +19,15 @@ const (
 	errSharingViolation = syscall.Errno(32) // ERROR_SHARING_VIOLATION
 )
 
-// rename moves oldPath over newPath, retrying while Windows refuses because
+// Rename moves oldPath over newPath, retrying while Windows refuses because
 // another process is using newPath.
-func rename(oldPath, newPath string) error {
+func Rename(oldPath, newPath string) error {
 	return retrySharing(func() error { return os.Rename(oldPath, newPath) })
 }
 
-// readShared reads path, retrying while Windows refuses because another
+// ReadFile reads path, retrying while Windows refuses because another
 // process is replacing it.
-func readShared(path string) (data []byte, err error) {
+func ReadFile(path string) (data []byte, err error) {
 	err = retrySharing(func() error {
 		data, err = os.ReadFile(path)
 		return err

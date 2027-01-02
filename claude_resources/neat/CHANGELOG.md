@@ -1,5 +1,10 @@
 # neat plugin — changelog
 
+## 0.40.0
+- neat checks for new static game data at most once every 6 hours, however many copies of it run, instead of every time one starts. Commands run one after another no longer each wait for that check. If a check or download fails, neat keeps using the copy it has and tries again after 15 minutes.
+- Several copies of neat started at once now download the static game data once, not once each: the others wait for it. If that takes more than 20 minutes they carry on with the copy they have, or, on a first download, without one. Every copy must be this version or later, so restart Claude after updating.
+- A damaged `~/.neat/sde/meta.json` no longer stops neat from using its static game data; neat downloads it again.
+
 ## 0.39.0
 - Several copies of neat can now use the same character at once without getting in each other's way when its login needs renewing: they take turns, and a copy that finds another one already renewed the login, or removed the character, goes by that. Every copy must be this version or later, so restart Claude after updating.
 - Fixed: a request to EVE's login server that never gets an answer now fails after 30 seconds. Before, it could hang for good, along with every later call for that character. Calls for your other characters carry on meanwhile.

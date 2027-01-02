@@ -10,6 +10,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"time"
+
+	"github.com/rusher2004/new-eden-agent-toolkit/sharedfile"
 )
 
 // EVE Ref publishes an index.json beside each dataset listing every file with
@@ -23,9 +26,11 @@ const (
 	esiScrapeIndexURL     = "https://data.everef.net/esi-scrape/index.json"
 )
 
-// supplementsVersion identifies the shape of supplementsFile. Bump it when
-// supplementsCache's fields or their meaning change, so an existing file is
-// ignored and rebuilt rather than misread.
+// supplementsVersion identifies the shape of supplementsFile. Bump it when a
+// change would make an existing file be misread, so that it is ignored and
+// rebuilt, at the cost of downloading both archives again. A field whose zero
+// value is right for older files needs no bump: one without check times reads
+// as never checked.
 const supplementsVersion = "1"
 
 // supplementsFile is the name, within the sde cache directory, of the file
@@ -35,8 +40,9 @@ const supplementsFile = "everef.json"
 // supplementsCache is what's persisted to supplementsFile: the few values
 // neat uses from each EVE Ref archive, plus the archive's etag when they
 // were extracted, so a later process can skip downloading an unchanged
-// archive. Either entry is nil if that archive has never been fetched
-// successfully.
+// archive, and when each was last checked. Either entry is nil if that archive
+// has never been checked, and has check times but no values if no check of it
+// has succeeded.
 type supplementsCache struct {
 	Version       string              `json:"version"`
 	ReferenceData *referenceDataCache `json:"referenceData,omitempty"`
@@ -48,81 +54,110 @@ type referenceDataCache struct {
 	// never matches, so the next sync downloads again.
 	ETag      string            `json:"etag"`
 	TypeRadii map[int64]float64 `json:"typeRadii"`
+	checkTimes
 }
 
 type esiScrapeCache struct {
 	ETag          string           `json:"etag"`
 	RaceAlliances map[int64]int64  `json:"raceAlliances"`
 	GraphicSofDNA map[int64]string `json:"graphicSofDNA"`
+	checkTimes
 }
 
-// syncSupplements sets typeRadii, raceAlliances and graphicSofDNA from EVE
-// Ref, downloading an archive only when its etag in EVE Ref's index differs
-// from the cached one (or either is unknown). Best-effort throughout: any
-// failure logs a warning and falls back to the cached values, or leaves the
-// field nil when nothing is cached.
-func (s *Store) syncSupplements(ctx context.Context, userAgent string) {
-	cache := s.readSupplements(ctx)
+// due reports which of the EVE Ref datasets should be checked at now.
+func (c supplementsCache) due(now time.Time) (referenceData, esiScrape bool) {
+	return c.ReferenceData == nil || c.ReferenceData.due(now), c.EsiScrape == nil || c.EsiScrape.due(now)
+}
 
-	ref, refFresh := s.syncReferenceData(ctx, userAgent, cache.ReferenceData)
-	scrape, scrapeFresh := s.syncEsiScrape(ctx, userAgent, cache.EsiScrape)
-
-	if ref != nil {
-		s.typeRadii = ref.TypeRadii
+// useSupplements sets typeRadii, raceAlliances and graphicSofDNA from c,
+// leaving a field nil when c has no values for it.
+func (s *Store) useSupplements(c supplementsCache) {
+	if c.ReferenceData != nil {
+		s.typeRadii = c.ReferenceData.TypeRadii
 	}
-	if scrape != nil {
-		s.raceAlliances = scrape.RaceAlliances
-		s.graphicSofDNA = scrape.GraphicSofDNA
-	}
-
-	if refFresh || scrapeFresh {
-		next := supplementsCache{Version: supplementsVersion, ReferenceData: ref, EsiScrape: scrape}
-		if err := s.writeSupplements(next); err != nil {
-			slog.Default().WarnContext(ctx, "sde: failed to save EVE Ref data, it will be downloaded again next time", "error", err)
-		}
+	if c.EsiScrape != nil {
+		s.raceAlliances = c.EsiScrape.RaceAlliances
+		s.graphicSofDNA = c.EsiScrape.GraphicSofDNA
 	}
 }
 
-// syncReferenceData returns the reference-data values to use and whether
-// they were freshly downloaded (and so need saving).
-func (s *Store) syncReferenceData(ctx context.Context, userAgent string, cached *referenceDataCache) (*referenceDataCache, bool) {
-	cachedETag := ""
+// syncSupplements checks whichever EVE Ref datasets are due, downloading an
+// archive only when its etag in EVE Ref's index differs from the cached one
+// (or either is unknown), then uses and saves the result. Best-effort
+// throughout: any failure logs a warning and falls back to the cached values,
+// or leaves the field nil when nothing is cached. Once ctx has ended it starts
+// no further check and keeps only the ones that finished.
+func (s *Store) syncSupplements(ctx context.Context, userAgent string, cache supplementsCache) {
+	refDue, scrapeDue := cache.due(s.now())
+	before := cache
+	if refDue && ctx.Err() == nil {
+		cache.ReferenceData = s.syncReferenceData(ctx, userAgent, cache.ReferenceData)
+	}
+	if scrapeDue && ctx.Err() == nil {
+		cache.EsiScrape = s.syncEsiScrape(ctx, userAgent, cache.EsiScrape)
+	}
+	s.useSupplements(cache)
+	if cache == before {
+		return
+	}
+	cache.Version = supplementsVersion
+	if err := s.writeSupplements(cache); err != nil {
+		slog.Default().WarnContext(ctx, "sde: failed to save EVE Ref data, it will be checked again next time", "error", err)
+	}
+}
+
+// syncReferenceData checks the reference-data dataset and returns the values
+// to use, with the check's outcome recorded on them. It returns cached itself
+// when ctx ended the check, which says nothing about the dataset.
+func (s *Store) syncReferenceData(ctx context.Context, userAgent string, cached *referenceDataCache) *referenceDataCache {
+	var next referenceDataCache
 	if cached != nil {
-		cachedETag = cached.ETag
+		next = *cached
 	}
-	remote, current := checkSupplement(ctx, "reference-data", s.referenceDataIndexURL, s.referenceDataURL, userAgent, cachedETag)
-	if current {
-		return cached, false
-	}
-	radii := fetchReferenceDataTypeRadii(ctx, versionedArchiveURL(s.referenceDataURL, remote), userAgent)
-	if radii == nil {
-		if cached != nil {
-			slog.Default().WarnContext(ctx, "sde: using previously saved reference-data")
+	remote, current := checkSupplement(ctx, "reference-data", s.referenceDataIndexURL, s.referenceDataURL, userAgent, next.ETag)
+	if !current {
+		radii := fetchReferenceDataTypeRadii(ctx, versionedArchiveURL(s.referenceDataURL, remote), userAgent)
+		if radii == nil && ctx.Err() != nil {
+			return cached
 		}
-		return cached, false
+		if radii == nil {
+			if next.TypeRadii != nil {
+				slog.Default().WarnContext(ctx, "sde: using previously saved reference-data")
+			}
+			next.checkTimes = next.failed(s.now())
+			return &next
+		}
+		next.ETag, next.TypeRadii = remote, radii
 	}
-	return &referenceDataCache{ETag: remote, TypeRadii: radii}, true
+	next.checkTimes = finished(s.now())
+	return &next
 }
 
-// syncEsiScrape returns the esi-scrape values to use and whether they were
-// freshly downloaded (and so need saving).
-func (s *Store) syncEsiScrape(ctx context.Context, userAgent string, cached *esiScrapeCache) (*esiScrapeCache, bool) {
-	cachedETag := ""
+// syncEsiScrape checks the esi-scrape dataset and returns the values to use,
+// with the check's outcome recorded on them. It returns cached itself when ctx
+// ended the check, which says nothing about the dataset.
+func (s *Store) syncEsiScrape(ctx context.Context, userAgent string, cached *esiScrapeCache) *esiScrapeCache {
+	var next esiScrapeCache
 	if cached != nil {
-		cachedETag = cached.ETag
+		next = *cached
 	}
-	remote, current := checkSupplement(ctx, "esi-scrape", s.esiScrapeIndexURL, s.esiScrapeURL, userAgent, cachedETag)
-	if current {
-		return cached, false
-	}
-	data, ok := fetchEsiScrapeSupplements(ctx, versionedArchiveURL(s.esiScrapeURL, remote), userAgent)
-	if !ok {
-		if cached != nil {
-			slog.Default().WarnContext(ctx, "sde: using previously saved esi-scrape data")
+	remote, current := checkSupplement(ctx, "esi-scrape", s.esiScrapeIndexURL, s.esiScrapeURL, userAgent, next.ETag)
+	if !current {
+		data, ok := fetchEsiScrapeSupplements(ctx, versionedArchiveURL(s.esiScrapeURL, remote), userAgent)
+		if !ok && ctx.Err() != nil {
+			return cached
 		}
-		return cached, false
+		if !ok {
+			if next.RaceAlliances != nil || next.GraphicSofDNA != nil {
+				slog.Default().WarnContext(ctx, "sde: using previously saved esi-scrape data")
+			}
+			next.checkTimes = next.failed(s.now())
+			return &next
+		}
+		next.ETag, next.RaceAlliances, next.GraphicSofDNA = remote, data.raceAlliances, data.graphicSofDNA
 	}
-	return &esiScrapeCache{ETag: remote, RaceAlliances: data.raceAlliances, GraphicSofDNA: data.graphicSofDNA}, true
+	next.checkTimes = finished(s.now())
+	return &next
 }
 
 // checkSupplement looks up archiveURL's etag in EVE Ref's index at indexURL.
@@ -206,7 +241,7 @@ func (s *Store) supplementsPath() string {
 // readSupplements returns the saved EVE Ref values, or an empty cache when
 // the file is missing, unreadable, or from a different supplementsVersion.
 func (s *Store) readSupplements(ctx context.Context) supplementsCache {
-	data, err := os.ReadFile(s.supplementsPath())
+	data, err := sharedfile.ReadFile(s.supplementsPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return supplementsCache{}
 	}
@@ -225,28 +260,11 @@ func (s *Store) readSupplements(ctx context.Context) supplementsCache {
 	return c
 }
 
-// writeSupplements saves c via a temp file and rename, so a process that
-// dies mid-write, or two neat processes saving at once, never leave a
-// half-written file behind.
+// writeSupplements saves c, whole or not at all.
 func (s *Store) writeSupplements(c supplementsCache) error {
 	data, err := json.Marshal(c)
 	if err != nil {
 		return fmt.Errorf("marshal EVE Ref data: %w", err)
 	}
-	dst := s.supplementsPath()
-	tmp, err := os.CreateTemp(filepath.Dir(dst), supplementsFile+".*.tmp")
-	if err != nil {
-		return fmt.Errorf("create temp file: %w", err)
-	}
-	tmpPath := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		return errors.Join(fmt.Errorf("write temp file: %w", err), discardTemp(tmp, tmpPath))
-	}
-	if err := tmp.Close(); err != nil {
-		return errors.Join(fmt.Errorf("close temp file: %w", err), removeTemp(tmpPath))
-	}
-	if err := os.Rename(tmpPath, dst); err != nil {
-		return errors.Join(fmt.Errorf("replace %s: %w", supplementsFile, err), removeTemp(tmpPath))
-	}
-	return nil
+	return replaceFile(s.supplementsPath(), data)
 }
