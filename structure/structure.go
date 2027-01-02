@@ -1206,25 +1206,39 @@ func (s *Service) ListSaved(ctx context.Context, in ListSavedInput) (ListSavedOu
 	if err := ctx.Err(); err != nil {
 		return ListSavedOutput{}, fmt.Errorf("list structures: read jump clones: %w", err)
 	}
-	// The clone lookups above go over the network, so proved clone bays are
-	// recorded on whatever is saved now, under Update's lock, rather than
-	// saved over anything written meanwhile.
-	changes, err := s.store.Update(func(c *config.Config) error {
+	// record sets the proved clone bays on c and reports whether any differed.
+	record := func(c *config.Config) bool {
+		changed := false
 		for i, st := range c.Structures {
 			if _, ok := proved[st.ID]; ok {
 				bay := &config.CloneBay{Status: config.CloneBayYes, Source: config.CloneBayFromJumpClone, Checked: s.date()}
 				if st.CloneBay == nil || *st.CloneBay != *bay {
 					c.Structures[i].CloneBay = bay
+					changed = true
 				}
 			}
 		}
-		cfg = *c
-		return nil
-	})
-	if err != nil {
+		return changed
+	}
+	// The clone lookups above go over the network, so what is saved is read
+	// again, and proved clone bays are recorded on whatever is saved now,
+	// under Update's lock, rather than saved over anything written meanwhile.
+	// With nothing to record, listing needs neither the lock nor a writable
+	// directory.
+	if cfg, err = s.store.Load(); err != nil {
 		return ListSavedOutput{}, err
 	}
-	out.Changes = changes
+	if record(&cfg) {
+		changes, err := s.store.Update(func(c *config.Config) error {
+			record(c)
+			cfg = *c
+			return nil
+		})
+		if err != nil {
+			return ListSavedOutput{}, err
+		}
+		out.Changes = changes
+	}
 
 	// Every refused lookup counts against ESI's error limit, so stop asking
 	// after a few rather than one per structure and character.

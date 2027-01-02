@@ -17,6 +17,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/filelock"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
@@ -1325,6 +1326,52 @@ func TestList_KeepsWritesMadeDuringLookups(t *testing.T) {
 	}
 	if s, _ := e.saved(sotiyo); s.CloneBayStatus() != config.CloneBayYes {
 		t.Errorf("clone bay = %q, want yes", s.CloneBayStatus())
+	}
+}
+
+// With no clone bay to record, listing works while another neat holds the
+// lock on saved state, and shows what was saved during its lookups.
+func TestList_WithNothingToRecordNeedsNoLock(t *testing.T) {
+	e := newEnv(t)
+	e.store = config.NewStoreAt(e.store.Path(), config.WithLockTimeout(50*time.Millisecond))
+	e.seed(
+		config.Structure{ID: sotiyo, Name: "Sotiyo", Kind: config.StructureUpwell, CloneBay: &config.CloneBay{Status: "yes", Source: "jump_clone", Checked: "2026-11-20"}},
+		config.Structure{ID: jita44, Name: "Jita 4-4", Kind: config.StructureNPCStation},
+	)
+	e.world.docking[pilot] = true
+	e.world.clones[pilot] = []int64{sotiyo}
+	hold := sync.OnceFunc(func() {
+		e.seed(config.Structure{ID: jita44, Name: "Jita 4-4", Kind: config.StructureNPCStation, Notes: "saved meanwhile"})
+		release, err := filelock.Acquire(t.Context(), filepath.Join(filepath.Dir(e.store.Path()), "config.lock"), 5*time.Second)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		t.Cleanup(func() {
+			if err := release(); err != nil {
+				t.Error(err)
+			}
+		})
+	})
+	e.world.onClones = hold
+
+	got, err := e.run("list_structures", `{"characterIds":[7]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"structures":[` +
+		`{"cloneBay":{"checked":"2026-11-20","source":"jump_clone","status":"yes"},"docking":[` +
+		`{"access":"yes","characterId":7,"characterName":"Test Pilot"}],` +
+		`"id":1049345291823,"kind":"upwell","name":"Sotiyo"},` +
+		`{"id":60003760,"kind":"npc_station","name":"Jita 4-4","notes":"saved meanwhile"}]}`
+	if got != want {
+		t.Errorf("result = %s\nwant %s", got, want)
+	}
+
+	// A clone bay to record still needs the lock.
+	e.world.clones[pilot] = []int64{jita44}
+	if out, err := e.run("list_structures", `{}`); !errors.Is(err, filelock.ErrTimeout) {
+		t.Errorf("recording with the lock held = %s, %v, want filelock.ErrTimeout", out, err)
 	}
 }
 
