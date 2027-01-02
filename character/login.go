@@ -456,9 +456,10 @@ type RemoveInput struct {
 	CharacterID int32 `json:"characterId" jsonschema:"the character ID to remove"`
 }
 
-// errOnlyLooking ends a store update that only meant to read, so nothing is
-// saved.
-var errOnlyLooking = errors.New("only looking")
+// errNothingRemoved ends Remove's first store update, which only looks the
+// character up, so that nothing is saved. Users see its text only when that
+// update then fails to unlock the store.
+var errNothingRemoved = errors.New("nothing was removed")
 
 // Remove forgets a character. Its credentials go first, so a failure there
 // keeps the character saved, and a failure to save the config afterwards says
@@ -469,6 +470,10 @@ var errOnlyLooking = errors.New("only looking")
 // updates rather than inside one: waiting inside would keep every other neat
 // from saving anything. The first update finds the character and proves the
 // config can be read and locked before anything is deleted.
+//
+// If the same character is logged in again after its credentials are deleted and
+// before the second update, that login's refresh token stays in the keychain
+// with no saved character. Logging it in again and then removing it clears it.
 func (a *Accounts) Remove(ctx context.Context, in RemoveInput) (SavedCharacter, error) {
 	find := func(cfg *config.Config) (int, error) {
 		idx := slices.IndexFunc(cfg.Characters, func(c config.Character) bool { return c.ID == in.CharacterID })
@@ -481,8 +486,12 @@ func (a *Accounts) Remove(ctx context.Context, in RemoveInput) (SavedCharacter, 
 		if _, err := find(cfg); err != nil {
 			return err
 		}
-		return errOnlyLooking
-	}); err != errOnlyLooking { // not errors.Is: a failure to unlock comes joined to it
+		return errNothingRemoved
+	}); err != errNothingRemoved {
+		// Not errors.Is alone: a failure to unlock the store comes joined to it.
+		if errors.Is(err, errNothingRemoved) {
+			return SavedCharacter{}, fmt.Errorf("remove character %d: found it, but couldn't unlock the saved characters afterwards: %w", in.CharacterID, err)
+		}
 		return SavedCharacter{}, err
 	}
 

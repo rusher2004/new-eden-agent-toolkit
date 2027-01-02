@@ -749,3 +749,24 @@ func TestRemove_RemovedByAnotherMeanwhile(t *testing.T) {
 		t.Errorf("Remove = %+v, %v; want \"remove character 1: character not found\"", out, err)
 	}
 }
+
+// stuckLock applies a change but fails to unlock afterwards, as config.Store
+// reports it: joined to the change's own error.
+type stuckLock struct{ fakeLoader }
+
+func (s stuckLock) Update(change func(*config.Config) error) ([]config.Change, error) {
+	return nil, errors.Join(change(&s.cfg), errBoom)
+}
+
+func TestRemove_UnlockFailureKeepsCredentials(t *testing.T) {
+	store := stuckLock{fakeLoader{cfg: config.Config{Characters: []config.Character{{ID: 5, Name: "Test Pilot"}}}}}
+	a := character.NewAccounts(&fakeLogin{}, store, func(_ context.Context, id int32) error {
+		t.Errorf("credentials of character %d removed", id)
+		return nil
+	})
+
+	_, err := a.Remove(t.Context(), character.RemoveInput{CharacterID: 5})
+	if want := "remove character 5: found it, but couldn't unlock the saved characters afterwards: nothing was removed\nboom"; !errors.Is(err, errBoom) || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}

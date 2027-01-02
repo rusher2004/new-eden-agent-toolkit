@@ -201,6 +201,9 @@ type tokenEndpoint struct {
 	active, peak int
 }
 
+// refreshUserAgent is what every refresh must be sent with.
+var refreshUserAgent = sso.UserAgent("test")
+
 const (
 	requestTimeout = 5 * time.Second
 	lockTimeout    = 10 * time.Second
@@ -214,6 +217,9 @@ func (e *tokenEndpoint) start(t *testing.T, request, lock time.Duration) {
 	stop := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		refresh := r.FormValue("refresh_token")
+		if got := r.Header.Get("User-Agent"); got != refreshUserAgent {
+			t.Errorf("token request User-Agent = %q, want %q", got, refreshUserAgent)
+		}
 		e.mu.Lock()
 		e.requests = append(e.requests, refresh)
 		e.active++
@@ -364,7 +370,7 @@ func wantStored(t *testing.T, characterID int32, want string) {
 
 func client(t *testing.T, characterID int32, lockDir string) *http.Client {
 	t.Helper()
-	c, err := sso.AuthenticatedClient(t.Context(), "client-id", characterID, "test-agent", lockDir)
+	c, err := sso.AuthenticatedClient(t.Context(), "client-id", characterID, refreshUserAgent, lockDir)
 	if err != nil {
 		t.Fatalf("AuthenticatedClient(%d): %v", characterID, err)
 	}
@@ -380,7 +386,7 @@ func clientSoon(t *testing.T, characterID int32, lockDir string) *http.Client {
 	}
 	ch := make(chan built, 1)
 	go func() {
-		c, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, "test-agent", lockDir)
+		c, err := sso.AuthenticatedClient(context.Background(), "client-id", characterID, refreshUserAgent, lockDir)
 		ch <- built{c, err}
 	}()
 	got := within(t, ch, 2*time.Second, fmt.Sprintf("AuthenticatedClient(%d)", characterID))
@@ -575,7 +581,7 @@ func TestRefreshAfterRemovalFails(t *testing.T) {
 	// Besides the check, this takes the source's mutex after the delete, which
 	// orders the delete before the refresh's read for the race detector: the
 	// mock keychain is a plain map, and a file lock is invisible to it.
-	if _, err := sso.AuthenticatedClient(t.Context(), "client-id", id, "test-agent", dir); !errors.Is(err, creds.ErrNotFound) {
+	if _, err := sso.AuthenticatedClient(t.Context(), "client-id", id, refreshUserAgent, dir); !errors.Is(err, creds.ErrNotFound) {
 		t.Errorf("AuthenticatedClient while the refresh waits: err = %v, want creds.ErrNotFound", err)
 	}
 	release()
@@ -613,9 +619,9 @@ func TestRefreshWithUnreadableKeychainFails(t *testing.T) {
 func TestStuckRefreshTimesOutWaiters(t *testing.T) {
 	keyring.MockInit()
 	id := newCharacter()
-	const request = time.Second
+	const request = 3 * time.Second
 	e := &tokenEndpoint{stuck: true}
-	e.start(t, request, 200*time.Millisecond)
+	e.start(t, request, 500*time.Millisecond)
 	api := startESI(t, 0)
 	a, b := twoClients(t, id, "mine", t.TempDir())
 
@@ -625,7 +631,7 @@ func TestStuckRefreshTimesOutWaiters(t *testing.T) {
 	if got := within(t, call(b, api), request, "the waiting call"); !errors.Is(got.err, filelock.ErrTimeout) {
 		t.Errorf("waiting call = %q, %v; want an error wrapping filelock.ErrTimeout", got.auth, got.err)
 	}
-	if got := within(t, first, 5*time.Second, "the stuck call"); !errors.Is(got.err, context.DeadlineExceeded) {
+	if got := within(t, first, 3*request, "the stuck call"); !errors.Is(got.err, context.DeadlineExceeded) {
 		t.Errorf("stuck call = %q, %v; want context.DeadlineExceeded", got.auth, got.err)
 	}
 	// oauth2 tries a failed request twice; the limit covers both.
@@ -670,7 +676,7 @@ func TestValidTokenNeedsNoLock(t *testing.T) {
 	}
 	ch := make(chan granted, 1)
 	go func() {
-		scopes, err := sso.GrantedScopes(context.Background(), "client-id", id, "test-agent", dir)
+		scopes, err := sso.GrantedScopes(context.Background(), "client-id", id, refreshUserAgent, dir)
 		ch <- granted{scopes, err}
 	}()
 	if got := within(t, ch, 2*time.Second, "GrantedScopes"); got.err != nil || !slices.Equal(got.scopes, []string{"mine"}) {

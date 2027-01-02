@@ -9,8 +9,8 @@ import (
 )
 
 // ssoLogin is the ESI login flow as character.Accounts sees it. It carries the
-// ESI client ID, User-Agent and lock directory that sso's functions take, and converts between
-// character's login types and sso's.
+// ESI client ID, User-Agent and lock directory that sso's functions take, and
+// converts between character's login types and sso's.
 type ssoLogin struct {
 	clientID  string
 	userAgent string

@@ -278,7 +278,9 @@ func (s *persistingTokenSource) keep(tok *oauth2.Token) {
 	// remaining lifetime), and Token()'s only return channel has no way
 	// to report a side-effect failure without also failing the
 	// (successful) primary result. This source keeps the new token and
-	// tries to save again after its next refresh.
+	// tries to save again after its next refresh. Until a save succeeds,
+	// every other neat process, and this one after a restart, reads the old
+	// token from the keychain.
 	if saveErr := creds.SaveCharacterRefreshToken(s.characterID, s.refreshToken); saveErr == nil {
 		s.lastSaved = s.refreshToken
 	}
