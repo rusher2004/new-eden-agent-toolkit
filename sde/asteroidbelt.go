@@ -52,7 +52,7 @@ func (s *Store) AsteroidBelt(ctx context.Context, userAgent string, id int64) (A
 	return AsteroidBelt{ID: id, Name: gameName(name.String, systemName), SystemID: systemID, Position: Position{X: x.Float64, Y: y.Float64, Z: z.Float64}}, true, nil
 }
 
-// PutAsteroidBelt stores b in the overlay, keyed by b.ID -- used by mcp/'s
+// PutAsteroidBelt stores b in the overlay, keyed by b.ID -- used by universe/'s
 // read-through fallback.
 func (s *Store) PutAsteroidBelt(b AsteroidBelt) error {
 	if s == nil {

@@ -117,7 +117,7 @@ Some tools change things in EVE: sending mail, editing contacts, fittings and fl
 
 The [tool reference](docs/reference/tools.md) lists every tool.
 
-**Command line (preview):** many tools also run straight from the terminal, with no Claude involved, such as `neat character` (log characters in, list and describe them), `neat wallet`, `neat asset`, `neat contract` and `neat loyalty`. Results are JSON on stdout. More will follow; run `neat --help` for every command group, and add `--help` to any command for its options.
+**Command line (preview):** every tool also runs straight from the terminal, with no Claude involved, such as `neat character` (log characters in, list and describe them), `neat wallet`, `neat asset`, `neat contract` and `neat loyalty`. Results are JSON on stdout. Run `neat --help` for every command group, and add `--help` to any command for its options.
 
 For now, run the commands that save something on your computer one at a time, and not while Claude is using neat: `neat character add`, `update` and `remove`, `neat structure saved save`, `delete` and `list` (which records the clone bays it finds), and `neat market hub save`, `delete` and `validate`. Two copies of neat saving at once can lose one of the changes.
 

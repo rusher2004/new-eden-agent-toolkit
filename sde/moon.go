@@ -48,7 +48,7 @@ func (s *Store) Moon(ctx context.Context, userAgent string, id int64) (Moon, boo
 	return Moon{ID: id, Name: gameName(name.String, systemName), SystemID: systemID, Position: Position{X: x.Float64, Y: y.Float64, Z: z.Float64}}, true, nil
 }
 
-// PutMoon stores m in the overlay, keyed by m.ID -- used by mcp/'s
+// PutMoon stores m in the overlay, keyed by m.ID -- used by universe/'s
 // read-through fallback.
 func (s *Store) PutMoon(m Moon) error {
 	if s == nil {

@@ -87,7 +87,7 @@ func (s *Store) Station(ctx context.Context, userAgent string, id int64) (Statio
 	return out, true, nil
 }
 
-// PutStation stores st in the overlay, keyed by st.ID -- used by mcp/'s
+// PutStation stores st in the overlay, keyed by st.ID -- used by universe/'s
 // read-through fallback.
 func (s *Store) PutStation(st Station) error {
 	if s == nil {

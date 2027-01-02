@@ -135,7 +135,7 @@ func (s *Store) Type(ctx context.Context, userAgent string, id int64) (_ Type, _
 	return out, true, nil
 }
 
-// PutType stores t in the overlay, keyed by t.ID -- used by mcp/'s
+// PutType stores t in the overlay, keyed by t.ID -- used by universe/'s
 // read-through fallback.
 func (s *Store) PutType(t Type) error {
 	if s == nil {

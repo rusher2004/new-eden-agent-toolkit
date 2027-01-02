@@ -386,7 +386,7 @@ func DefaultTable() Table {
 			"haul":                        "hauling: planning a trip's loads, route and fuel, finding your haulers, capitals and cyno ships, comparing hulls, and the haul profiles you saved",
 			"haul profile":                "the haul profiles you saved: a hull, its pilot, hold and routing preferences",
 			"incursion":                   "the incursions currently active",
-			"industry":                    "a character's or corporation's industry jobs and blueprints, every industry facility and system cost index, your saved facility profiles, who can build an item, what jobs, research and invention cost, what reprocessing yields, mining ledgers, mining observers and moon extractions",
+			"industry":                    "a character's or corporation's industry jobs and blueprints, every industry facility and system cost index, your saved facility profiles, who can build an item, what jobs, research and invention cost, what reprocessing yields, your blueprints and material stock, the cheapest ore for a mineral need, planning a whole build, mining ledgers, mining observers and moon extractions",
 			"industry profile":            "the facility profiles you save: saving, listing, describing, calibrating and deleting them",
 			"insurance":                   "insurance prices for every insurable ship",
 			"killmail":                    "recent killmails of a character or corporation, and one killmail's details",

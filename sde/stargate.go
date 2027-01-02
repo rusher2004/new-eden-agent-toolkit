@@ -77,7 +77,7 @@ func (s *Store) Stargate(ctx context.Context, userAgent string, id int64) (Starg
 	return out, true, nil
 }
 
-// PutStargate stores g in the overlay, keyed by g.ID -- used by mcp/'s
+// PutStargate stores g in the overlay, keyed by g.ID -- used by universe/'s
 // read-through fallback.
 func (s *Store) PutStargate(g Stargate) error {
 	if s == nil {

@@ -7,7 +7,8 @@
 // formula per hull.
 //
 // It is pure: no network, disk or clock access, and it imports nothing else
-// from neat. Callers (mcp/) read types, effects and attributes from sde/.
+// from neat. Callers (the domain packages) read types, effects and attributes
+// from sde/.
 //
 // See docs/superpowers/specs/2026-11-20-logistics-planning-design.md.
 package dogma
