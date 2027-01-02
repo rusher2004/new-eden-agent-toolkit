@@ -32,7 +32,7 @@ func TestRoute_SendsRequestBodyAndParsesResponse(t *testing.T) {
 		UserAgent: "test-agent",
 	})
 
-	preference := "secure"
+	preference := "Safer"
 	securityPenalty := int64(1)
 	connections := []esiapi.RouteConnection{{From: 30000142, To: 30000144}}
 	route, err := client.Route(context.Background(), 30000142, 30000145, []int64{30000200}, connections, &preference, &securityPenalty)
@@ -58,8 +58,8 @@ func TestRoute_SendsRequestBodyAndParsesResponse(t *testing.T) {
 	if len(got.Connections) != 1 || got.Connections[0].From != 30000142 || got.Connections[0].To != 30000144 {
 		t.Errorf("request body Connections = %+v, want one entry {From:30000142 To:30000144}", got.Connections)
 	}
-	if got.Preference != "secure" {
-		t.Errorf("request body Preference = %q, want \"secure\"", got.Preference)
+	if got.Preference != "Safer" {
+		t.Errorf("request body Preference = %q, want \"Safer\"", got.Preference)
 	}
 	if got.SecurityPenalty != 1 {
 		t.Errorf("request body SecurityPenalty = %d, want 1", got.SecurityPenalty)
