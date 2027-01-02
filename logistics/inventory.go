@@ -162,20 +162,21 @@ func (s *Service) Inventory(ctx context.Context, in ListLocationAssetsInput) (Li
 		}
 	}
 
+	names := operation.NamesFrom(ctx)
 	var owners []owned
 	var warnings []string
 	for _, id := range chars {
 		c, _ := cfg.Character(id)
 		client, err := s.open(ctx, id)
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %v", c.Name, err))
+			warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %s", c.Name, operation.ErrorText(err, names)))
 			continue
 		}
 		assets, truncated, err := asset.AllPages(func(page int32) ([]asset.AssetItem, int32, error) {
 			return asset.ListAssets(ctx, client, page)
 		})
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %v", c.Name, err))
+			warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %s", c.Name, operation.ErrorText(err, names)))
 			continue
 		}
 		if truncated {
@@ -193,13 +194,18 @@ func (s *Service) Inventory(ctx context.Context, in ListLocationAssetsInput) (Li
 			})
 		}
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("couldn't read corporation %d's assets: %v", in.CorporationID, err))
+			warnings = append(warnings, fmt.Sprintf("couldn't read corporation %d's assets: %s", in.CorporationID, operation.ErrorText(err, names)))
 		} else {
 			if truncated {
 				warnings = append(warnings, asset.TruncatedWarning(fmt.Sprintf("corporation %d", in.CorporationID)))
 			}
 			owners = append(owners, owned{fmt.Sprintf("corporation %d", in.CorporationID), assets})
 		}
+	}
+	// A cancelled read isn't an owner that couldn't be read: stop rather than
+	// total up the owners read before it.
+	if err := ctx.Err(); err != nil {
+		return ListLocationAssetsOutput{}, fmt.Errorf("%s: %w", what, err)
 	}
 	if len(owners) == 0 {
 		return ListLocationAssetsOutput{}, fmt.Errorf("%s: no assets could be read: %v", what, warnings)
@@ -237,8 +243,13 @@ func (s *Service) Inventory(ctx context.Context, in ListLocationAssetsInput) (Li
 	if len(missing) > 0 {
 		out.Warnings = append(out.Warnings, fmt.Sprintf("type IDs %v aren't in the local static data, so their volumes count as 0 m³ in these totals", missing))
 	}
-	if names := s.names.StationNames(ctx, []int64{in.LocationID}); names != nil {
-		out.LocationName = names[in.LocationID]
+	if stations := s.names.StationNames(ctx, []int64{in.LocationID}); stations != nil {
+		out.LocationName = stations[in.LocationID]
+	}
+	// The name and volume lookups drop their errors, so a cancelled one would
+	// leave volumes at 0 m³.
+	if err := ctx.Err(); err != nil {
+		return ListLocationAssetsOutput{}, fmt.Errorf("%s: %w", what, err)
 	}
 	return out, nil
 }

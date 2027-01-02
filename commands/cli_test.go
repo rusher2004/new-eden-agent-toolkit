@@ -1393,8 +1393,8 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"route plan --origin-system 30000142 --destination-system 30000144", "get_route",
 			map[string]any{"originSystemId": 30000142, "destinationSystemId": 30000144},
 			`"route":[30000142,30000144],"routeNames":["system 30000142","system 30000144"]`},
-		{"route plan --origin-system 30000142 --destination-system 30000144 --avoid-systems 30000143 --avoid-systems 30000145 --preference secure --security-penalty 1", "get_route",
-			map[string]any{"originSystemId": 30000142, "destinationSystemId": 30000144, "avoidSystems": []int64{30000143, 30000145}, "preference": "secure", "securityPenalty": 1},
+		{"route plan --origin-system 30000142 --destination-system 30000144 --avoid-systems 30000143 --avoid-systems 30000145 --preference Safer --security-penalty 1", "get_route",
+			map[string]any{"originSystemId": 30000142, "destinationSystemId": 30000144, "avoidSystems": []int64{30000143, 30000145}, "preference": "Safer", "securityPenalty": 1},
 			`"originSystemName":"system 30000142"`},
 		{"logistics inventory --location 60003760", "list_location_assets", map[string]any{"locationId": 60003760},
 			`"locationName":"station 60003760"`},
@@ -2439,7 +2439,7 @@ func TestCLI_RoutePlanForwardsOnlyTheFlagsGiven(t *testing.T) {
 		wantPenalty     *int64
 	}{
 		{"neither", []string{"--origin-system", "1", "--destination-system", "2"}, nil, nil, "", nil},
-		{"preference only", []string{"--origin-system", "1", "--destination-system", "2", "--preference", "insecure"}, nil, nil, "insecure", nil},
+		{"preference only", []string{"--origin-system", "1", "--destination-system", "2", "--preference", "LessSecure"}, nil, nil, "LessSecure", nil},
 		{"penalty of zero", []string{"--origin-system", "1", "--destination-system", "2", "--security-penalty", "0"}, nil, nil, "", new(int64)},
 		{"avoid and penalty", []string{"--origin-system", "1", "--destination-system", "2", "--avoid-systems", "5", "--avoid-systems", "6", "--security-penalty", "3"},
 			[]int64{5, 6}, nil, "", new(int64(3))},
