@@ -40,7 +40,8 @@ type yamlList[T any] struct {
 }
 
 // fileLocks serializes read-modify-write cycles on each file within this
-// process (the login page and tool calls can both write).
+// process. Store.lockUpdates is always taken first, and never while one of
+// these is held.
 var fileLocks sync.Map
 
 func lockFile(path string) func() {
@@ -54,7 +55,7 @@ func (l yamlList[T]) name() string { return filepath.Base(l.path) }
 
 // read returns the file's contents, or nil if it doesn't exist.
 func (l yamlList[T]) read() ([]byte, error) {
-	data, err := os.ReadFile(l.path)
+	data, err := readShared(l.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -234,12 +235,8 @@ func (l yamlList[T]) write(data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
 		return fmt.Errorf("create %s's directory: %w", l.name(), err)
 	}
-	tmp := l.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	if err := writeAtomic(l.path, data); err != nil {
 		return fmt.Errorf("write %s: %w", l.name(), err)
-	}
-	if err := os.Rename(tmp, l.path); err != nil {
-		return fmt.Errorf("move %s into place: %w", l.name(), err)
 	}
 	return nil
 }
