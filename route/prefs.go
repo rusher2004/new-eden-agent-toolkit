@@ -100,7 +100,7 @@ func routePrefs(ctx context.Context, src Sources, pilotID int32, prefs config.Ro
 	if prefs.AvoidBadStanding {
 		hostile, err := src.BadStanding(ctx, pilotID)
 		if err != nil {
-			notes = append(notes, "couldn't read every contact list, so some bad-standing sovereignty may not be avoided: "+err.Error())
+			notes = append(notes, "couldn't read every contact list, so some bad-standing sovereignty may not be avoided: "+operation.ErrorText(err, operation.NamesFrom(ctx)))
 		}
 		for id := range hostile {
 			avoidAlliances[id] = true

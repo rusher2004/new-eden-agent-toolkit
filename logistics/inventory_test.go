@@ -413,7 +413,7 @@ func TestInventory_CancelledDuringTheVolumeLookupIsAnError(t *testing.T) {
 		return fakeESI{characterID: id, calls: &calls, characterPages: func(_, _ int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
 			return []esiapi.CharactersCharacterIdAssetsGetInner{item(10, 34, 60003760, "Hangar", 100, false)}, 1, nil
 		}}, nil
-	}, registry{chars: twoChars[:1]}, sdeNames, cancellingNames{sdeNames, cancel}, sdeNames)
+	}, registry{chars: twoChars[:1]}, sdeNames, cancellingNames{sdeNames, cancel}, sdeNames, (*sde.Store)(nil), noRouting, "test")
 	got, err := runWith(t, ctx, svc, `{"locationId":60003760}`)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("result = %s, err = %v, want context.Canceled", got, err)

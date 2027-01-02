@@ -46,6 +46,15 @@ type world struct {
 	clones    map[int32]*esiapi.CharactersCharacterIdClonesGet
 	implants  map[int32][]int64
 	opened    []int32
+	refusal   error          // what a refused read fails with; nil is errScope
+	onOpen    func(id int32) // called as each client is opened
+}
+
+func (w *world) refused() error {
+	if w.refusal != nil {
+		return w.refusal
+	}
+	return errScope
 }
 
 var errScope = errors.New("missing scope")
@@ -57,6 +66,9 @@ type member struct {
 
 func (w *world) open(_ context.Context, id int32) (member, error) {
 	w.opened = append(w.opened, id)
+	if w.onOpen != nil {
+		w.onOpen(id)
+	}
 	if w.unopened[id] {
 		return member{}, errors.New("no refresh token")
 	}
@@ -66,7 +78,7 @@ func (w *world) open(_ context.Context, id int32) (member, error) {
 func (m member) CharacterSkills(context.Context) (*esiapi.CharactersSkills, error) {
 	levels, ok := m.skills[m.id]
 	if !ok {
-		return nil, errScope
+		return nil, m.refused()
 	}
 	out := &esiapi.CharactersSkills{}
 	for id, l := range levels {
@@ -77,7 +89,7 @@ func (m member) CharacterSkills(context.Context) (*esiapi.CharactersSkills, erro
 
 func (m member) CharacterLocation(context.Context) (*esiapi.CharactersLocation, error) {
 	if m.unlocated[m.id] {
-		return nil, errScope
+		return nil, m.refused()
 	}
 	loc := &esiapi.CharactersLocation{SolarSystemId: 30000142}
 	if id, ok := m.docked[m.id]; ok && id < 1e9 {
@@ -91,7 +103,7 @@ func (m member) CharacterLocation(context.Context) (*esiapi.CharactersLocation, 
 func (m member) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
 	c, ok := m.clones[m.id]
 	if !ok {
-		return nil, errScope
+		return nil, m.refused()
 	}
 	return c, nil
 }
@@ -99,7 +111,7 @@ func (m member) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdC
 func (m member) CharacterImplants(context.Context) ([]int64, error) {
 	ids, ok := m.implants[m.id]
 	if !ok {
-		return nil, errScope
+		return nil, m.refused()
 	}
 	return ids, nil
 }
@@ -467,5 +479,44 @@ func TestListJumpClones_RemembersTypesForOneCall(t *testing.T) {
 		if e.sde.basicsReads != call {
 			t.Errorf("after %d calls the type was read %d times, want once a call", call, e.sde.basicsReads)
 		}
+	}
+}
+
+// Every warning about a scope not granted names the adapter's own command.
+func TestListJumpClones_MissingScopeIsWordedForTheAdapter(t *testing.T) {
+	missing := &esi.MissingScopeError{CharacterID: reconPilot, Scope: "esi-clones.read_clones.v1", Group: "clones"}
+	for name, edit := range map[string]func(*world){
+		"clones":   func(w *world) { w.clones = nil },
+		"location": func(w *world) { w.unlocated = map[int32]bool{reconPilot: true} },
+		"skills":   func(w *world) { w.skills = nil },
+		"implants": func(w *world) { w.implants = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := bothReadable()
+			w.refusal = missing
+			edit(w)
+			got, err := newJumpEnv(t, w).run(t, operation.WithNames(context.Background(), cliNames{}), `{"characterIds":[101]}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got, "call neat add_character") || strings.Contains(got, "call add_character") {
+				t.Errorf("result = %s, want only the adapter's command named", got)
+			}
+		})
+	}
+}
+
+// Interrupted between characters, it fails instead of returning the ones read.
+func TestListJumpClones_CancelledIsAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := bothReadable()
+	w.onOpen = func(id int32) {
+		if id == carrierPilot {
+			cancel()
+		}
+	}
+	if got, err := newJumpEnv(t, w).run(t, ctx, `{}`); !errors.Is(err, context.Canceled) {
+		t.Errorf("result = %s, err = %v, want context.Canceled", got, err)
 	}
 }

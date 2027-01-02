@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
@@ -34,10 +35,18 @@ type world struct {
 	kills       map[int64]int64
 	skillReads  int
 	sovReads    int
+	refusal     error             // what a failing call fails with; nil is errUnread
+	onCall      func(call string) // called as each call is made
 }
 
 func (w *world) err(call string) error {
+	if w.onCall != nil {
+		w.onCall(call)
+	}
 	if w.fail[call] {
+		if w.refusal != nil {
+			return w.refusal
+		}
 		return errUnread
 	}
 	return nil
@@ -296,3 +305,52 @@ const wantSavedRoute = `{"checks":[{"fuel":{"fitsInFuelBay":true,"fuelBayM3":120
 	`{"From":30000142,"FromName":"Jita","Kind":"jump","To":30001448,"ToName":"Hakonen","cooldownMinutes":1.710014,"fatigueAfterMinutes":17.100136,"fromSecurity":{"band":"highsec","color":"#399AEB","display":"0.9","status":0.945913},"fuel":17466,"ly":7.100136,"toSecurity":{"band":"lowsec","color":"#CE440F","display":"0.3","status":0.296379}},` +
 	`{"From":30001448,"FromName":"Hakonen","Kind":"jump","To":30000855,"ToName":"NL6V-7","cooldownMinutes":1.713182,"fatigueAfterMinutes":26.366075,"fromSecurity":{"band":"lowsec","color":"#CE440F","display":"0.3","status":0.296379},"fuel":17544,"ly":7.131817,"toSecurity":{"band":"nullsec","color":"#8D3163","display":"-0.3","status":-0.255748}},` +
 	`{"From":30000855,"FromName":"NL6V-7","Kind":"jump","To":30001324,"ToName":"PF-QHK","cooldownMinutes":2.465289,"fatigueAfterMinutes":48.719372,"fromSecurity":{"band":"nullsec","color":"#8D3163","display":"-0.3","status":-0.255748},"fuel":24015,"ly":9.762131,"toSecurity":{"band":"nullsec","color":"#8D3163","display":"-0.1","status":-0.134402}}],"ly":23.994084,"systems":[30000142,30001448,30000855,30001324]}],"ship":"Nomad"}`
+
+// cliNames words operations as a command line would.
+type cliNames struct{}
+
+func (cliNames) Op(name string) string        { return "neat " + name }
+func (cliNames) Input(_, field string) string { return "--" + field }
+
+// A note about a scope not granted names the adapter's own command, every time
+// when several lists need it.
+func TestPlanJumpRoute_MissingScopeIsWordedForTheAdapter(t *testing.T) {
+	ctx := operation.WithNames(context.Background(), cliNames{})
+	for name, tc := range map[string]struct {
+		fail []string
+		want int
+	}{
+		"fuel price":        {[]string{"orders"}, 1},
+		"own contacts":      {[]string{"character contacts"}, 1},
+		"two contact lists": {[]string{"corporation contacts", "alliance contacts"}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &world{fail: map[string]bool{}, refusal: &esi.MissingScopeError{CharacterID: pilot, Scope: "esi-characters.read_contacts.v1", Group: "contacts"}}
+			for _, call := range tc.fail {
+				w.fail[call] = true
+			}
+			got, err := runWith(t, ctx, newPlanning(t, w, nil).svc, "plan_jump_route", `{`+outbound+`,"route":"JF out","prefs":{"avoidBadStanding":true}}`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(got, "call neat add_character") != tc.want || strings.Contains(got, "call add_character") {
+				t.Errorf("result = %s, want the adapter's command named %d times", got, tc.want)
+			}
+		})
+	}
+}
+
+// Interrupted while pricing fuel, the last read, it fails instead of returning
+// a route with no price.
+func TestPlanJumpRoute_CancelledIsAnError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &world{fail: map[string]bool{"orders": true}, onCall: func(call string) {
+		if call == "orders" {
+			cancel()
+		}
+	}}
+	if got, err := runWith(t, ctx, newPlanning(t, w, nil).svc, "plan_jump_route", `{`+outbound+`,"route":"JF out"}`); !errors.Is(err, context.Canceled) {
+		t.Errorf("result = %s, err = %v, want context.Canceled", got, err)
+	}
+}

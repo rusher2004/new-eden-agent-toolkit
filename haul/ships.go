@@ -147,12 +147,12 @@ func (s *Service) ListShips(ctx context.Context, in ListHaulShipsInput) (ListHau
 	for _, ch := range chars {
 		client, err := c.open(ctx, ch.ID)
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %v", ch.Name, err))
+			warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %s", ch.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 			continue
 		}
 		assets, truncated, err := asset.AllPages(func(page int32) ([]asset.AssetItem, int32, error) { return asset.ListAssets(ctx, client, page) })
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %v", ch.Name, err))
+			warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %s", ch.Name, operation.ErrorText(err, operation.NamesFrom(ctx))))
 			continue
 		}
 		if truncated {
@@ -171,13 +171,16 @@ func (s *Service) ListShips(ctx context.Context, in ListHaulShipsInput) (ListHau
 		}
 		corp := fmt.Sprintf("corporation %d", in.CorporationID)
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %v", corp, err))
+			warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %s", corp, operation.ErrorText(err, operation.NamesFrom(ctx))))
 		} else {
 			if truncated {
 				warnings = append(warnings, asset.TruncatedWarning(corp))
 			}
 			owners = append(owners, haulShipOwner{0, corp, assets})
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return ListHaulShipsOutput{}, fmt.Errorf("list haul ships: %w", err)
 	}
 	if len(owners) == 0 {
 		return ListHaulShipsOutput{}, fmt.Errorf("list haul ships: no assets could be read: %v", warnings)
@@ -193,6 +196,11 @@ func (s *Service) ListShips(ctx context.Context, in ListHaulShipsInput) (ListHau
 			out.Warnings = append(out.Warnings, warning)
 		}
 		out.Ships = append(out.Ships, ships...)
+	}
+	// A cancelled read isn't one the game refused: fail rather than return the rest
+	// as if it were everything.
+	if err := ctx.Err(); err != nil {
+		return ListHaulShipsOutput{}, fmt.Errorf("list haul ships: %w", err)
 	}
 	return out, nil
 }
@@ -277,7 +285,7 @@ func (c *call) haulShips(ctx context.Context, cfg config.Config, o haulShipOwner
 		names := map[int64]string{}
 		client, err := c.open(ctx, o.id)
 		if err != nil {
-			warning = fmt.Sprintf("couldn't read the names of %s's ships, so they're left out: %v", o.name, err)
+			warning = fmt.Sprintf("couldn't read the names of %s's ships, so they're left out: %s", o.name, operation.ErrorText(err, operation.NamesFrom(ctx)))
 		}
 		for chunk := range slices.Chunk(ships, maxAssetNameIDs) {
 			if err != nil {
@@ -289,7 +297,7 @@ func (c *call) haulShips(ctx context.Context, cfg config.Config, o haulShipOwner
 			}
 			got, err := asset.ReadNames(ctx, client, shipIDs)
 			if err != nil {
-				warning = fmt.Sprintf("couldn't read the names of %s's ships, so they're left out: %v", o.name, err)
+				warning = fmt.Sprintf("couldn't read the names of %s's ships, so they're left out: %s", o.name, operation.ErrorText(err, operation.NamesFrom(ctx)))
 				continue
 			}
 			for _, n := range got {

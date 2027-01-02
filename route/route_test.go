@@ -117,6 +117,11 @@ func newService(fake *fakeESI, names fakeNames) *route.Service {
 // run, encode the output.
 func run(t *testing.T, svc *route.Service, tool, input string) (string, error) {
 	t.Helper()
+	return runWith(t, context.Background(), svc, tool, input)
+}
+
+func runWith(t *testing.T, ctx context.Context, svc *route.Service, tool, input string) (string, error) {
+	t.Helper()
 	for _, op := range svc.Operations() {
 		if op.Name != tool {
 			continue
@@ -125,7 +130,7 @@ func run(t *testing.T, svc *route.Service, tool, input string) (string, error) {
 		if err != nil {
 			t.Fatalf("%s: decoding %s: %v", tool, input, err)
 		}
-		out, err := op.Run(context.Background(), in)
+		out, err := op.Run(ctx, in)
 		if err != nil {
 			return "", err
 		}
