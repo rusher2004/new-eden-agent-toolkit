@@ -33,6 +33,7 @@ The packages sit flat at the repo root, one per responsibility, with no `interna
 - `industry/`: pure industry calculations (facilities, jobs, research, invention, the blueprint tree, build-vs-buy, reprocessing, ore mixes, scheduling). It uses `nav/` and `market/`; neither uses it, nor does `cargo/`.
 - `config/`: neat's saved state under `~/.neat/`: YAML files the user can also edit (`characters.yaml`, `facilities.yaml`, `haul_profiles.yaml`, `routes.yaml`, `structures.yaml`, `hubs.yaml`), written by patching only the fields that changed so comments and the user's own keys survive, and `config.json` for internal settings. Every write holds `~/.neat/config.lock` from load to save, so several neat processes can save at once without losing a change; reads take no lock unless an old install has to be moved to the YAML files or `hubs.yaml` has hubs to add.
 - `filelock/`: a cross-process lock on a file, released by the OS if its holder dies.
+- `sharedfile/`: renaming over and reading files other neat processes may be using, with a short retry where Windows refuses; used by `config/` and `sde/`.
 - `creds/`: the OS keychain wrapper (service name `neat`).
 - `tools/`: code generators and CI checks (`genscopes`, `gentooldocs`, `genversion`, `versiongate`, `ifaceaudit`, and `archaudit`, which fails the tests when a domain package imports an adapter, the MCP SDK, urfave/cli or `net/http`, or when `cli/` imports anything of neat's but `operation/`).
 

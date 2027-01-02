@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/filelock"
+	"github.com/rusher2004/new-eden-agent-toolkit/sharedfile"
 )
 
 // Character identifies a known EVE character by ID and display name, with
@@ -285,7 +286,7 @@ func (fc fileConfig) freshHubs() []HubProfile {
 }
 
 func (s *Store) loadFile() (fileConfig, error) {
-	data, err := readShared(s.path)
+	data, err := sharedfile.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return fileConfig{}, nil
 	}
@@ -577,7 +578,7 @@ func writeAtomic(path string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return errors.Join(fmt.Errorf("close %s: %w", tmp, err), os.Remove(tmp))
 	}
-	if err := rename(tmp, path); err != nil {
+	if err := sharedfile.Rename(tmp, path); err != nil {
 		return errors.Join(fmt.Errorf("move %s into place: %w", tmp, err), os.Remove(tmp))
 	}
 	return nil

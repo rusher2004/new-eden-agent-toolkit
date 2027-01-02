@@ -11,6 +11,8 @@ import (
 	"path"
 	"path/filepath"
 	"time"
+
+	"github.com/rusher2004/new-eden-agent-toolkit/sharedfile"
 )
 
 // EVE Ref publishes an index.json beside each dataset listing every file with
@@ -239,7 +241,7 @@ func (s *Store) supplementsPath() string {
 // readSupplements returns the saved EVE Ref values, or an empty cache when
 // the file is missing, unreadable, or from a different supplementsVersion.
 func (s *Store) readSupplements(ctx context.Context) supplementsCache {
-	data, err := os.ReadFile(s.supplementsPath())
+	data, err := sharedfile.ReadFile(s.supplementsPath())
 	if errors.Is(err, os.ErrNotExist) {
 		return supplementsCache{}
 	}

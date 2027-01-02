@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rusher2004/new-eden-agent-toolkit/sharedfile"
 	_ "modernc.org/sqlite"
 )
 
@@ -66,7 +67,7 @@ type Store struct {
 	now         func() time.Time
 	lockTimeout time.Duration
 	lockNotice  time.Duration
-	// rename puts a downloaded dump in place: os.Rename, except in tests of a
+	// rename puts a downloaded dump in place: sharedfile.Rename, except in tests of a
 	// refused one, which Windows does while another process has the old open.
 	rename func(oldpath, newpath string) error
 
@@ -132,7 +133,7 @@ func Open(path string, opts ...Option) (*Store, error) {
 		now:                   time.Now,
 		lockTimeout:           syncLockTimeout,
 		lockNotice:            syncLockNotice,
-		rename:                os.Rename,
+		rename:                sharedfile.Rename,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -207,7 +208,7 @@ func (c checkTimes) failed(now time.Time) checkTimes {
 // readMeta reads the cached meta sidecar, returning a zero-value storeMeta
 // (not an error) if it has never been written.
 func (s *Store) readMeta() (storeMeta, error) {
-	data, err := os.ReadFile(s.metaPath)
+	data, err := sharedfile.ReadFile(s.metaPath)
 	if errors.Is(err, os.ErrNotExist) {
 		return storeMeta{}, nil
 	}
