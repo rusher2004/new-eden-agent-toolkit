@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -33,6 +34,10 @@ import (
 // still pass sdeStore through unchanged and rely on the existing
 // cache-miss/ESI-fallback path.
 //
+// Processes sharing one cache directory check for updates at most once per
+// checkWindow between them: when each source was last checked is saved beside
+// the data, and sync.lock makes them take turns (see sync in sync.go).
+//
 // db starts nil and is only ever assigned inside sync() (see sync.go).
 // sync() opens whatever's already on disk first (verified usable via a
 // sentinel query, not just a bare Ping -- SQLite happily creates a valid,
@@ -40,10 +45,10 @@ import (
 // distinguish from the real thing), before ever calling out to the network,
 // so a later failure (a HEAD timeout, a broken download) degrades to
 // "keep serving what's on disk" rather than leaving db nil for the rest of
-// the process's life. Any handle sync() replaces is closed before the
-// dump's atomic-rename runs (an open handle on the destination can block
-// the rename on Windows), and reopened after, never left pointing at a
-// stale pre-rename inode. Since sync() runs at most once per Store's
+// the process's life. sync() holds no handle while it waits for sync.lock or
+// while the dump's atomic-rename runs (an open handle on the destination can
+// block the rename on Windows), and reopens after, so db is never left
+// pointing at a stale pre-rename inode. Since sync() runs at most once per Store's
 // lifetime (via syncOnce) and every accessor calls ensureSynced before
 // touching db, db is guaranteed either fully set up or (on a first-ever
 // install with no network and nothing cached yet) permanently nil -- every
@@ -57,6 +62,9 @@ type Store struct {
 	referenceDataIndexURL string
 	esiScrapeURL          string
 	esiScrapeIndexURL     string
+
+	now         func() time.Time
+	lockTimeout time.Duration
 
 	syncOnce sync.Once
 	syncErr  error
@@ -92,15 +100,24 @@ type Store struct {
 	graphicSofDNA map[int64]string
 }
 
+// Option changes how Open builds a Store.
+type Option func(*Store)
+
+// WithClock makes the Store read the time from now instead of time.Now, when
+// it decides whether a source is due a check and records that it was checked.
+func WithClock(now func() time.Time) Option {
+	return func(s *Store) { s.now = now }
+}
+
 // Open opens (creating its parent directory if necessary) a Store rooted at
 // path -- conventionally ~/.neat/sde/eve.db, from DefaultPath. It does not
 // open a database connection or touch the filesystem beyond MkdirAll; see
 // Store's doc comment for why that's deferred to sync().
-func Open(path string) (*Store, error) {
+func Open(path string, opts ...Option) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("create sde cache directory: %w", err)
 	}
-	return &Store{
+	s := &Store{
 		dbPath:                path,
 		metaPath:              filepath.Join(filepath.Dir(path), "meta.json"),
 		dumpURL:               dumpURL,
@@ -108,7 +125,13 @@ func Open(path string) (*Store, error) {
 		referenceDataIndexURL: referenceDataIndexURL,
 		esiScrapeURL:          esiScrapeURL,
 		esiScrapeIndexURL:     esiScrapeIndexURL,
-	}, nil
+		now:                   time.Now,
+		lockTimeout:           syncLockTimeout,
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s, nil
 }
 
 // DefaultPath returns ~/.neat/sde/eve.db.
@@ -131,12 +154,47 @@ func (s *Store) Close() error {
 }
 
 // storeMeta is the small sidecar persisted to metaPath -- bbolt's old _meta
-// bucket's replacement. Only the dump's own version is tracked here; the
-// EVE Ref archives' etags live with their values in everef.json (see
-// everef.go).
+// bucket's replacement. Only the dump's own version and check times are
+// tracked here; the EVE Ref archives' live with their values in everef.json
+// (see everef.go).
 type storeMeta struct {
 	SchemaVersion string `json:"schemaVersion"`
 	DumpVersion   string `json:"dumpVersion"`
+	checkTimes
+}
+
+// checkTimes is when one source (the dump, or an EVE Ref dataset) was last
+// checked for a new version, saved so later processes can skip the check.
+type checkTimes struct {
+	// CheckedAt is when a check last finished: the source was unchanged, or
+	// its update was installed.
+	CheckedAt time.Time `json:"checkedAt"`
+	// RetryAfter is set by a failed check, and zero after one that finished.
+	RetryAfter time.Time `json:"retryAfter"`
+}
+
+// due reports whether the source should be checked at now: not within
+// checkWindow of a finished check, nor while a failed one's retry is pending.
+// A CheckedAt in the future (the clock was set back) counts for nothing.
+func (c checkTimes) due(now time.Time) bool {
+	age := now.Sub(c.CheckedAt)
+	return (age < 0 || age >= checkWindow) && !c.retryPending(now)
+}
+
+// retryPending reports whether a failed check's retry is still to come. One
+// further off than retryDelay, which only a changed clock leaves, is ignored.
+func (c checkTimes) retryPending(now time.Time) bool {
+	wait := c.RetryAfter.Sub(now)
+	return wait > 0 && wait <= retryDelay
+}
+
+// finished is the check times after a check that finished at now.
+func finished(now time.Time) checkTimes { return checkTimes{CheckedAt: now.UTC()} }
+
+// failed is c after a check that failed at now.
+func (c checkTimes) failed(now time.Time) checkTimes {
+	c.RetryAfter = now.UTC().Add(retryDelay)
+	return c
 }
 
 // readMeta reads the cached meta sidecar, returning a zero-value storeMeta

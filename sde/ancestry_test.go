@@ -2,6 +2,7 @@ package sde
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 )
 
@@ -30,7 +31,7 @@ func TestAncestries_ReturnsEveryCachedAncestry(t *testing.T) {
 }
 
 func TestAncestries_NeverSynced_ReturnsEmptySlice(t *testing.T) {
-	store := &Store{}
+	store := openAt(t, filepath.Join(t.TempDir(), "eve.db"), testStart, sourceURLs{})
 	got, err := store.Ancestries(context.Background(), testUserAgent)
 	if err != nil {
 		t.Fatalf("Ancestries returned error: %v", err)

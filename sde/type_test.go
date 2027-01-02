@@ -2,6 +2,7 @@ package sde
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 )
 
@@ -137,7 +138,7 @@ func TestType_NilStore_ReturnsNotOK(t *testing.T) {
 }
 
 func TestType_NeverSynced_ReturnsNotOK(t *testing.T) {
-	store := &Store{}
+	store := openAt(t, filepath.Join(t.TempDir(), "eve.db"), testStart, sourceURLs{})
 	_, ok, err := store.Type(context.Background(), testUserAgent, 587)
 	if err != nil {
 		t.Fatalf("Type on never-synced Store returned error: %v", err)

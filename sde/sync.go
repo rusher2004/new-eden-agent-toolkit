@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/rusher2004/new-eden-agent-toolkit/filelock"
 	"github.com/ulikunitz/xz"
 )
 
@@ -41,6 +42,23 @@ const esiScrapePathPrefix = "eve-ref-esi-scrape/data/tranquility/universe/"
 // re-download, rather than self-healing via a forced re-download.
 const schemaVersion = "4"
 
+const (
+	// checkWindow is how long a finished check of a source counts for: no
+	// process sharing the cache asks again within it.
+	checkWindow = 6 * time.Hour
+	// retryDelay is how long after a failed check the next one waits, so an
+	// unreachable source or a refused rename doesn't cost every command an
+	// attempt.
+	retryDelay = 15 * time.Minute
+	// syncLockTimeout is how long to wait for another process's sync. It is
+	// above the longest one: three downloads of up to httpClient.Timeout each.
+	syncLockTimeout = 20 * time.Minute
+)
+
+// syncLockFile is the name, within the sde cache directory, of the lock a
+// process holds while it checks sources and replaces files.
+const syncLockFile = "sync.lock"
+
 // Timeout covers the entire request including body read, so it must be sized
 // for the largest download this client makes, not just a typical one -- the
 // fuzzwork dump is ~176MB compressed, which a 30s timeout would require
@@ -49,9 +67,9 @@ const schemaVersion = "4"
 // truly hung request unbounded forever.
 var httpClient = &http.Client{Timeout: 5 * time.Minute}
 
-// ensureSynced checks the store's cached dump version against fuzzwork's
-// live ETag exactly once per Store lifetime (via s.syncOnce), downloading and
-// reopening the database if it's stale or missing. A failed sync is cached
+// ensureSynced runs sync exactly once per Store lifetime (via s.syncOnce): it
+// opens the cache, and checks fuzzwork and EVE Ref for updates unless some
+// process did so recently. A failed sync is cached
 // too -- lookups fall back to whatever's already on disk (nothing, on a
 // never-synced install) rather than retrying every call. SDE data is
 // enrichment, not a hard requirement for any ESI tool to function -- callers
@@ -77,49 +95,132 @@ func (s *Store) syncBestEffort(ctx context.Context, userAgent string) {
 	_ = s.ensureSynced(ctx, userAgent)
 }
 
-func (s *Store) sync(ctx context.Context, userAgent string) error {
-	if err := s.syncDump(ctx, userAgent); err != nil {
-		return err
+// sync opens the cache on disk and, if a source is due a check, brings it up
+// to date under sync.lock. An error with s.db set means the cache is usable
+// but couldn't be checked or its check times couldn't be saved; with s.db nil
+// there is no usable cache.
+func (s *Store) sync(ctx context.Context, userAgent string) (err error) {
+	meta, saved := s.openCache(ctx)
+	refDue, scrapeDue := saved.due(s.now())
+	if !s.dumpDue(meta) && !refDue && !scrapeDue {
+		s.useSupplements(saved)
+		return nil
 	}
 
+	// Whoever holds the lock may be about to replace the database. An open
+	// handle would block its rename on Windows, and elsewhere would go on
+	// reading the replaced file, so wait without one and reopen afterwards.
+	if err := s.closeDB(); err != nil {
+		return fmt.Errorf("close sde db before waiting for the sync lock: %w", err)
+	}
+	release, lockErr := filelock.Acquire(ctx, filepath.Join(filepath.Dir(s.dbPath), syncLockFile), s.lockTimeout)
+	meta, saved = s.openCache(ctx)
+	if lockErr != nil {
+		s.useSupplements(saved)
+		return fmt.Errorf("lock sde cache for syncing: %w", lockErr)
+	}
+	defer func() {
+		if rerr := release(); rerr != nil {
+			err = errors.Join(err, fmt.Errorf("release sde sync lock: %w", rerr))
+		}
+	}()
+
+	// The previous holder may just have done the work, so both steps decide
+	// again what is due from the files as they are now.
+	dumpErr := s.syncDump(ctx, userAgent, meta)
+	if s.db == nil {
+		return dumpErr
+	}
 	// The reference-data/esi-scrape augmentation (see everef.go) is
-	// best-effort and runs after every successful syncDump, including its
-	// "keep serving the existing cache" fallbacks (a failed dump HEAD or
-	// re-download), so a fuzzwork hiccup never also drops
+	// best-effort and runs whenever there is a usable dump, including one
+	// whose own check just failed, so a fuzzwork hiccup never also drops
 	// Radius/AllianceID/SofDNA for the rest of the process.
-	s.syncSupplements(ctx, userAgent)
-	return nil
+	s.syncSupplements(ctx, userAgent, saved)
+	return dumpErr
 }
 
-// syncDump brings s.db up to date with fuzzwork's dump, or falls back to the
-// existing on-disk cache when the remote check or re-download fails. A nil
-// return means s.db is usable; an error means no usable cache exists.
-func (s *Store) syncDump(ctx context.Context, userAgent string) error {
+// openCache opens the database on disk, leaving s.db nil if it is missing or
+// unusable, and reads what is saved beside it. It makes no network call, so a
+// later failure (a HEAD timeout, a broken download) degrades to "keep serving
+// what's already there" instead of leaving s.db nil for the rest of this
+// process's life -- every accessor's s.db == nil guard otherwise treats a
+// transient network hiccup on an already-synced install identically to "no
+// cache has ever existed," silently routing every SDE-backed tool to live ESI
+// until the next restart.
+//
+// meta.json is read before the database is opened, because an update replaces
+// the database first: whoever reads the new meta.json also opens the new file.
+func (s *Store) openCache(ctx context.Context) (storeMeta, supplementsCache) {
 	meta, err := s.readMeta()
 	if err != nil {
-		return fmt.Errorf("read cached sde meta: %w", err)
+		slog.Default().WarnContext(ctx, "sde: can't read which dump version is saved, treating it as never checked", "error", err)
+		meta = storeMeta{}
 	}
-
-	// Open whatever's already on disk before any network call. A later
-	// failure below (a HEAD timeout, a broken download) then degrades to
-	// "keep serving what's already there" instead of leaving s.db nil for
-	// the rest of this process's life -- every accessor's s.db == nil guard
-	// otherwise treats a transient network hiccup on an already-synced
-	// install identically to "no cache has ever existed," silently routing
-	// every SDE-backed tool to live ESI until the next restart.
 	// A missing or unusable file is expected here (first run, or a corrupt
-	// dump): the download below replaces it, so this failure needs no report.
+	// dump): the download replaces it, so this failure needs no report.
 	if db, oerr := s.openAndVerify(s.dbPath); oerr == nil {
 		s.db = db
 	}
+	return meta, s.readSupplements(ctx)
+}
 
-	remoteDumpVersion, err := fetchRemoteVersion(ctx, s.dumpURL, userAgent)
+// closeDB closes the database, if one is open.
+func (s *Store) closeDB() error {
+	if s.db == nil {
+		return nil
+	}
+	db := s.db
+	s.db = nil
+	return db.Close()
+}
+
+// dumpDue reports whether the dump should be checked. Without a usable
+// database it always should. A database of another schema version is checked
+// whenever it last was, but still waits out a failed update, so a rename that
+// keeps being refused doesn't download the dump again on every command.
+func (s *Store) dumpDue(meta storeMeta) bool {
+	now := s.now()
+	switch {
+	case s.db == nil:
+		return true
+	case meta.SchemaVersion != schemaVersion:
+		return !meta.retryPending(now)
+	default:
+		return meta.due(now)
+	}
+}
+
+// syncDump checks the dump if it is due and records the outcome in meta.json.
+// A failed check is not an error while s.db is usable: it logs a warning and
+// the existing cache keeps serving.
+func (s *Store) syncDump(ctx context.Context, userAgent string, meta storeMeta) error {
+	if !s.dumpDue(meta) {
+		return nil
+	}
+	version, err := s.updateDump(ctx, userAgent, meta)
 	if err != nil {
+		// The versions stay as they were, so the update stays due.
+		meta.checkTimes = meta.failed(s.now())
 		if s.db != nil {
-			slog.Default().WarnContext(ctx, "sde: dump version check failed, continuing with existing cache", "error", err)
-			return nil
+			slog.Default().WarnContext(ctx, "sde: dump check failed, continuing with existing cache", "error", err)
+			err = nil
 		}
-		return fmt.Errorf("check sde dump version: %w", err)
+	} else {
+		meta = storeMeta{SchemaVersion: schemaVersion, DumpVersion: version, checkTimes: finished(s.now())}
+	}
+	if werr := s.writeMeta(meta); werr != nil {
+		err = errors.Join(err, fmt.Errorf("write sde meta: %w", werr))
+	}
+	return err
+}
+
+// updateDump brings s.db up to date with fuzzwork's dump and returns its
+// version. When it fails, s.db is the previous database, or nil if there is
+// no usable one.
+func (s *Store) updateDump(ctx context.Context, userAgent string, meta storeMeta) (string, error) {
+	remote, err := fetchRemoteVersion(ctx, s.dumpURL, userAgent)
+	if err != nil {
+		return "", fmt.Errorf("check sde dump version: %w", err)
 	}
 
 	// s.db == nil here covers both "the file is simply missing" (the
@@ -129,56 +230,48 @@ func (s *Store) syncDump(ctx context.Context, userAgent string) error {
 	// download regardless of whether meta already claims to be current is
 	// what makes both cases self-healing rather than a permanent,
 	// human-intervention-only failure.
-	if meta.SchemaVersion != schemaVersion || meta.DumpVersion != remoteDumpVersion || s.db == nil {
-		hadExisting := s.db != nil
-		if s.db != nil {
-			// Close before downloadDump's rename -- an open handle on the
-			// destination can make the rename fail on Windows, and there's
-			// no reason to hold a connection open to a file about to be
-			// replaced on any platform.
-			if err := s.db.Close(); err != nil {
-				return fmt.Errorf("close sde db before refresh: %w", err)
-			}
-			s.db = nil
-		}
-		if err := s.downloadDump(ctx, userAgent); err != nil {
-			if hadExisting {
-				// downloadDump only renames over dbPath on full success, so
-				// a failure here leaves the previous file untouched --
-				// reopen it rather than leaving the cache unusable for the
-				// rest of this process over what may be a transient issue.
-				db, oerr := s.openAndVerify(s.dbPath)
-				if oerr == nil {
-					s.db = db
-					slog.Default().WarnContext(ctx, "sde: dump refresh failed, continuing with previous cache", "error", err)
-					return nil
-				}
-				return errors.Join(fmt.Errorf("download sde dump: %w", err), fmt.Errorf("reopen previous sde dump: %w", oerr))
-			}
-			return fmt.Errorf("download sde dump: %w", err)
-		}
-
-		db, oerr := s.openAndVerify(s.dbPath)
-		if oerr != nil {
-			// The freshly downloaded file itself is unusable (a corrupt or
-			// truncated transfer) -- remove it so the next sync sees a
-			// missing file and retries, rather than inheriting a broken
-			// database that meta.json would otherwise mark as current
-			// forever.
-			err := fmt.Errorf("verify downloaded sde dump: %w", oerr)
-			if rerr := os.Remove(s.dbPath); rerr != nil {
-				err = errors.Join(err, fmt.Errorf("remove unusable sde dump: %w", rerr))
-			}
-			return err
-		}
-		s.db = db
-		meta.SchemaVersion = schemaVersion
-		meta.DumpVersion = remoteDumpVersion
-		if err := s.writeMeta(meta); err != nil {
-			return fmt.Errorf("write sde meta: %w", err)
-		}
+	if meta.SchemaVersion == schemaVersion && meta.DumpVersion == remote && s.db != nil {
+		return remote, nil
 	}
-	return nil
+
+	hadExisting := s.db != nil
+	// Close before downloadDump's rename -- an open handle on the destination
+	// can make the rename fail on Windows, and there's no reason to hold a
+	// connection open to a file about to be replaced on any platform.
+	if err := s.closeDB(); err != nil {
+		return "", fmt.Errorf("close sde db before refresh: %w", err)
+	}
+	if err := s.downloadDump(ctx, userAgent); err != nil {
+		err = fmt.Errorf("download sde dump: %w", err)
+		if hadExisting {
+			// downloadDump only renames over dbPath on full success, so
+			// a failure here leaves the previous file untouched --
+			// reopen it rather than leaving the cache unusable for the
+			// rest of this process over what may be a transient issue.
+			db, oerr := s.openAndVerify(s.dbPath)
+			if oerr != nil {
+				return "", errors.Join(err, fmt.Errorf("reopen previous sde dump: %w", oerr))
+			}
+			s.db = db
+		}
+		return "", err
+	}
+
+	db, err := s.openAndVerify(s.dbPath)
+	if err != nil {
+		// The freshly downloaded file itself is unusable (a corrupt or
+		// truncated transfer) -- remove it so the next sync sees a
+		// missing file and retries, rather than inheriting a broken
+		// database that meta.json would otherwise mark as current
+		// forever.
+		err = fmt.Errorf("verify downloaded sde dump: %w", err)
+		if rerr := os.Remove(s.dbPath); rerr != nil {
+			err = errors.Join(err, fmt.Errorf("remove unusable sde dump: %w", rerr))
+		}
+		return "", err
+	}
+	s.db = db
+	return remote, nil
 }
 
 // openAndVerify opens dbPath and confirms it's a genuinely usable SDE
@@ -212,12 +305,9 @@ func (s *Store) openAndVerify(path string) (*sql.DB, error) {
 // process-unique temp path and atomically renaming it over s.dbPath --
 // never leaves a partially-written db in place if the process dies
 // mid-download. The temp path is unique per call (via os.CreateTemp), not a
-// fixed name, so two neat processes racing to refresh a shared
-// ~/.neat/sde/eve.db -- e.g. the Claude Code plugin and Claude Desktop
-// extension both running "neat mcp" concurrently -- can't truncate or
-// interleave-write into each other's in-progress download; each still
-// renames independently over dbPath, so whichever finishes last "wins",
-// same as before, but neither corrupts the other's data en route.
+// fixed name, so a neat too old to take sync.lock, downloading at the same
+// time, can't truncate or interleave-write into this download: whichever
+// renames over dbPath last "wins", and neither corrupts the other's data.
 func (s *Store) downloadDump(ctx context.Context, userAgent string) (err error) {
 	slog.Default().InfoContext(ctx, "sde: downloading EVE's static data (about 180 MB); this happens on first use and when the data changes")
 	body, err := fetchBytes(ctx, s.dumpURL, userAgent)
