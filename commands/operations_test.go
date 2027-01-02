@@ -22,9 +22,9 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{
-		"add_character", "add_character_contacts", "compare_haul_hulls", "compare_trade_hubs", "create_character_fitting", "create_character_mail_label", "create_fleet_squad",
+		"add_character", "add_character_contacts", "calibrate_facility_profile", "check_build_skills", "compare_haul_hulls", "compare_trade_hubs", "create_character_fitting", "create_character_mail_label", "create_fleet_squad",
 		"create_fleet_wing", "delete_character_fitting", "delete_character_mail", "delete_character_mail_label", "delete_facility_profile", "delete_fleet_squad",
-		"delete_fleet_wing", "delete_haul_profile", "delete_hub_profile", "delete_route", "delete_structure", "estimate_cyno", "estimate_ship_hold", "get_access_list", "get_alliance", "get_alliance_icons", "get_asset_locations", "get_asset_names",
+		"delete_fleet_wing", "delete_haul_profile", "delete_hub_profile", "delete_route", "delete_structure", "describe_facility", "estimate_cyno", "estimate_invention", "estimate_job_cost", "estimate_reprocessing_yield", "estimate_research", "estimate_ship_hold", "get_access_list", "get_alliance", "get_alliance_icons", "get_asset_locations", "get_asset_names",
 		"get_calendar_event", "get_character", "get_character_affiliations", "get_character_attributes", "get_character_clones", "get_character_cspa_cost",
 		"get_character_fatigue", "get_character_fleet", "get_character_freelance_job_participation", "get_character_fw_stats", "get_character_location",
 		"get_character_mail", "get_character_mail_labels", "get_character_mercenary_den", "get_character_military_campaign_objective_participation",
@@ -66,7 +66,7 @@ func TestOperations_ZeroDepsDoNotTouchSources(t *testing.T) {
 		"list_universe_groups", "list_universe_races", "list_universe_regions", "list_universe_structures", "list_universe_system_jumps", "list_universe_system_kills",
 		"list_universe_systems", "list_universe_types", "list_war_killmails", "list_wars", "move_fleet_member", "open_contract_window", "open_information_window",
 		"open_market_details_window", "open_new_mail_window", "plan_haul", "plan_jump_route", "quote_market_purchase", "remove_character", "remove_character_contacts", "rename_fleet_squad",
-		"rename_fleet_wing", "resolve_universe_ids", "resolve_universe_names", "respond_calendar_event", "save_haul_profile", "save_hub_profile", "save_route", "save_structure", "search_character",
+		"rename_fleet_wing", "resolve_universe_ids", "resolve_universe_names", "respond_calendar_event", "save_facility_profile", "save_haul_profile", "save_hub_profile", "save_route", "save_structure", "search_character",
 		"send_character_mail", "set_autopilot_waypoint", "update_character_contacts", "update_character_details", "update_character_mail", "update_fleet",
 		"validate_trade_hub",
 	}

@@ -100,7 +100,7 @@ func Operations(d toolDeps) []operation.Operation {
 		planet.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		wallet.New(d.openESI, d.store, types).Operations(),
 		war.New(d.openPublicESI).Operations(),
-		build.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
+		build.New(d.openESI, d.openPublicESI, d.store, types, names, d.sde, d.userAgent, build.WithClock(time.Now)).Operations(),
 		asset.New(d.openESI, d.store, types, volumes).Operations(),
 		mercenaryden.New(d.openESI, d.store, types, names).Operations(),
 		militarycampaign.New(d.openESI, d.openPublicESI, d.store).Operations(),

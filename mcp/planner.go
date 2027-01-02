@@ -2,19 +2,15 @@ package mcp
 
 import (
 	"context"
-	"fmt"
-	"maps"
 	"slices"
-	"sync"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
+	"github.com/rusher2004/new-eden-agent-toolkit/build"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/haul"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
-	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
-	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 )
 
@@ -27,7 +23,7 @@ type plannerContactsESI interface {
 }
 
 // characterSkillsESI is the ESI call the planner reads a character's skills
-// with; skill.ListCharacter takes it.
+// with; skill.ActiveLevels takes it.
 type characterSkillsESI interface {
 	CharacterSkills(ctx context.Context) (*esiapi.CharactersSkills, error)
 }
@@ -138,7 +134,6 @@ type plannerConfig interface {
 // plannerSDE is the SDE calls the planner family makes.
 type plannerSDE interface {
 	Blueprint(ctx context.Context, userAgent string, blueprintTypeID int64) (sde.Blueprint, bool, error)
-	BlueprintSourcesForActivity(ctx context.Context, userAgent string, productTypeID, activityID int64) ([]sde.BlueprintSource, error)
 	BlueprintsForProduct(ctx context.Context, userAgent string, productTypeID int64) ([]sde.BlueprintSource, error)
 	CompressedOres(ctx context.Context, userAgent string) ([]sde.Ore, error)
 	IndustryModifiers(ctx context.Context, userAgent string, typeID int64) ([]sde.IndustryModifierSource, error)
@@ -190,54 +185,30 @@ type plannerStructureOrdersESI interface {
 	StructureMarketOrders(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error)
 }
 
-// planner gathers SDE, ESI and config inputs for the industry tools and
-// caches them for the life of one tool call.
+// planner gathers SDE, ESI and config inputs for the industry tools still in
+// this package. The reads the build package's own operations share are its
+// Planner's, which remembers them for the life of one tool call.
 type planner struct {
+	*build.Planner
+
 	userAgent     string
 	openESI       func(ctx context.Context, characterID int32) (plannerClient, error)
 	openPublicESI func() plannerPublicClient
 	store         plannerConfig
 	sde           plannerSDE
-
-	// Routing looks up solar systems and holds the stargate graph.
-	*route.Routing
-	// prices reads hubs, order books and quotes.
-	prices *trade.Pricer
-
-	mu       sync.Mutex
-	recipes  map[int64]*industry.Recipe // nil value = not buildable
-	basics   map[int64]sde.TypeBasic
-	filters  map[int64]industry.TargetFilter
-	adjusted map[int64]float64
-	indices  map[int64]map[string]float64
-	skillsBy map[int32]map[int64]int
 }
 
 func newPlanner(userAgent string, openESI func(ctx context.Context, characterID int32) (plannerClient, error), openPublicESI func() plannerPublicClient, store plannerConfig, sdeStore plannerSDE) *planner {
-	p := &planner{userAgent: userAgent, openESI: openESI, openPublicESI: openPublicESI, store: store, sde: sdeStore,
-		Routing: route.NewRouting(userAgent, sdeStore),
-		recipes: map[int64]*industry.Recipe{}, basics: map[int64]sde.TypeBasic{}, skillsBy: map[int32]map[int64]int{}}
+	p := &planner{userAgent: userAgent, openESI: openESI, openPublicESI: openPublicESI, store: store, sde: sdeStore}
 	// The openers are read through p on each call, so tests that replace them
-	// reach the Pricer too.
-	p.prices = trade.NewPricer(userAgent, p.esi, func() plannerPublicClient { return p.openPublicESI() }, store, sdeStore)
+	// reach the build package's reads too.
+	p.Planner = build.NewPlanner(userAgent, p.esi, func() plannerPublicClient { return p.openPublicESI() }, store, sdeStore)
 	return p
-}
-
-// hub looks up a saved trade hub; an empty name is the first one.
-func (p *planner) hub(name string) (config.HubProfile, error) { return p.prices.Hub(name) }
-
-// quote prices items at a hub, on books when the caller has read them.
-func (p *planner) quote(ctx context.Context, hub config.HubProfile, items []industry.TypeQty, books map[int64][]market.Order) ([]trade.QuoteLine, error) {
-	list := make([]trade.Item, len(items))
-	for i, it := range items {
-		list[i] = trade.Item{TypeID: it.TypeID, Quantity: it.Quantity}
-	}
-	return p.prices.Quote(ctx, hub, list, books)
 }
 
 // resolveItems looks up the type IDs of items given by name.
 func (p *planner) resolveItems(ctx context.Context, items []trade.ItemInput) ([]industry.TypeQty, error) {
-	list, err := p.prices.ResolveItems(ctx, items)
+	list, err := p.Prices.ResolveItems(ctx, items)
 	if err != nil {
 		return nil, err
 	}
@@ -248,27 +219,13 @@ func (p *planner) resolveItems(ctx context.Context, items []trade.ItemInput) ([]
 	return out, nil
 }
 
-// resolveType looks up one item's type ID by name.
-func (p *planner) resolveType(ctx context.Context, name string) (int64, error) {
-	ids, err := p.sde.TypesByName(ctx, p.ua(), []string{name})
-	if err != nil {
-		return 0, err
-	}
-	if ids[name] == 0 {
-		return 0, fmt.Errorf("unknown item %q", name)
-	}
-	return ids[name], nil
-}
-
-func (p *planner) ua() string { return p.userAgent }
-
 // routeSources is what route.PlanRoute reads through, on the planner's own
 // per-call memos.
 func (p *planner) routeSources() route.Sources {
 	public := p.openPublicESI()
 	return route.Sources{
 		UserAgent: p.userAgent, Routing: p.Routing, SDE: p.sde, Public: public, Config: p.store,
-		Skills: p.skills, TypeBasics: p.typeBasics,
+		Skills: p.Skills, TypeBasics: p.TypeBasics,
 		BadStanding: func(ctx context.Context, pilotID int32) (map[int64]bool, error) {
 			return route.BadStandingAlliances(ctx, p.esi, public, pilotID)
 		},
@@ -278,92 +235,13 @@ func (p *planner) routeSources() route.Sources {
 // haulSources is what haul.Plan reads through, on the planner's own per-call
 // memos.
 func (p *planner) haulSources() haul.Sources {
-	return haul.Sources{Route: p.routeSources(), Prices: p.prices}
+	return haul.Sources{Route: p.routeSources(), Prices: p.Prices}
 }
 
 // esi opens a character's authenticated ESI client. The opener's error
 // already says which character, so it is returned as is.
 func (p *planner) esi(ctx context.Context, characterID int32) (plannerClient, error) {
 	return p.openESI(ctx, characterID)
-}
-
-// requireCharacter fails unless the character is logged in to neat.
-func (p *planner) requireCharacter(id int32) error {
-	found, err := characterExists(p.store, id)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return fmt.Errorf("character %d: %w", id, ErrCharacterNotFound)
-	}
-	return nil
-}
-
-// typeBasics loads and caches basic type data.
-func (p *planner) typeBasics(ctx context.Context, ids []int64) (map[int64]sde.TypeBasic, error) {
-	p.mu.Lock()
-	// A set, not slices.Contains: a caller may pass one ID per
-	// asset, tens of thousands with many repeats.
-	var missing []int64
-	seen := make(map[int64]bool)
-	for _, id := range ids {
-		if _, ok := p.basics[id]; !ok && !seen[id] {
-			seen[id] = true
-			missing = append(missing, id)
-		}
-	}
-	p.mu.Unlock()
-	if len(missing) > 0 {
-		got, err := p.sde.TypeBasics(ctx, p.ua(), missing)
-		if err != nil {
-			return nil, err
-		}
-		p.mu.Lock()
-		maps.Copy(p.basics, got)
-		p.mu.Unlock()
-	}
-	out := make(map[int64]sde.TypeBasic, len(ids))
-	p.mu.Lock()
-	for _, id := range ids {
-		if b, ok := p.basics[id]; ok {
-			out[id] = b
-		}
-	}
-	p.mu.Unlock()
-	return out, nil
-}
-
-func (p *planner) typeName(ctx context.Context, id int64) string {
-	b, err := p.typeBasics(ctx, []int64{id})
-	if err != nil || b[id].Name == "" {
-		return fmt.Sprintf("type %d", id)
-	}
-	return b[id].Name
-}
-
-// skills reads and remembers a character's active skill levels.
-func (p *planner) skills(ctx context.Context, characterID int32) (map[int64]int, error) {
-	if s, ok := p.skillsBy[characterID]; ok {
-		return s, nil
-	}
-	levels, err := skill.ActiveLevels(ctx, p.store, p.esi, characterID)
-	if err != nil {
-		return nil, err
-	}
-	p.skillsBy[characterID] = levels
-	return levels, nil
-}
-
-func (p *planner) characterName(id int32) string {
-	cfg, err := p.store.Load()
-	if err == nil {
-		for _, c := range cfg.Characters {
-			if c.ID == id {
-				return c.Name
-			}
-		}
-	}
-	return fmt.Sprintf("character %d", id)
 }
 
 func sortedKeys[V any](m map[int64]V) []int64 {

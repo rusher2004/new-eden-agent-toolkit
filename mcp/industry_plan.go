@@ -136,30 +136,30 @@ func planBuildHandler[C plannerClient, P plannerPublicClient](userAgent string, 
 
 func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOutput, error) {
 	var out PlanBuildOutput
-	p.prices.SetFallbackMarketCharacter(in.CharacterID)
-	pid, err := p.resolveType(ctx, in.Product)
+	p.Prices.SetFallbackMarketCharacter(in.CharacterID)
+	pid, err := p.ResolveType(ctx, in.Product)
 	if err != nil {
 		return out, err
 	}
-	rootRecipe, ok, err := p.recipe(ctx, pid)
+	rootRecipe, ok, err := p.Recipe(ctx, pid)
 	if err != nil {
 		return out, err
 	}
 	if !ok {
 		return out, fmt.Errorf("%s isn't manufactured or reacted", in.Product)
 	}
-	out.Product = p.typeName(ctx, pid)
-	hub, err := p.hub(in.Hub)
+	out.Product = p.TypeName(ctx, pid)
+	hub, err := p.Prices.Hub(in.Hub)
 	if err != nil {
 		return out, err
 	}
 
 	// Facilities.
-	buildProf, err := p.facilityProfile(in.Facility)
+	buildProf, err := p.FacilityProfile(in.Facility)
 	if err != nil {
 		return out, err
 	}
-	buildFac, err := p.facility(ctx, buildProf)
+	buildFac, err := p.Facility(ctx, buildProf)
 	if err != nil {
 		return out, err
 	}
@@ -167,18 +167,18 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	var rxFac *industry.Facility
 	var rxProf config.FacilityProfile
 	if in.ReactionFacility != "" {
-		if rxProf, err = p.facilityProfile(in.ReactionFacility); err != nil {
+		if rxProf, err = p.FacilityProfile(in.ReactionFacility); err != nil {
 			return out, err
 		}
-		f, err := p.facility(ctx, rxProf)
+		f, err := p.Facility(ctx, rxProf)
 		if err != nil {
 			return out, err
 		}
 		rxFac = &f
 		out.Warnings = append(out.Warnings, f.Warnings...)
 	}
-	mult := p.multipliersFor(ctx, &buildFac, rxFac)
-	if b, err := p.typeBasics(ctx, []int64{pid}); err == nil {
+	mult := p.MultipliersFor(ctx, &buildFac, rxFac)
+	if b, err := p.TypeBasics(ctx, []int64{pid}); err == nil {
 		if err := buildFac.CanRun(rootRecipe.Activity, industry.Product{Name: out.Product, CategoryID: b[pid].CategoryID, GroupID: b[pid].GroupID}); err != nil {
 			out.Warnings = append(out.Warnings, err.Error())
 		}
@@ -222,7 +222,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		for n := range in.Decisions {
 			names = append(names, n)
 		}
-		ids, err := p.sde.TypesByName(ctx, p.ua(), names)
+		ids, err := p.sde.TypesByName(ctx, p.userAgent, names)
 		if err != nil {
 			return out, err
 		}
@@ -247,13 +247,9 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	if len(builderIDs) == 0 {
 		builderIDs = []int32{in.CharacterID}
 	}
-	var builders []industry.Builder
-	for _, id := range builderIDs {
-		b, err := p.builder(ctx, id, p.characterName(id))
-		if err != nil {
-			return out, err
-		}
-		builders = append(builders, b)
+	builders, err := p.Builders(ctx, builderIDs)
+	if err != nil {
+		return out, err
 	}
 	canBuild := func(r industry.Recipe) (bool, string) {
 		for _, b := range builders {
@@ -267,7 +263,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	// Recipes are loaded on demand; ExpandTree needs a non-failing lookup.
 	var recipeErr error
 	recipeFn := func(t int64) (industry.Recipe, bool) {
-		r, ok, err := p.recipe(ctx, t)
+		r, ok, err := p.Recipe(ctx, t)
 		if err != nil && recipeErr == nil {
 			recipeErr = err
 		}
@@ -292,7 +288,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	for _, n := range tree.Nodes {
 		ids = append(ids, n.TypeID)
 	}
-	basics, err := p.typeBasics(ctx, ids)
+	basics, err := p.TypeBasics(ctx, ids)
 	if err != nil {
 		return out, err
 	}
@@ -314,7 +310,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		if haulProf, ok = cfg.HaulProfile(in.HaulProfile); !ok {
 			return out, fmt.Errorf("no haul profile named %q", in.HaulProfile)
 		}
-		st, ok, err := p.sde.NPCStationIndustryData(ctx, p.ua(), hub.StationID)
+		st, ok, err := p.sde.NPCStationIndustryData(ctx, p.userAgent, hub.StationID)
 		if err != nil || !ok {
 			return out, fmt.Errorf("hub station %d isn't an NPC station in the SDE: %v", hub.StationID, err)
 		}
@@ -329,7 +325,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	// Purchases: minerals through the ore solver when asked, the rest quoted.
 	var mineralNeeds = map[int64]int64{}
 	var direct []industry.TypeQty
-	buyBasics, err := p.typeBasics(ctx, typeIDs(tree.Buy))
+	buyBasics, err := p.TypeBasics(ctx, typeIDs(tree.Buy))
 	if err != nil {
 		return out, err
 	}
@@ -344,7 +340,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		if in.RefineFacility == "" {
 			return out, fmt.Errorf("useCompressedOre needs refineFacility")
 		}
-		refProf, err := p.facilityProfile(in.RefineFacility)
+		refProf, err := p.FacilityProfile(in.RefineFacility)
 		if err != nil {
 			return out, err
 		}
@@ -371,11 +367,11 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 			bookIDs = append(bookIDs, m.TypeID)
 		}
 	}
-	books, err := p.prices.HubBooks(ctx, hub, bookIDs)
+	books, err := p.Prices.HubBooks(ctx, hub, bookIDs)
 	if err != nil {
 		return out, err
 	}
-	shopping, err := p.quote(ctx, hub, allPriced, books)
+	shopping, err := p.Quote(ctx, hub, allPriced, books)
 	if err != nil {
 		return out, err
 	}
@@ -389,7 +385,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	}
 
 	// Fees and job groups.
-	adj, err := p.adjustedPrices(ctx)
+	adj, err := p.AdjustedPrices(ctx)
 	if err != nil {
 		return out, err
 	}
@@ -397,7 +393,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	feesByProduct := map[int64]float64{}
 	var totalFees float64
 	for _, j := range tree.Jobs {
-		r, _, err := p.recipe(ctx, j.ProductTypeID)
+		r, _, err := p.Recipe(ctx, j.ProductTypeID)
 		if err != nil {
 			return out, err
 		}
@@ -409,7 +405,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		if j.Activity == industry.ActReaction && rxFac != nil {
 			f, prof = *rxFac, rxProf
 		}
-		fee, err := p.jobFee(ctx, f, prof, j.Activity, j.ProductTypeID, industry.EstimatedItemValue(mats, adj, j.Runs), false)
+		fee, err := p.JobFee(ctx, f, prof, j.Activity, j.ProductTypeID, industry.EstimatedItemValue(mats, adj, j.Runs), false)
 		if err != nil {
 			return out, err
 		}
@@ -417,7 +413,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		feesByProduct[j.ProductTypeID] += fee.Fee
 		g := groups[j.ProductTypeID]
 		if g == nil {
-			pb, err := p.typeBasics(ctx, []int64{j.ProductTypeID})
+			pb, err := p.TypeBasics(ctx, []int64{j.ProductTypeID})
 			if err != nil {
 				return out, err
 			}
@@ -433,7 +429,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		}
 	}
 	for _, id := range sortedKeys(groups) {
-		b, err := p.typeBasics(ctx, []int64{id})
+		b, err := p.TypeBasics(ctx, []int64{id})
 		if err != nil {
 			return out, err
 		}
@@ -453,7 +449,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 			}
 			for _, m := range j.Materials {
 				q := market.WalkBook(m.TypeID, books[m.TypeID], m.Quantity, hub.StationID)
-				mb, err := p.typeBasics(ctx, []int64{m.TypeID})
+				mb, err := p.TypeBasics(ctx, []int64{m.TypeID})
 				if err != nil {
 					return out, err
 				}
@@ -471,11 +467,11 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 
 	// Stock used, valued at hub prices.
 	if len(tree.StockUsed) > 0 {
-		sb, err := p.typeBasics(ctx, typeIDs(tree.StockUsed))
+		sb, err := p.TypeBasics(ctx, typeIDs(tree.StockUsed))
 		if err != nil {
 			return out, err
 		}
-		sq, err := p.quote(ctx, hub, tree.StockUsed, books)
+		sq, err := p.Quote(ctx, hub, tree.StockUsed, books)
 		if err != nil {
 			return out, err
 		}
@@ -517,7 +513,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 			items = append(items, cargo.Cargo{TypeID: l.TypeID, Name: l.Name, Quantity: l.Quantity, UnitM3: b.Volume, Dest: destBuild})
 		}
 		if out.OreMix != nil {
-			ob, err := p.typeBasics(ctx, oreIDs(out.OreMix.OreMix))
+			ob, err := p.TypeBasics(ctx, oreIDs(out.OreMix.OreMix))
 			if err != nil {
 				return out, err
 			}
@@ -582,7 +578,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	out.Schedule.Unassigned = append(si.Reasons, sf.Reasons...)
 	for _, s := range append(si.Jobs, sf.Jobs...) {
 		for i := range out.Jobs {
-			if out.Jobs[i].Product == p.typeName(ctx, s.Job.ProductTypeID) && s.Hours > out.Jobs[i].HoursPerJob {
+			if out.Jobs[i].Product == p.TypeName(ctx, s.Job.ProductTypeID) && s.Hours > out.Jobs[i].HoursPerJob {
 				out.Jobs[i].HoursPerJob = s.Hours
 			}
 		}

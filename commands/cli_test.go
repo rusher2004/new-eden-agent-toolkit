@@ -1263,7 +1263,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mining.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
-		build.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		build.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, shipSDE, "test-agent").Operations(),
 		route.New(member, public, onePilot{}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations(),
 		shipParityOps,
 		haulParityOps,
@@ -1778,7 +1778,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		incursion.New(public, numberedNames{}).Operations(),
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
-		build.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
+		build.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, (*sde.Store)(nil), "test-agent").Operations(),
 		route.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations(),
 		structure.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
@@ -2428,7 +2428,7 @@ func industryOps(t *testing.T, store interface {
 		*opened = append(*opened, id)
 		return fakeMemberESI{}, nil
 	}
-	return build.New(open, func() fakePublicESI { return fakePublicESI{} }, store, numberedNames{}, numberedNames{}).Operations(), opened
+	return build.New(open, func() fakePublicESI { return fakePublicESI{} }, store, numberedNames{}, numberedNames{}, (*sde.Store)(nil), "test-agent").Operations(), opened
 }
 
 // industry jobs and industry blueprints are one command each for a character
@@ -2535,6 +2535,205 @@ func TestCLI_IndustryProfileListAndDelete(t *testing.T) {
 	}
 	if len(*opened) != 0 {
 		t.Errorf("profile commands opened clients for %v, want none", *opened)
+	}
+}
+
+// industryMember is a trained builder with one charged job of its own (job 1)
+// and one of its corporation (the job's ID is the corporation's).
+type industryMember struct{ fakeMemberESI }
+
+func (industryMember) CharacterSkills(context.Context) (*esiapi.CharactersSkills, error) {
+	out := &esiapi.CharactersSkills{}
+	for id, level := range map[int64]int64{3380: 5, 3388: 4, 3387: 5, 22242: 4, 3385: 5, 3389: 4, 60379: 4, 3402: 5, 3403: 3, 3409: 4, 11433: 4, 11445: 3, 21791: 5} {
+		out.Skills = append(out.Skills, esiapi.CharactersSkillsSkill{SkillId: id, ActiveSkillLevel: level})
+	}
+	return out, nil
+}
+
+func (industryMember) CharacterImplants(context.Context) ([]int64, error) {
+	return []int64{27174}, nil
+}
+
+func (industryMember) CharacterIndustryJobs(context.Context, bool) ([]esiapi.CharactersCharacterIdIndustryJobsGetInner, error) {
+	return []esiapi.CharactersCharacterIdIndustryJobsGetInner{{JobId: 1, BlueprintTypeId: 21040, ActivityId: 1, Runs: 1, Cost: new(1000.0)}}, nil
+}
+
+func (industryMember) CorporationIndustryJobs(_ context.Context, corporationID int64, _ bool, _ int32) ([]esiapi.CorporationsCorporationIdIndustryJobsGetInner, int32, error) {
+	return []esiapi.CorporationsCorporationIdIndustryJobsGetInner{{JobId: corporationID, BlueprintTypeId: 21040, ActivityId: 1, Runs: 1, Cost: new(2000.0)}}, 1, nil
+}
+
+// facilityOps builds the build operations over the fixture SDE and a real
+// config store in a new directory, which it returns, holding a Sotiyo and a
+// Tatara.
+func facilityOps(t *testing.T) ([]operation.Operation, string) {
+	t.Helper()
+	dir := t.TempDir()
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}}, FacilityProfiles: []config.FacilityProfile{
+		{Name: "Sotiyo", Kind: "upwell", StructureType: 35827, SystemID: 30001324, Services: []string{"manufacturing", "capital_shipyard", "research", "invention"}},
+		{Name: "Tatara", Kind: "upwell", StructureType: 35836, SystemID: 30001324, Services: []string{"reprocessing"}, ReprocessingRigTier: 1},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	static := sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("invention"))
+	clock := func() time.Time { return time.Date(2026, 11, 20, 15, 4, 5, 0, time.UTC) }
+	return build.New(func(context.Context, int32) (industryMember, error) { return industryMember{}, nil },
+		func() hubMarketESI { return hubMarketESI{} }, store, numberedNames{}, numberedNames{}, static, "test-agent", build.WithClock(clock)).Operations(), dir
+}
+
+func readFacilities(t *testing.T, dir string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "facilities.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// The facility profile and estimate commands and tools answer the same and
+// leave the same facilities.yaml: through both adapters, over separate config
+// directories.
+func TestCLIAndMCPUseTheSameFacilityProfiles(t *testing.T) {
+	cliOps, cliDir := facilityOps(t)
+	mcpOps, mcpDir := facilityOps(t)
+	const save = "industry profile save --kind upwell --structure-type Sotiyo --system PF-QHK"
+	for _, tc := range []struct {
+		name string
+		args []string
+		tool string
+		in   string
+		want string
+	}{
+		{"save with repeated rigs and services", append(strings.Fields(save), "--name", "Home",
+			"--rigs", "Standup XL-Set Ship Manufacturing Efficiency I", "--rigs", "Standup XL-Set Structure and Component Manufacturing Efficiency I",
+			"--services", "manufacturing", "--services", "capital_shipyard", "--facility-tax", "0.01", "--reprocessing-rig-tier", "1", "--notes", "measured"), "save_facility_profile",
+			`{"name":"Home","kind":"upwell","structureType":"Sotiyo","system":"PF-QHK","rigs":["Standup XL-Set Ship Manufacturing Efficiency I","Standup XL-Set Structure and Component Manufacturing Efficiency I"],"services":["manufacturing","capital_shipyard"],"facilityTax":0.01,"reprocessingRigTier":1,"notes":"measured"}`,
+			`"reprocessingRigTier":1,"rigTypeIds":[37180,43704],"services":["manufacturing","capital_shipyard"]`},
+		{"describe", []string{"industry", "profile", "describe", "--name", "home", "--product-name", "Capital Siege Array"}, "describe_facility",
+			`{"name":"home","productName":"Capital Siege Array"}`, `"notes":"measured"`},
+		// --notes left out keeps the notes instead of sending "", and the name
+		// keeps its capitalization.
+		{"save again without notes", append(strings.Fields(save), "--name", "HOME"), "save_facility_profile",
+			`{"name":"HOME","kind":"upwell","structureType":"Sotiyo","system":"PF-QHK"}`, `"systemName":"PF-QHK"`},
+		{"describe what was kept", []string{"industry", "profile", "describe", "--name", "home"}, "describe_facility",
+			`{"name":"home"}`, `"profile":{"kind":"upwell","name":"Home","notes":"measured",`},
+		{"save with empty notes", append(strings.Fields(save), "--name", "Home", "--notes", ""), "save_facility_profile",
+			`{"name":"Home","kind":"upwell","structureType":"Sotiyo","system":"PF-QHK","notes":""}`, `"name":"Home"`},
+		{"describe what was cleared", []string{"industry", "profile", "describe", "--name", "home"}, "describe_facility",
+			`{"name":"home"}`, `"profile":{"kind":"upwell","name":"Home","structureType":35827,`},
+		{"calibrate on a character's job", []string{"industry", "profile", "calibrate", "--name", "Home", "--job", "1", "--character", "7"}, "calibrate_facility_profile",
+			`{"name":"Home","jobId":1,"characterId":7}`, `"chargedFee":1000,`},
+		{"calibrate on a corporation's job", []string{"industry", "profile", "calibrate", "--name", "Home", "--job", "98", "--character", "7", "--corporation", "98"}, "calibrate_facility_profile",
+			`{"name":"Home","jobId":98,"characterId":7,"corporationId":98}`, `"observedAt":"2026-11-20T15:04:05Z"`},
+		{"check skills", []string{"industry", "check-skills", "--character-ids", "7", "--character-ids", "7", "--product", "Capital Siege Array"}, "check_build_skills",
+			`{"characterIds":[7,7],"product":"Capital Siege Array"}`, `"name":"Test Pilot"`},
+		{"job cost, calibrated", []string{"industry", "estimate-job-cost", "--product", "Capital Siege Array", "--facility", "Home", "--runs", "2"}, "estimate_job_cost",
+			`{"product":"Capital Siege Array","facility":"Home","runs":2}`, `"calibrated":true`},
+		{"job cost, alpha", []string{"industry", "estimate-job-cost", "--product", "Capital Siege Array", "--facility", "Sotiyo", "--runs", "2", "--alpha"}, "estimate_job_cost",
+			`{"product":"Capital Siege Array","facility":"Sotiyo","runs":2,"alpha":true}`, `"calibrated":false`},
+		{"research", []string{"industry", "estimate-research", "--blueprint", "Capital Siege Array Blueprint", "--facility", "Sotiyo", "--character", "7", "--kind", "me", "--from-level", "8", "--to-level", "10"}, "estimate_research",
+			`{"blueprint":"Capital Siege Array Blueprint","facility":"Sotiyo","characterId":7,"kind":"me","fromLevel":8,"toLevel":10}`, `"feeNote":`},
+		{"copying", []string{"industry", "estimate-research", "--blueprint", "Capital Siege Array Blueprint", "--facility", "Sotiyo", "--character", "7", "--kind", "copy", "--copies", "2", "--runs-per-copy", "10"}, "estimate_research",
+			`{"blueprint":"Capital Siege Array Blueprint","facility":"Sotiyo","characterId":7,"kind":"copy","copies":2,"runsPerCopy":10}`, `"hours":`},
+		{"invention", []string{"industry", "estimate-invention", "--product", "Sabre", "--facility", "Sotiyo", "--character", "7", "--hub", "Jita"}, "estimate_invention",
+			`{"product":"Sabre","facility":"Sotiyo","characterId":7,"hub":"Jita"}`, `"t1Blueprint":"Thrasher Blueprint"`},
+		{"reprocessing", []string{"industry", "estimate-reprocessing", "--character", "7", "--facility", "Tatara"}, "estimate_reprocessing_yield",
+			`{"characterId":7,"facility":"Tatara"}`, `"implant":"`},
+		{"list", []string{"industry", "profile", "list"}, "list_facility_profiles", `{}`, `"fromJobId":98`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var in map[string]any
+			if err := json.Unmarshal([]byte(tc.in), &in); err != nil {
+				t.Fatal(err)
+			}
+			fromCLI := throughCLI(t, cli.DefaultTable(), cliOps, tc.args...)
+			fromMCP := throughMCP(t, mcpOps, tc.tool, in)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+			if cliFile, mcpFile := readFacilities(t, cliDir), readFacilities(t, mcpDir); cliFile != mcpFile {
+				t.Errorf("facilities.yaml differs:\nCLI:\n%s\nMCP:\n%s", cliFile, mcpFile)
+			}
+		})
+	}
+}
+
+// --use-implant left out reaches the operation as absent, which counts the
+// implant, and --use-implant=false as false, which doesn't.
+func TestCLI_EstimateReprocessingUseImplant(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		flag    []string
+		want    *bool
+		implant bool
+	}{
+		{"left out", nil, nil, true},
+		{"true", []string{"--use-implant"}, new(true), true},
+		{"false", []string{"--use-implant=false"}, new(false), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, _ := facilityOps(t)
+			var got *build.EstimateReprocessingYieldInput
+			for i, op := range ops {
+				if op.Name == "estimate_reprocessing_yield" {
+					ops[i].Run = func(ctx context.Context, in any) (any, error) {
+						got = in.(*build.EstimateReprocessingYieldInput)
+						return op.Run(ctx, in)
+					}
+				}
+			}
+			out := throughCLI(t, cli.DefaultTable(), ops, append([]string{"industry", "estimate-reprocessing", "--character", "7", "--facility", "Tatara"}, tc.flag...)...)
+			if got == nil {
+				t.Fatal("the operation didn't run")
+			}
+			if (got.UseImplant == nil) != (tc.want == nil) || tc.want != nil && *got.UseImplant != *tc.want {
+				t.Errorf("useImplant = %v, want %v", got.UseImplant, tc.want)
+			}
+			if strings.Contains(out, `"implant":`) != tc.implant {
+				t.Errorf("output %s: want an implant counted %v", out, tc.implant)
+			}
+		})
+	}
+}
+
+// What is wrong with the input is a usage error (exit 2), a job ESI doesn't
+// list is a failure (exit 1), and neither changes the saved profiles.
+func TestCLI_FacilityProfileAndEstimateErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		code int
+		want string
+	}{
+		{"save: no kind", []string{"industry", "profile", "save", "--name", "X", "--system", "Jita"}, 2, "--kind"},
+		{"save: unknown kind", []string{"industry", "profile", "save", "--name", "X", "--kind", "citadel"}, 2, `kind must be npc_station, upwell or starbase, not \"citadel\"`},
+		{"save: unknown service", []string{"industry", "profile", "save", "--name", "X", "--kind", "upwell", "--services", "teleporter"}, 2, `unknown service \"teleporter\"`},
+		{"save: unknown rig", []string{"industry", "profile", "save", "--name", "X", "--kind", "upwell", "--structure-type", "Sotiyo", "--system", "Jita", "--rigs", "Nope"}, 2, `unknown rig \"Nope\"`},
+		{"save: unknown system", []string{"industry", "profile", "save", "--name", "X", "--kind", "upwell", "--structure-type", "Sotiyo", "--system", "Nowhere"}, 2, "Nowhere"},
+		{"describe: unknown profile", []string{"industry", "profile", "describe", "--name", "Nope"}, 2, `no facility profile named \"Nope\" (saved: Sotiyo, Tatara)`},
+		{"describe: unknown product", []string{"industry", "profile", "describe", "--name", "Sotiyo", "--product-name", "Nope"}, 2, `unknown product \"Nope\"`},
+		{"calibrate: no character", []string{"industry", "profile", "calibrate", "--name", "Sotiyo", "--job", "1", "--corporation", "98"}, 2, "--character"},
+		{"calibrate: no such job", []string{"industry", "profile", "calibrate", "--name", "Sotiyo", "--job", "404", "--character", "7"}, 1, "job 404 not found"},
+		{"check-skills: no characters", []string{"industry", "check-skills", "--product", "Sabre"}, 2, "--character-ids"},
+		{"job cost: unknown item", []string{"industry", "estimate-job-cost", "--product", "Nope", "--facility", "Sotiyo", "--runs", "1"}, 2, `unknown item \"Nope\"`},
+		{"research: unknown kind", []string{"industry", "estimate-research", "--blueprint", "Capital Siege Array Blueprint", "--facility", "Sotiyo", "--character", "7", "--kind", "nope"}, 2, "kind must be me, te or copy"},
+		{"invention: not a T2 item", []string{"industry", "estimate-invention", "--product", "Capital Siege Array", "--facility", "Sotiyo", "--character", "7"}, 2, "nothing invents the Capital Siege Array blueprint"},
+		{"reprocessing: no facility", []string{"industry", "estimate-reprocessing", "--character", "7"}, 2, "--facility"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, dir := facilityOps(t)
+			before := readFacilities(t, dir)
+			stdout, stderr, code := exitOf(t, ops, tc.args...)
+			if code != tc.code || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want %d, nothing and %q", code, stdout, stderr, tc.code, tc.want)
+			}
+			if after := readFacilities(t, dir); after != before {
+				t.Errorf("facilities.yaml changed to:\n%s", after)
+			}
+		})
 	}
 }
 

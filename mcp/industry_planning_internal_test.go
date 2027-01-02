@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"math"
 	"os"
 	"strings"
 	"testing"
@@ -30,37 +29,6 @@ func industryTestEnv(t *testing.T) (*config.Store, *planner) {
 	sdeStore := sdetest.NewStore(t, sdetest.Fixture("industry"))
 	openESI, openPublicESI := noESI()
 	return store, newPlanner("test", openESI, openPublicESI, store, sdeStore)
-}
-
-func TestSaveAndDescribeFacility_NullsecSotiyo(t *testing.T) {
-	store, p := industryTestEnv(t)
-	save := saveFacilityProfileHandler("test", p.openESI, p.openPublicESI, store, p.sde)
-	_, view, err := save(context.Background(), nil, SaveFacilityProfileInput{
-		Name: "Home Sotiyo", Kind: industry.KindUpwell, StructureType: "Sotiyo", System: "PF-QHK",
-		Rigs:     []string{"Standup XL-Set Ship Manufacturing Efficiency I", "Standup XL-Set Structure and Component Manufacturing Efficiency I"},
-		Services: []string{industry.SvcManufacturing, industry.SvcCapitalShipyard},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if view.Band != "nullsec" || len(view.Modifiers) == 0 {
-		t.Errorf("view = %+v", view)
-	}
-	describe := describeFacilityHandler("test", p.openESI, p.openPublicESI, store, p.sde)
-	_, d, err := describe(context.Background(), nil, DescribeFacilityInput{Name: "home sotiyo", ProductName: "Capital Siege Array"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if d.Multipliers == nil || math.Abs(d.Multipliers.Material-0.99*0.958) > 1e-9 || math.Abs(d.Multipliers.Time-0.7*0.58) > 1e-9 {
-		t.Errorf("siege array multipliers = %+v", d.Multipliers)
-	}
-	if d.CanRun[industry.ActManufacturing] != "yes" {
-		t.Errorf("can't manufacture: %v", d.CanRun)
-	}
-	_, _, err = save(context.Background(), nil, SaveFacilityProfileInput{Name: "x", Kind: industry.KindUpwell, StructureType: "Sotiyo", System: "PF-QHK", Services: []string{"teleporter"}})
-	if err == nil || !strings.Contains(err.Error(), "unknown service") {
-		t.Errorf("bad service accepted: %v", err)
-	}
 }
 
 // fakeIndustryESI is the ESI the industry planning tests read: one owned

@@ -148,13 +148,9 @@ func TestPlannerReads_ReportUnopenableClients(t *testing.T) {
 		read func() error
 		want string
 	}{
-		"skills":                 {func() error { _, err := p.skills(ctx, testPilot); return err }, "read skills"},
 		"character blueprints":   {func() error { _, err := p.loadOwnership(ctx, testPilot, 0, false); return err }, "character blueprints"},
 		"corporation blueprints": {func() error { _, err := p.loadOwnership(ctx, testPilot, testCorp, false); return err }, "corporation blueprints"},
-		"character jobs":         {func() error { _, err := p.findJob(ctx, testPilot, 0, 1); return err }, "character jobs"},
-		"corporation jobs":       {func() error { _, err := p.findJob(ctx, testPilot, testCorp, 1); return err }, "corporation jobs"},
-		"implants":               {func() error { _, _, err := p.implantRefiningBonus(ctx, testPilot); return err }, "implants"},
-		"structure market":       {func() error { _, err := p.prices.HubBooks(ctx, structureHub, []int64{34}); return err }, "read structure 1049345291823's market through character"},
+		"structure market":       {func() error { _, err := p.Prices.HubBooks(ctx, structureHub, []int64{34}); return err }, "read structure 1049345291823's market through character"},
 	} {
 		err := tt.read()
 		if !errors.Is(err, wantErr) || !strings.Contains(err.Error(), tt.want) {
