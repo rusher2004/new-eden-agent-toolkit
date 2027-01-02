@@ -168,6 +168,14 @@ func TestErrorText_RewordsWrappedError(t *testing.T) {
 	if got, want := operation.ErrorText(joined, n), "other\nctx: run <add_character> first"; got != want {
 		t.Errorf("joined = %q, want %q", got, want)
 	}
+	twice := fmt.Errorf("lists: %w", errors.Join(fmt.Errorf("corp: %w", w), fmt.Errorf("alliance: %w", operation.NewWorded(func(n operation.Names) string { return "or " + n.Op("search") }))))
+	if got, want := operation.ErrorText(twice, n), "lists: corp: run <add_character> first\nalliance: or <search>"; got != want {
+		t.Errorf("two joined = %q, want %q", got, want)
+	}
+	same := errors.Join(w, w)
+	if got, want := operation.ErrorText(same, n), "run <add_character> first\nrun <add_character> first"; got != want {
+		t.Errorf("the same one twice = %q, want %q", got, want)
+	}
 	if got := operation.ErrorText(nil, n); got != "" {
 		t.Errorf("nil = %q, want empty", got)
 	}

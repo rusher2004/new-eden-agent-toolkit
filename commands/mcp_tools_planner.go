@@ -6,32 +6,6 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 )
 
-// addNavigationTools registers the haul profile, saved route, jump route and
-// hauling tools. They gather SDE, ESI and config inputs through the planner,
-// so each takes both ESI openers.
-func addNavigationTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddSaveHaulProfile(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddListHaulProfiles(s, d.store)
-	mcp.AddDeleteHaulProfile(s, d.store)
-	mcp.AddSaveRoute(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddListRoutes(s, d.store)
-	mcp.AddDeleteRoute(s, d.store)
-	mcp.AddPlanJumpRoute(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddPlanHaul(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-}
-
-// addLogisticsReadinessTools registers the tools that read what the user's
-// characters and ships can do.
-func addLogisticsReadinessTools(s *mcpsdk.Server, d toolDeps) {
-	mcp.AddGetLogisticsOverview(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddListCharacterCapabilities(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddListJumpClones(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddListHaulShips(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddCompareHaulHulls(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddEstimateShipHold(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddEstimateCyno(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-}
-
 // addIndustryPlanningTools registers the facility profile and industry
 // calculation tools.
 func addIndustryPlanningTools(s *mcpsdk.Server, d toolDeps) {

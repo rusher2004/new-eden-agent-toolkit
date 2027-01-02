@@ -1,5 +1,6 @@
-// Package logistics answers questions about moving things: what the user
-// owns at one station or structure and how much volume it takes to move. Its
+// Package logistics answers questions about moving things: where the user's
+// characters are and what they can fly, light and open, and what the user owns
+// at one station or structure and how much volume it takes to move. Its
 // operations are exposed by the MCP server and the CLI through
 // operation.Operation.
 package logistics
@@ -8,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
 
@@ -15,19 +17,28 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 )
 
-// assetsESI is the ESI calls Service makes as a logged-in character: its own
-// assets and a corporation's.
-type assetsESI interface {
+// characterESI is the ESI calls Service makes as a logged-in character: its own
+// assets and a corporation's, and its skills, location, ship, online status,
+// clones and jump fatigue.
+type characterESI interface {
 	Assets(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error)
 	CorporationAssets(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error)
+	CharacterSkills(ctx context.Context) (*esiapi.CharactersSkills, error)
+	CharacterLocation(ctx context.Context) (*esiapi.CharactersLocation, error)
+	CharacterShip(ctx context.Context) (*esiapi.CharactersShip, error)
+	CharacterOnline(ctx context.Context) (*esi.CharacterOnlineStatus, error)
+	CharacterClones(ctx context.Context) (*esiapi.CharactersCharacterIdClonesGet, error)
+	CharacterFatigue(ctx context.Context) (*esiapi.CharactersCharacterIdFatigueGet, error)
 }
 
-// loader is the config call the logged-in check and the character names
-// come from. *config.Store satisfies it.
+// loader is the config call the characters, their accounts and the saved
+// structures come from. *config.Store satisfies it.
 type loader interface {
 	Load() (config.Config, error)
 }
@@ -42,43 +53,86 @@ type typeVolumes interface {
 	TypeVolumes(ctx context.Context, ids []int64) map[int64]universe.TypeVolume
 }
 
-// stationNames resolves station IDs to names for the additive LocationName
-// field.
+// stationNames resolves station IDs to names for where assets, characters and
+// clones are.
 type stationNames interface {
 	StationNames(ctx context.Context, ids []int64) map[int64]string
 }
 
-// Service holds the logistics operations.
+// staticSDE is the SDE calls that say what characters' skills let them use.
+type staticSDE interface {
+	TypeBasics(ctx context.Context, userAgent string, ids []int64) (map[int64]sde.TypeBasic, error)
+	TypeAttributes(ctx context.Context, userAgent string, typeID int64) (map[int64]float64, error)
+	PublishedTypesInGroups(ctx context.Context, userAgent string, groupIDs []int64) ([]sde.TypeBasic, error)
+	PublishedTypesWithEffect(ctx context.Context, userAgent, effectName string) ([]sde.TypeBasic, error)
+}
+
+// systemLookup looks up solar systems for one call. The route planners' own
+// satisfies it.
+type systemLookup interface {
+	System(ctx context.Context, id int64) (sde.RoutingSystem, error)
+}
+
+// Service holds the logistics operations. It keeps no state between calls.
 type Service struct {
-	open       func(ctx context.Context, characterID int32) (assetsESI, error)
+	open       func(ctx context.Context, characterID int32) (characterESI, error)
 	characters loader
 	types      typeNames
 	volumes    typeVolumes
 	names      stationNames
+	sde        staticSDE
+	// openRouting gives each call its own system lookup.
+	openRouting func() systemLookup
+	userAgent   string
+	now         func() time.Time
+	sleep       func(ctx context.Context, d time.Duration) error
+}
+
+// Option changes how a Service is built.
+type Option func(*Service)
+
+// WithClock replaces time.Now as the clock clone jump cooldowns, jump fatigue
+// and the age of a login are judged by.
+func WithClock(now func() time.Time) Option { return func(s *Service) { s.now = now } }
+
+// WithSleep replaces the wait before the overview checks an account conflict
+// again. sleep waits for d, or until ctx is done, and then returns ctx's error.
+func WithSleep(sleep func(ctx context.Context, d time.Duration) error) Option {
+	return func(s *Service) { s.sleep = sleep }
 }
 
 // New returns a Service. open builds a character's ESI client, characters is
 // the logged-in character registry, types, volumes and names resolve type
-// names, type volumes and station names. It is generic so callers outside the
+// names, type volumes and station names, static is the SDE and openRouting
+// gives a call its solar system lookup. It is generic so callers outside the
 // package can pass concrete values without naming the unexported interfaces.
-func New[C assetsESI, L loader, T typeNames, V typeVolumes, N stationNames](
+func New[C characterESI, L loader, T typeNames, V typeVolumes, N stationNames, S staticSDE, R systemLookup](
 	open func(ctx context.Context, characterID int32) (C, error),
-	characters L, types T, volumes V, names N,
+	characters L, types T, volumes V, names N, static S, openRouting func() R, userAgent string, opts ...Option,
 ) *Service {
-	return &Service{
-		open: func(ctx context.Context, characterID int32) (assetsESI, error) {
+	s := &Service{
+		open: func(ctx context.Context, characterID int32) (characterESI, error) {
 			c, err := open(ctx, characterID)
 			if err != nil {
-				// Untyped nil: a typed nil C inside assetsESI would compare non-nil.
+				// Untyped nil: a typed nil C inside characterESI would compare non-nil.
 				return nil, err
 			}
 			return c, nil
 		},
-		characters: characters,
-		types:      types,
-		volumes:    volumes,
-		names:      names,
+		characters:  characters,
+		types:       types,
+		volumes:     volumes,
+		names:       names,
+		sde:         static,
+		openRouting: func() systemLookup { return openRouting() },
+		userAgent:   userAgent,
+		now:         time.Now,
+		sleep:       wait,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Operations wraps each method as an operation.Operation.
@@ -87,6 +141,12 @@ func (s *Service) Operations() []operation.Operation {
 		operation.New("list_location_assets",
 			"List everything the user owns at one NPC station or Upwell structure, across every logged-in character (and a corporation's hangars, through a character with the roles), in one call instead of paging {{op list_assets}}. Items are listed in tree order with what's inside each container and ship, and every volume comes worked out: each stack's volume as it is now, assembled ships' assembled and repackaged volumes, what comes out of each ship to repackage it, and the rigs that repackaging destroys. Totals give the volume to move with ships repackaged or carried assembled, overall and per owner in sources: items in one character's personal hangar can only be hauled by another pilot once its owner gives them over with an item exchange contract. Use it whenever a plan moves things out of a station or structure.",
 			operation.Read, s.Inventory),
+		operation.New("get_logistics_overview",
+			"Start here for any move of ships, cargo or characters. One call gives, for each logged-in character: their account label, whether they're online, where they are (system with its displayed security, and the station or structure they're docked in), their ship, the cynos, bridges and conduits they can use with the hulls for each, the hauling and capital hulls they can fly, when they can next clone jump, whether they can clone jump from where they're docked, and where their jump clones are, and their jump fatigue. It also groups characters by account, flags labels the game contradicts (two characters labelled alike online at once; when one of them logged in within the last minute, it waits about a minute and checks again, since ESI can still show a character who just switched off as online), and warns about unknown accounts. Parts ESI won't give are named per character, not dropped silently.",
+			operation.Read, s.Overview),
+		operation.New("list_character_capabilities",
+			"For each logged-in character, what their skills let them do in moving ships and cargo, worked out from the game's static data: which cynos they can light (standard, industrial, covert) and on which hulls they can fly, which jump bridges and conduit jumps they can open (covert, industrial, titan bridges; covert, industrial and carrier conduits), and which hauling, jump-capable and capital hulls they can fly by class. Use it to pick pilots and cyno lighters instead of reading skills yourself.",
+			operation.Read, s.ListCapabilities),
 	}
 }
 

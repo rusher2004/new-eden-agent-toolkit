@@ -15,6 +15,7 @@ import (
 
 	"github.com/rusher2004/new-eden-agent-toolkit/cargo"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/haul"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
@@ -85,25 +86,25 @@ type StockUse struct {
 }
 
 type PlanBuildOutput struct {
-	Product     string             `json:"product"`
-	Units       int64              `json:"units"`
-	TotalCost   float64            `json:"totalCost"`
-	PerUnit     float64            `json:"perUnit"`
-	CargoM3     float64            `json:"cargoM3"`
-	Cost        []CostLine         `json:"cost"`
-	Decisions   []DecisionLine     `json:"decisions"`
-	BuildVsBuy  []BuildBuyView     `json:"buildVsBuy,omitempty"`
-	Shopping    []trade.QuoteLine  `json:"shopping"`
-	Multibuy    string             `json:"multibuy" jsonschema:"every purchase, for the in-game Multibuy; per-load lists are under haul"`
-	OreMix      *SolveOreMixOutput `json:"oreMix,omitempty"`
-	ShuttleM3   float64            `json:"refinedMineralsToShuttleM3,omitempty"`
-	StockUsed   []StockUse         `json:"stockUsed,omitempty"`
-	Haul        *PlanHaulOutput    `json:"haul,omitempty"`
-	Jobs        []JobGroup         `json:"jobs"`
-	Schedule    ScheduleSummary    `json:"schedule"`
-	Warnings    []string           `json:"warnings,omitempty"`
-	Assumptions []string           `json:"assumptions"`
-	PlanPath    string             `json:"planPath"`
+	Product     string               `json:"product"`
+	Units       int64                `json:"units"`
+	TotalCost   float64              `json:"totalCost"`
+	PerUnit     float64              `json:"perUnit"`
+	CargoM3     float64              `json:"cargoM3"`
+	Cost        []CostLine           `json:"cost"`
+	Decisions   []DecisionLine       `json:"decisions"`
+	BuildVsBuy  []BuildBuyView       `json:"buildVsBuy,omitempty"`
+	Shopping    []trade.QuoteLine    `json:"shopping"`
+	Multibuy    string               `json:"multibuy" jsonschema:"every purchase, for the in-game Multibuy; per-load lists are under haul"`
+	OreMix      *SolveOreMixOutput   `json:"oreMix,omitempty"`
+	ShuttleM3   float64              `json:"refinedMineralsToShuttleM3,omitempty"`
+	StockUsed   []StockUse           `json:"stockUsed,omitempty"`
+	Haul        *haul.PlanHaulOutput `json:"haul,omitempty"`
+	Jobs        []JobGroup           `json:"jobs"`
+	Schedule    ScheduleSummary      `json:"schedule"`
+	Warnings    []string             `json:"warnings,omitempty"`
+	Assumptions []string             `json:"assumptions"`
+	PlanPath    string               `json:"planPath"`
 }
 
 type ScheduleSummary struct {
@@ -318,7 +319,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 			return out, fmt.Errorf("hub station %d isn't an NPC station in the SDE: %v", hub.StationID, err)
 		}
 		hubSystem = st.SystemID
-		pre, err := p.haulPlan(ctx, haulProf, hub, hubSystem, buildProf.SystemID, nil, nil)
+		pre, err := haul.Plan(ctx, p.haulSources(), []config.HaulProfile{haulProf}, hub, hubSystem, buildProf.SystemID, nil, nil)
 		if err != nil {
 			return out, err
 		}
@@ -521,7 +522,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 				return out, err
 			}
 			for _, o := range out.OreMix.Ores {
-				items = append(items, cargo.Cargo{TypeID: o.TypeID, Name: o.Name, Quantity: o.Quantity, UnitM3: ob[o.TypeID].Volume, Portion: portionFor(ob[o.TypeID]), Dest: in.RefineFacility})
+				items = append(items, cargo.Cargo{TypeID: o.TypeID, Name: o.Name, Quantity: o.Quantity, UnitM3: ob[o.TypeID].Volume, Portion: haul.PortionFor(ob[o.TypeID]), Dest: in.RefineFacility})
 				prices[o.TypeID] = o.Cost / float64(o.Quantity)
 			}
 			for _, m := range out.OreMix.Minerals {
@@ -529,7 +530,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 				prices[m.TypeID] = m.Cost / float64(m.Quantity)
 			}
 		}
-		h, err := p.haulPlan(ctx, haulProf, hub, hubSystem, buildProf.SystemID, items, prices)
+		h, err := haul.Plan(ctx, p.haulSources(), []config.HaulProfile{haulProf}, hub, hubSystem, buildProf.SystemID, items, prices)
 		if err != nil {
 			return out, err
 		}

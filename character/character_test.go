@@ -3,6 +3,7 @@ package character_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,5 +107,34 @@ func TestOpen_PassesLoadErrorUp(t *testing.T) {
 	_, err := character.Open(context.Background(), fakeLoader{err: boom}, open, 7, "list thing")
 	if !errors.Is(err, boom) || !strings.Contains(err.Error(), "load config") {
 		t.Fatalf("err = %v, want a wrapped load config error", err)
+	}
+}
+
+func TestTargets(t *testing.T) {
+	cfg := config.Config{Characters: []config.Character{{ID: 7, Name: "Seven"}, {ID: 8, Name: "Eight"}, {ID: 9, Name: "Nine"}}}
+	for _, tc := range []struct {
+		name string
+		ids  []int32
+		want []int32
+	}{
+		{"none asked for is everyone", nil, []int32{7, 8, 9}},
+		{"the order asked for", []int32{9, 7}, []int32{9, 7}},
+		{"asked for twice", []int32{8, 7, 8}, []int32{8, 7}},
+	} {
+		got, err := character.Targets(cfg, tc.ids)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var ids []int32
+		for _, c := range got {
+			ids = append(ids, c.ID)
+		}
+		if !slices.Equal(ids, tc.want) {
+			t.Errorf("%s: targets = %v, want %v", tc.name, ids, tc.want)
+		}
+	}
+	got, err := character.Targets(cfg, []int32{7, 1})
+	if got != nil || !errors.Is(err, character.ErrNotFound) || err.Error() != "character 1: character not found" {
+		t.Errorf("unknown character = %v, %v, want ErrNotFound naming it and nobody", got, err)
 	}
 }

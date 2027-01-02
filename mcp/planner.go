@@ -5,16 +5,14 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 
 	esiapi "github.com/fnt-eve/goesi-openapi/esi"
-	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
+	"github.com/rusher2004/new-eden-agent-toolkit/haul"
 	"github.com/rusher2004/new-eden-agent-toolkit/industry"
 	"github.com/rusher2004/new-eden-agent-toolkit/market"
-	"github.com/rusher2004/new-eden-agent-toolkit/nav"
-	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
@@ -139,21 +137,18 @@ type plannerConfig interface {
 
 // plannerSDE is the SDE calls the planner family makes.
 type plannerSDE interface {
-	AttributeInfos(ctx context.Context, userAgent string) (map[int64]sde.AttributeInfo, error)
 	Blueprint(ctx context.Context, userAgent string, blueprintTypeID int64) (sde.Blueprint, bool, error)
 	BlueprintSourcesForActivity(ctx context.Context, userAgent string, productTypeID, activityID int64) ([]sde.BlueprintSource, error)
 	BlueprintsForProduct(ctx context.Context, userAgent string, productTypeID int64) ([]sde.BlueprintSource, error)
 	CompressedOres(ctx context.Context, userAgent string) ([]sde.Ore, error)
-	DogmaTypes(ctx context.Context, userAgent string, ids []int64) (map[int64]sde.DogmaType, error)
 	IndustryModifiers(ctx context.Context, userAgent string, typeID int64) ([]sde.IndustryModifierSource, error)
 	NPCStationIndustryData(ctx context.Context, userAgent string, stationID int64) (sde.NPCStationIndustry, bool, error)
-	PublishedTypesInGroups(ctx context.Context, userAgent string, groupIDs []int64) ([]sde.TypeBasic, error)
-	PublishedTypesWithEffect(ctx context.Context, userAgent, effectName string) ([]sde.TypeBasic, error)
 	RigInfo(ctx context.Context, userAgent string, typeID int64) (sde.Rig, bool, error)
-	routingSDE
+	// RoutingSystems and StargateConnections are what route.Routing calls.
+	RoutingSystems(ctx context.Context, userAgent string) ([]sde.RoutingSystem, error)
+	StargateConnections(ctx context.Context, userAgent string) ([][2]int64, error)
 	Station(ctx context.Context, userAgent string, id int64) (sde.Station, bool, error)
 	TargetFilters(ctx context.Context, userAgent string) (map[int64]sde.TargetFilter, error)
-	Type(ctx context.Context, userAgent string, id int64) (sde.Type, bool, error)
 	TypeAttributes(ctx context.Context, userAgent string, typeID int64) (map[int64]float64, error)
 	TypeBasics(ctx context.Context, userAgent string, ids []int64) (map[int64]sde.TypeBasic, error)
 	TypesByName(ctx context.Context, userAgent string, names []string) (map[string]int64, error)
@@ -195,88 +190,6 @@ type plannerStructureOrdersESI interface {
 	StructureMarketOrders(ctx context.Context, structureID int64, page int32) ([]esiapi.MarketsStructuresStructureIdGetInner, int32, error)
 }
 
-// routingSDE is the SDE calls Routing makes.
-type routingSDE interface {
-	RoutingSystems(ctx context.Context, userAgent string) ([]sde.RoutingSystem, error)
-	StargateConnections(ctx context.Context, userAgent string) ([][2]int64, error)
-}
-
-// Routing looks up solar systems and builds the stargate graph routes are
-// planned on, reading each from the SDE once. Every planner has one; it is
-// exported so the trade hub operations measure jumps on the same graph.
-type Routing struct {
-	userAgent string
-	sde       routingSDE
-	systems   map[int64]sde.RoutingSystem
-	graph     *nav.RouteGraph
-}
-
-// NewRouting returns a Routing for one call.
-func NewRouting[S routingSDE](userAgent string, sdeStore S) *Routing {
-	return &Routing{userAgent: userAgent, sde: sdeStore}
-}
-
-// System returns the solar system with this ID.
-func (r *Routing) System(ctx context.Context, id int64) (sde.RoutingSystem, error) {
-	if r.systems == nil {
-		all, err := r.sde.RoutingSystems(ctx, r.userAgent)
-		if err != nil {
-			return sde.RoutingSystem{}, err
-		}
-		r.systems = make(map[int64]sde.RoutingSystem, len(all))
-		for _, s := range all {
-			r.systems[s.ID] = s
-		}
-	}
-	s, ok := r.systems[id]
-	if !ok {
-		return sde.RoutingSystem{}, fmt.Errorf("unknown solar system %d", id)
-	}
-	return s, nil
-}
-
-// SystemIDs resolves system names to IDs via the routing system list.
-func (r *Routing) SystemIDs(ctx context.Context, names []string) ([]int64, error) {
-	if _, err := r.System(ctx, 30000142); err != nil && r.systems == nil {
-		return nil, err
-	}
-	byName := map[string]int64{}
-	for id, s := range r.systems {
-		byName[strings.ToLower(s.Name)] = id
-	}
-	out := make([]int64, 0, len(names))
-	for _, n := range names {
-		id, ok := byName[strings.ToLower(strings.TrimSpace(n))]
-		if !ok {
-			return nil, operation.BadInput(fmt.Errorf("unknown system %q", n))
-		}
-		out = append(out, id)
-	}
-	return out, nil
-}
-
-// RouteGraph returns the graph of every system and stargate.
-func (r *Routing) RouteGraph(ctx context.Context) (*nav.RouteGraph, error) {
-	if r.graph != nil {
-		return r.graph, nil
-	}
-	sys, err := r.sde.RoutingSystems(ctx, r.userAgent)
-	if err != nil {
-		return nil, err
-	}
-	gates, err := r.sde.StargateConnections(ctx, r.userAgent)
-	if err != nil {
-		return nil, err
-	}
-	rs := make([]nav.RouteSystem, len(sys))
-	for i, s := range sys {
-		rs[i] = nav.RouteSystem{ID: s.ID, Name: s.Name, ConstellationID: s.ConstellationID, RegionID: s.RegionID, RegionName: s.RegionName,
-			Security: s.Security, Pos: nav.Position{X: s.X, Y: s.Y, Z: s.Z}, HasNPCStation: s.HasNPCStation}
-	}
-	r.graph = nav.NewRouteGraph(rs, gates)
-	return r.graph, nil
-}
-
 // planner gathers SDE, ESI and config inputs for the industry tools and
 // caches them for the life of one tool call.
 type planner struct {
@@ -287,7 +200,7 @@ type planner struct {
 	sde           plannerSDE
 
 	// Routing looks up solar systems and holds the stargate graph.
-	*Routing
+	*route.Routing
 	// prices reads hubs, order books and quotes.
 	prices *trade.Pricer
 
@@ -302,7 +215,7 @@ type planner struct {
 
 func newPlanner(userAgent string, openESI func(ctx context.Context, characterID int32) (plannerClient, error), openPublicESI func() plannerPublicClient, store plannerConfig, sdeStore plannerSDE) *planner {
 	p := &planner{userAgent: userAgent, openESI: openESI, openPublicESI: openPublicESI, store: store, sde: sdeStore,
-		Routing: NewRouting(userAgent, sdeStore),
+		Routing: route.NewRouting(userAgent, sdeStore),
 		recipes: map[int64]*industry.Recipe{}, basics: map[int64]sde.TypeBasic{}, skillsBy: map[int32]map[int64]int{}}
 	// The openers are read through p on each call, so tests that replace them
 	// reach the Pricer too.
@@ -349,6 +262,25 @@ func (p *planner) resolveType(ctx context.Context, name string) (int64, error) {
 
 func (p *planner) ua() string { return p.userAgent }
 
+// routeSources is what route.PlanRoute reads through, on the planner's own
+// per-call memos.
+func (p *planner) routeSources() route.Sources {
+	public := p.openPublicESI()
+	return route.Sources{
+		UserAgent: p.userAgent, Routing: p.Routing, SDE: p.sde, Public: public, Config: p.store,
+		Skills: p.skills, TypeBasics: p.typeBasics,
+		BadStanding: func(ctx context.Context, pilotID int32) (map[int64]bool, error) {
+			return route.BadStandingAlliances(ctx, p.esi, public, pilotID)
+		},
+	}
+}
+
+// haulSources is what haul.Plan reads through, on the planner's own per-call
+// memos.
+func (p *planner) haulSources() haul.Sources {
+	return haul.Sources{Route: p.routeSources(), Prices: p.prices}
+}
+
 // esi opens a character's authenticated ESI client. The opener's error
 // already says which character, so it is returned as is.
 func (p *planner) esi(ctx context.Context, characterID int32) (plannerClient, error) {
@@ -370,8 +302,8 @@ func (p *planner) requireCharacter(id int32) error {
 // typeBasics loads and caches basic type data.
 func (p *planner) typeBasics(ctx context.Context, ids []int64) (map[int64]sde.TypeBasic, error) {
 	p.mu.Lock()
-	// A set, not slices.Contains: callers such as list_haul_ships pass one
-	// ID per asset, tens of thousands with many repeats.
+	// A set, not slices.Contains: a caller may pass one ID per
+	// asset, tens of thousands with many repeats.
 	var missing []int64
 	seen := make(map[int64]bool)
 	for _, id := range ids {
@@ -409,29 +341,17 @@ func (p *planner) typeName(ctx context.Context, id int64) string {
 	return b[id].Name
 }
 
-// skills returns a character's active skill levels.
+// skills reads and remembers a character's active skill levels.
 func (p *planner) skills(ctx context.Context, characterID int32) (map[int64]int, error) {
 	if s, ok := p.skillsBy[characterID]; ok {
 		return s, nil
 	}
-	if err := p.requireCharacter(characterID); err != nil {
+	levels, err := skill.ActiveLevels(ctx, p.store, p.esi, characterID)
+	if err != nil {
 		return nil, err
 	}
-	client, err := p.esi(ctx, characterID)
-	if err != nil {
-		// The opener's error already names the character.
-		return nil, fmt.Errorf("read skills: %w", err)
-	}
-	raw, _, _, err := skill.ListCharacter(ctx, client)
-	if err != nil {
-		return nil, fmt.Errorf("skills of %d: %w", characterID, err)
-	}
-	m := make(map[int64]int, len(raw))
-	for _, s := range raw {
-		m[s.SkillID] = int(s.ActiveSkillLevel)
-	}
-	p.skillsBy[characterID] = m
-	return m, nil
+	p.skillsBy[characterID] = levels
+	return levels, nil
 }
 
 func (p *planner) characterName(id int32) string {
@@ -453,27 +373,4 @@ func sortedKeys[V any](m map[int64]V) []int64 {
 	}
 	slices.Sort(out)
 	return out
-}
-
-// configUpdater is the config call the delete tools make: change saved
-// state under the store's lock.
-type configUpdater interface {
-	Update(change func(*config.Config) error) ([]config.Change, error)
-}
-
-type ProfileNameInput struct {
-	Name string `json:"name" jsonschema:"the profile's name"`
-}
-
-type DeletedOutput struct {
-	Deleted string `json:"deleted"`
-}
-
-func deleteProfileHandler(store configUpdater, del func(*config.Config, string) error) mcpsdk.ToolHandlerFor[ProfileNameInput, DeletedOutput] {
-	return func(ctx context.Context, _ *mcpsdk.CallToolRequest, in ProfileNameInput) (*mcpsdk.CallToolResult, DeletedOutput, error) {
-		if _, err := store.Update(func(cfg *config.Config) error { return del(cfg, in.Name) }); err != nil {
-			return nil, DeletedOutput{}, err
-		}
-		return nil, DeletedOutput{Deleted: in.Name}, nil
-	}
 }

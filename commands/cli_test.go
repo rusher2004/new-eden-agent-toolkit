@@ -41,6 +41,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/fleet"
 	"github.com/rusher2004/new-eden-agent-toolkit/freelancejob"
 	"github.com/rusher2004/new-eden-agent-toolkit/game"
+	"github.com/rusher2004/new-eden-agent-toolkit/haul"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
@@ -57,8 +58,10 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
 	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/sde"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde/sdetest"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/server"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/skinr"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
@@ -683,6 +686,94 @@ func (fakePublicESI) Route(_ context.Context, origin, destination int64, _ []int
 	return []int64{origin, destination}, nil
 }
 
+// shipMember is a character who owns an Ark (item 500) with two Expanded
+// Cargohold IIs fitted and 100 Liquid Ozone in its hold.
+type shipMember struct {
+	fakeMemberESI
+	skills *esiapi.CharactersSkills // nil is fakeMemberESI's
+}
+
+func (m shipMember) CharacterSkills(ctx context.Context) (*esiapi.CharactersSkills, error) {
+	if m.skills != nil {
+		return m.skills, nil
+	}
+	return m.fakeMemberESI.CharacterSkills(ctx)
+}
+
+func (shipMember) Assets(context.Context, int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
+	item := func(id, typeID, location int64, flag string, quantity int64, singleton bool) esiapi.CharactersCharacterIdAssetsGetInner {
+		return esiapi.CharactersCharacterIdAssetsGetInner{ItemId: id, TypeId: typeID, LocationId: location, LocationFlag: flag, Quantity: quantity, IsSingleton: singleton}
+	}
+	return []esiapi.CharactersCharacterIdAssetsGetInner{
+		item(500, 28850, 60003760, "Hangar", 1, true),
+		item(501, 1319, 500, "LoSlot0", 1, true),
+		item(502, 1319, 500, "LoSlot1", 1, true),
+		item(503, 16273, 500, "Cargo", 100, false),
+	}, 1, nil
+}
+
+// shipOps builds the ship operations over a fixture SDE and a character who
+// owns an Ark, recording which characters' clients were opened.
+func shipOps(t *testing.T) (ops []operation.Operation, opened *[]int32) {
+	t.Helper()
+	opened = new([]int32)
+	open := func(_ context.Context, id int32) (shipMember, error) {
+		*opened = append(*opened, id)
+		return shipMember{}, nil
+	}
+	return haulAndShipOps(t, open, onePilot{}), opened
+}
+
+// savedState is the config store or registry the operations are built over.
+type savedState interface {
+	Load() (config.Config, error)
+	Update(change func(*config.Config) error) ([]config.Change, error)
+}
+
+// haulAndShipOps builds the haul and ship operations, with the route,
+// structure, logistics, clone, asset and account operations their text names.
+func haulAndShipOps(t *testing.T, open func(context.Context, int32) (shipMember, error), store savedState) []operation.Operation {
+	t.Helper()
+	static := gatedSDE{sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("dogma"))}
+	public := func() hubMarketESI { return hubMarketESI{} }
+	return slices.Concat(
+		haul.New(open, public, store, numberedNames{}, static, "test-agent").Operations(),
+		ship.New(open, store, static, "test-agent").Operations(),
+		route.New(open, public, store, numberedNames{}, static, "test-agent").Operations(),
+		structure.New(open, public, store, numberedNames{}, numberedNames{}, static, "test-agent", time.Now).Operations(),
+		logistics.New(open, store, numberedNames{}, numberedNames{}, numberedNames{}, static, fixtureRouting(static), "test-agent").Operations(),
+		clone.New(open, store, numberedNames{}, static, "test-agent").Operations(),
+		character.NewAccounts(scopeCatalog{}, store, func(int32) error { return errNoLogin }).Operations(),
+		asset.New(open, store, numberedNames{}, numberedNames{}).Operations(),
+	)
+}
+
+// fixtureRouting looks systems up in static.
+func fixtureRouting(static gatedSDE) func() *route.Routing {
+	return func() *route.Routing { return route.NewRouting("test-agent", static) }
+}
+
+// moveClock is the clock the overview and the jump clones are judged by: an
+// hour before fakeMemberESI's jump fatigue runs out, and 16 hours after
+// cloneMember's clone jump.
+var moveClock = time.Date(2026, 11, 25, 11, 0, 0, 0, time.UTC)
+
+// cloneMember is inventoryMember with a jump clone where it is docked, which it
+// left by clone jump 16 hours before moveClock.
+type cloneMember struct{ inventoryMember }
+
+func (cloneMember) CharacterClones(context.Context) (*esiapi.CharactersCharacterIdClonesGet, error) {
+	last := moveClock.Add(-16 * time.Hour)
+	home := int64(60003760)
+	return &esiapi.CharactersCharacterIdClonesGet{
+		LastCloneJumpDate: &last,
+		HomeLocation:      &esiapi.CharactersCharacterIdClonesGetHomeLocation{LocationId: &home},
+		JumpClones: []esiapi.CharactersCharacterIdClonesGetJumpClonesInner{
+			{JumpCloneId: 1, LocationId: 60008494, LocationType: "station", Implants: []int64{34}},
+			{JumpCloneId: 2, LocationId: 60003760, LocationType: "station"}},
+	}, nil
+}
+
 // inventoryMember is a character whose assets sit at station 60003760: a
 // Rifter in its hangar and ten thousand Tritanium in the Rifter's cargo hold,
 // and for a corporation one more Rifter.
@@ -1133,6 +1224,12 @@ func TestCLI_MarketOrderHistoryOwnerSelection(t *testing.T) {
 func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 	member := func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil }
 	public := func() fakePublicESI { return fakePublicESI{} }
+	shipSDE := sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"), sdetest.Fixture("dogma"))
+	shipOwner := func(context.Context, int32) (shipMember, error) { return shipMember{}, nil }
+	moveMember := func(context.Context, int32) (cloneMember, error) { return cloneMember{}, nil }
+	moveNow := func() time.Time { return moveClock }
+	shipParityOps := ship.New(shipOwner, onePilot{}, shipSDE, "test-agent").Operations()
+	haulParityOps := haul.New(shipOwner, func() hubMarketESI { return hubMarketESI{} }, onePilot{}, numberedNames{}, shipSDE, "test-agent").Operations()
 	ops := slices.Concat(
 		alliance.New(public, numberedNames{}).Operations(),
 		planet.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
@@ -1160,16 +1257,18 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		mail.New(member, onePilot{}).Operations(),
 		project.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		skill.New(member, onePilot{}).Operations(),
-		clone.New(member, onePilot{}).Operations(),
+		clone.New(moveMember, onePilot{}, numberedNames{}, shipSDE, "test-agent", clone.WithClock(moveNow)).Operations(),
 		location.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		wallet.New(member, onePilot{}, numberedNames{}).Operations(),
 		asset.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mercenaryden.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		mining.New(member, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		build.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
-		route.New(public, numberedNames{}).Operations(),
-		logistics.New(func(context.Context, int32) (inventoryMember, error) { return inventoryMember{}, nil },
-			onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
+		route.New(member, public, onePilot{}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations(),
+		shipParityOps,
+		haulParityOps,
+		logistics.New(moveMember, onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}, shipSDE, fixtureRouting(gatedSDE{shipSDE}), "test-agent",
+			logistics.WithClock(moveNow)).Operations(),
 		structure.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(member, public, onePilot{}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
@@ -1207,6 +1306,14 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"dogma effect get --effect 50", "get_dogma_effect", map[string]any{"effectId": 50}, `"name":"Effect 50"`},
 		{"dogma dynamic-item get --type 587 --item 9", "get_dogma_dynamic_item", map[string]any{"typeId": 587, "itemId": 9},
 			`"mutatorTypeName":"type 588"`},
+		{"haul ships", "list_haul_ships", map[string]any{}, `"class":"Jump Freighter"`},
+		{"haul ships --character-ids 7 --classes Hauler", "list_haul_ships", map[string]any{"characterIds": []int{7}, "classes": []string{"Hauler"}}, `"ships":[]`},
+		{"haul ships --corporation 98000001 --character 7", "list_haul_ships",
+			map[string]any{"corporationId": 98000001, "corporationCharacterId": 7}, `"owner":"Test Pilot"`},
+		{"haul compare-hulls --hulls Nomad --hulls Badger --pilot 7", "compare_haul_hulls",
+			map[string]any{"hulls": []string{"Nomad", "Badger"}, "pilotId": 7}, `"pilotCanFly":false`},
+		{"haul compare-hulls --classes Hauler", "compare_haul_hulls", map[string]any{"classes": []string{"Hauler"}}, `"name":"Badger"`},
+		{"haul profile list", "list_haul_profiles", map[string]any{}, `"profiles":null`},
 		{"server status", "get_status", map[string]any{}, `"players":23456`},
 		{"server esi status", "get_esi_status", map[string]any{}, `"status":"green"`},
 		{"server esi changelog", "get_esi_changelog", map[string]any{}, `"description":"Added a thing"`},
@@ -1401,6 +1508,20 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		{"logistics inventory --location 60003760 --character-ids 7 --corporation 98000001 --character 7", "list_location_assets",
 			map[string]any{"locationId": 60003760, "characterIds": []int32{7}, "corporationId": 98000001, "corporationCharacterId": 7},
 			`"owner":"corporation 98000001"`},
+		{"logistics overview", "get_logistics_overview", map[string]any{}, `"readyNow":false},"fatigue":{"expiresAt":"2026-11-25T12:00:00Z","fatigued":true}`},
+		{"logistics overview --character-ids 7", "get_logistics_overview", map[string]any{"characterIds": []int32{7}},
+			`"nextCloneJump":"2026-11-25T19:00:00Z"`},
+		{"logistics capabilities", "list_character_capabilities", map[string]any{}, `{"characters":[{"abilities":[],"characterId":7,"characterName":"Test Pilot","hulls":[]}]}`},
+		{"logistics capabilities --character-ids 7 --include-missing", "list_character_capabilities",
+			map[string]any{"characterIds": []int32{7}, "includeMissing": true}, `"missingSkills":["Cynosural Field Theory V"]`},
+		{"clone jump-clones", "list_jump_clones", map[string]any{}, `"nextCloneJump":"2026-11-25T19:00:00Z"`},
+		{"clone jump-clones --character-ids 7", "list_jump_clones", map[string]any{"characterIds": []int32{7}}, `"implants":["Tritanium"]`},
+		{"ship estimate-hold --ship-type Venture --pilot 7", "estimate_ship_hold", map[string]any{"shipType": "Venture", "pilotId": 7},
+			`"pilot":"Test Pilot","ship":"Venture"`},
+		{"ship estimate-hold --ship-item 500 --owner 7", "estimate_ship_hold", map[string]any{"shipItemId": 500, "ownerId": 7},
+			`"shipName":"ship [500]"`},
+		{"ship estimate-cyno --ship-type Venture --lighter 7 --cyno industrial --lights 2", "estimate_cyno",
+			map[string]any{"shipType": "Venture", "lighterId": 7, "cyno": "industrial", "lights": 2}, `"missingSkills":["Cynosural Field Theory I"]`},
 		{"mercenary-den list --character 7", "list_character_mercenary_dens", map[string]any{"characterId": 7}, `"planetName":"planet 40000001"`},
 		{"mercenary-den get --character 7 --mercenary-den 1001", "get_character_mercenary_den",
 			map[string]any{"characterId": 7, "mercenaryDenId": 1001}, `"typeName":"type 85230"`},
@@ -1658,7 +1779,7 @@ func TestCLI_PublicCommandsNeedNoCharacter(t *testing.T) {
 		insurance.New(public, numberedNames{}).Operations(),
 		killmail.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
 		build.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}).Operations(),
-		route.New(public, numberedNames{}).Operations(),
+		route.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations(),
 		structure.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, "test-agent", time.Now).Operations(),
 		trade.New(noCharacter, public, emptyRegistry{t}, numberedNames{}, numberedNames{}, fakeStructureSDE{}, fakeRouting, "test-agent", time.Now).Operations(),
 		universe.New(fakeUniverseSDE{}, public, "test-agent").Operations(),
@@ -1803,9 +1924,10 @@ func TestMCPTextHasNoPlaceholdersOrCommands(t *testing.T) {
 // allowedUntilMigrated lists the MCP tools whose names a CLI command's help
 // still mentions because the tool has not moved to the CLI yet (its name stays
 // literal in the text of a moved tool). The key is the tool, the value the
-// command whose help mentions it. Every area task deletes the entries its move
-// clears; an entry that no longer appears in help fails the test.
-var allowedUntilMigrated = map[string]string{}
+// commands whose help mention it (a shared input can name it in several). Every
+// area task deletes the entries its move clears; a command listed for a tool
+// whose help no longer names it fails the test.
+var allowedUntilMigrated = map[string][]string{}
 
 // What the CLI's help says never names an MCP tool, migrated or not, and no
 // placeholder reaches it: checked on the help of every command of the real
@@ -1860,7 +1982,7 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 		}
 	}
 
-	mentioned := map[string]bool{}
+	mentioned := map[[2]string]bool{}
 	for _, path := range paths {
 		command := strings.Join(append([]string{"neat"}, path...), " ")
 		t.Run(command, func(t *testing.T) {
@@ -1877,19 +1999,23 @@ func TestCLIHelpHasNoPlaceholdersOrToolNames(t *testing.T) {
 				t.Errorf("help shows an unrendered placeholder:\n%s", stdout)
 			}
 			for _, name := range toolNamesIn(stdout, names) {
-				if want, ok := allowedUntilMigrated[name]; ok && want == command {
-					mentioned[name] = true
+				if commands, ok := allowedUntilMigrated[name]; ok && slices.Contains(commands, command) {
+					mentioned[[2]string{name, command}] = true
 					continue
 				}
 				t.Errorf("help names the tool %s:\n%s", name, stdout)
 			}
 		})
 	}
-	for name, command := range allowedUntilMigrated {
+	for name, commands := range allowedUntilMigrated {
 		if !names[name] {
 			t.Errorf("allowedUntilMigrated lists %s, which is not a tool", name)
-		} else if !mentioned[name] {
-			t.Errorf("allowedUntilMigrated lists %s for %q, whose help no longer names it: delete the entry", name, command)
+			continue
+		}
+		for _, command := range commands {
+			if !mentioned[[2]string{name, command}] {
+				t.Errorf("allowedUntilMigrated lists %s for %q, whose help no longer names it: delete the entry", name, command)
+			}
 		}
 	}
 }
@@ -2414,6 +2540,7 @@ func TestCLI_IndustryProfileListAndDelete(t *testing.T) {
 
 // recordingRouteESI records what get_route asked ESI for.
 type recordingRouteESI struct {
+	fakePublicESI
 	avoid      []int64
 	connection []esiapi.RouteConnection
 	preference *string
@@ -2423,6 +2550,12 @@ type recordingRouteESI struct {
 func (r *recordingRouteESI) Route(_ context.Context, origin, destination int64, avoid []int64, connections []esiapi.RouteConnection, preference *string, penalty *int64) ([]int64, error) {
 	r.avoid, r.connection, r.preference, r.penalty = avoid, connections, preference, penalty
 	return []int64{origin, destination}, nil
+}
+
+// recordedRouteOps builds the route operations over rec.
+func recordedRouteOps(rec *recordingRouteESI) []operation.Operation {
+	return route.New(func(context.Context, int32) (fakeMemberESI, error) { return fakeMemberESI{}, nil },
+		func() *recordingRouteESI { return rec }, onePilot{}, numberedNames{}, fakeStructureSDE{}, "test-agent").Operations()
 }
 
 // route plan sends ESI only the flags that were set: a preference or a
@@ -2448,7 +2581,7 @@ func TestCLI_RoutePlanForwardsOnlyTheFlagsGiven(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &recordingRouteESI{}
-			ops := route.New(func() *recordingRouteESI { return rec }, numberedNames{}).Operations()
+			ops := recordedRouteOps(rec)
 			got := throughCLI(t, cli.DefaultTable(), ops, append([]string{"route", "plan"}, tc.args...)...)
 			if !strings.Contains(got, `"route":[1,2]`) {
 				t.Errorf("output %s lacks the route", got)
@@ -2470,12 +2603,165 @@ func TestCLI_RoutePlanForwardsOnlyTheFlagsGiven(t *testing.T) {
 // required system is missing.
 func TestCLI_RoutePlanNeedsBothSystems(t *testing.T) {
 	rec := &recordingRouteESI{}
-	ops := route.New(func() *recordingRouteESI { return rec }, numberedNames{}).Operations()
+	ops := recordedRouteOps(rec)
 	for _, args := range [][]string{{"--origin-system", "1"}, {"--destination-system", "2"}} {
 		stdout, stderr, code := exitOf(t, ops, append([]string{"route", "plan"}, args...)...)
 		if code != 2 || stdout != "" || !strings.Contains(stderr, "--") {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q, want 2 naming the missing flag", args, code, stdout, stderr)
 		}
+	}
+}
+
+// routeMember is a trained jump freighter pilot.
+type routeMember struct{ fakeMemberESI }
+
+func (routeMember) CharacterSkills(context.Context) (*esiapi.CharactersSkills, error) {
+	return &esiapi.CharactersSkills{Skills: []esiapi.CharactersSkillsSkill{
+		{SkillId: 21611, ActiveSkillLevel: 5}, {SkillId: 21610, ActiveSkillLevel: 5}, {SkillId: 29029, ActiveSkillLevel: 4}}}, nil
+}
+
+// gatedSDE is the fixture SDE with a stargate between Jita and Hakonen.
+type gatedSDE struct{ *sde.Store }
+
+func (gatedSDE) StargateConnections(context.Context, string) ([][2]int64, error) {
+	return [][2]int64{{30000142, 30001448}, {30001448, 30000142}}, nil
+}
+
+// savedRouteOps builds the route operations over the fixture SDE and a real
+// config store in a new directory, which it returns, holding one Nomad's haul
+// profile.
+func savedRouteOps(t *testing.T) ([]operation.Operation, string) {
+	t.Helper()
+	dir := t.TempDir()
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}},
+		HaulProfiles: []config.HaulProfile{{Name: "JF", ShipTypeID: 28846, PilotID: 7, HoldM3: 158400}}}); err != nil {
+		t.Fatal(err)
+	}
+	return route.New(func(context.Context, int32) (routeMember, error) { return routeMember{}, nil },
+		func() hubMarketESI { return hubMarketESI{} }, store, numberedNames{},
+		gatedSDE{sdetest.NewStore(t, sdetest.Fixture("industry"), sdetest.Fixture("readiness"))}, "test-agent").Operations(), dir
+}
+
+func readRoutes(t *testing.T, dir string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "routes.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// The jump route commands and tools answer the same and leave the same
+// routes.yaml: through both adapters, over separate config directories.
+func TestCLIAndMCPUseTheSameRoutes(t *testing.T) {
+	cliOps, cliDir := savedRouteOps(t)
+	mcpOps, mcpDir := savedRouteOps(t)
+	for _, tc := range []struct {
+		args []string
+		tool string
+		in   string
+		want string
+	}{
+		{[]string{"route", "saved", "save", "--name", "JF out", "--systems", "Jita", "--systems", "Hakonen", "--systems", "NL6V-7", "--systems", "PF-QHK",
+			"--ship-class", "jump_freighter", "--notes", "quiet"}, "save_route",
+			`{"name":"JF out","systems":["Jita","Hakonen","NL6V-7","PF-QHK"],"shipClass":"jump_freighter","notes":"quiet"}`, `"new":"added"`},
+		// --notes left out keeps the notes instead of sending "".
+		{[]string{"route", "saved", "save", "--name", "jf OUT", "--systems", "Jita", "--systems", "Hakonen", "--systems", "NL6V-7", "--systems", "PF-QHK"}, "save_route",
+			`{"name":"jf OUT","systems":["Jita","Hakonen","NL6V-7","PF-QHK"]}`, `{"changes":[],"route":{"name":"JF out","notes":"quiet","shipClass":"jump_freighter"`},
+		{[]string{"route", "saved", "list"}, "list_routes", `{}`, `"name":"JF out"`},
+		{[]string{"route", "plan-jump", "--haul-profile", "JF", "--from", "Jita", "--to", "PF-QHK", "--route", "JF out"}, "plan_jump_route",
+			`{"haulProfile":"JF","from":"Jita","to":"PF-QHK","route":"JF out"}`, `"url":"https://evemaps.dotlan.net/jump/Nomad,554/Jita:Hakonen:NL6V-7:PF-QHK"`},
+		{[]string{"route", "plan-jump", "--haul-profile", "JF", "--from", "PF-QHK", "--to", "Hakonen", "--waypoints", "PF-QHK", "--waypoints", "NL6V-7", "--waypoints", "Hakonen"}, "plan_jump_route",
+			`{"haulProfile":"JF","from":"PF-QHK","to":"Hakonen","waypoints":["PF-QHK","NL6V-7","Hakonen"]}`, `"systems":[30001324,30000855,30001448]`},
+		{[]string{"route", "saved", "delete", "--name", "JF out"}, "delete_route", `{"name":"JF out"}`, `{"deleted":"JF out"}`},
+	} {
+		t.Run(strings.Join(tc.args[:3], " "), func(t *testing.T) {
+			var in map[string]any
+			if err := json.Unmarshal([]byte(tc.in), &in); err != nil {
+				t.Fatal(err)
+			}
+			fromCLI := throughCLI(t, cli.DefaultTable(), cliOps, tc.args...)
+			fromMCP := throughMCP(t, mcpOps, tc.tool, in)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+			if cliFile, mcpFile := readRoutes(t, cliDir), readRoutes(t, mcpDir); cliFile != mcpFile {
+				t.Errorf("routes.yaml differs:\nCLI:\n%s\nMCP:\n%s", cliFile, mcpFile)
+			}
+		})
+	}
+}
+
+// prefs has no flag, so it comes through --json, which then carries the whole
+// input: maxGates left out reaches the operation as nil (no limit) and 0 as 0
+// (no gates), which flags a pinned route that takes one.
+func TestCLI_RoutePlanJumpPrefsThroughJSON(t *testing.T) {
+	const flagged = `"brokenPreferences":["takes 1 gates, more than your limit of 0"]`
+	for _, tc := range []struct {
+		name, prefs string
+		want        *int
+	}{
+		{"maxGates left out", `{"optimize":"jumps"}`, nil},
+		{"maxGates 0", `{"maxGates":0}`, new(int)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, _ := savedRouteOps(t)
+			var got *route.PlanJumpRouteInput
+			for i, op := range ops {
+				if op.Name == "plan_jump_route" {
+					ops[i].Run = func(ctx context.Context, in any) (any, error) {
+						got = in.(*route.PlanJumpRouteInput)
+						return op.Run(ctx, in)
+					}
+				}
+			}
+			out := throughCLI(t, cli.DefaultTable(), ops, "route", "plan-jump", "--json",
+				`{"haulProfile":"JF","from":"PF-QHK","to":"Jita","waypoints":["PF-QHK","NL6V-7","Hakonen","Jita"],"prefs":`+tc.prefs+`}`)
+			if got == nil || got.Prefs == nil {
+				t.Fatalf("the operation got %+v, want prefs", got)
+			}
+			if mg := got.Prefs.MaxGates; (mg == nil) != (tc.want == nil) || mg != nil && *mg != *tc.want {
+				t.Errorf("maxGates = %v, want %v", mg, tc.want)
+			}
+			if strings.Contains(out, flagged) != (tc.want != nil) {
+				t.Errorf("output %s: want the gate flagged only by a limit of 0", out)
+			}
+		})
+	}
+}
+
+// What is wrong with a route's input is a usage error (exit 2) with the text
+// MCP clients read, and nothing is saved.
+func TestCLI_RouteUsageErrors(t *testing.T) {
+	plan := []string{"route", "plan-jump", "--from", "Jita", "--to", "PF-QHK"}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"save: unknown system", []string{"route", "saved", "save", "--name", "X", "--systems", "Jita", "--systems", "Nowhere"}, `save route: unknown system \"Nowhere\"`},
+		{"save: one system", []string{"route", "saved", "save", "--name", "X", "--systems", "Jita"}, "needs at least two systems"},
+		{"save: no systems", []string{"route", "saved", "save", "--name", "X"}, "--systems"},
+		{"delete: unknown route", []string{"route", "saved", "delete", "--name", "X"}, `no saved route named \"X\"`},
+		{"plan: no profile", plan, "--haul-profile"},
+		{"plan: unknown profile", append(slices.Clone(plan), "--haul-profile", "Nope"), `no haul profile named \"Nope\"`},
+		{"plan: waypoints and route", append(slices.Clone(plan), "--haul-profile", "JF", "--route", "X", "--waypoints", "Jita"), "give waypoints or route, not both"},
+		{"plan: json with a flag", append(slices.Clone(plan), "--json", `{"haulProfile":"JF","from":"Jita","to":"PF-QHK"}`), "--json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, dir := savedRouteOps(t)
+			stdout, stderr, code := exitOf(t, ops, tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want 2, nothing and %q", code, stdout, stderr, tc.want)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "routes.yaml")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("routes.yaml: %v, want it never written", err)
+			}
+		})
 	}
 }
 
@@ -2487,10 +2773,12 @@ func inventoryOps() (ops []operation.Operation, opened *[]int32) {
 		*opened = append(*opened, id)
 		return inventoryMember{}, nil
 	}
-	// The asset operations are here only so the inventory's text can name list_assets.
+	// The asset and clone operations are here only so the logistics text can
+	// name list_assets and list_jump_clones.
 	return slices.Concat(
-		logistics.New(open, onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}).Operations(),
+		logistics.New(open, onePilot{}, numberedNames{}, numberedNames{}, numberedNames{}, (*sde.Store)(nil), fixtureRouting(gatedSDE{}), "test-agent").Operations(),
 		asset.New(open, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
+		clone.New(open, onePilot{}, numberedNames{}, (*sde.Store)(nil), "test-agent").Operations(),
 	), opened
 }
 
@@ -2570,6 +2858,286 @@ func TestCLI_InventoryNeedsALocationAndAKnownCharacter(t *testing.T) {
 	}
 	if len(*opened) != 0 {
 		t.Errorf("opened clients for %v, want none", *opened)
+	}
+}
+
+// ship estimate-hold: --ship-item reads the ship from its owner's assets and
+// wins over --ship-type and --modules, which are then ignored even when they
+// name nothing real, exactly as the MCP tool does; no error is added for the
+// conflict.
+func TestCLI_ShipItemWinsOverShipTypeAndModules(t *testing.T) {
+	ops, opened := shipOps(t)
+	got := throughCLI(t, cli.DefaultTable(), ops, "ship", "estimate-hold", "--ship-item", "500", "--owner", "7",
+		"--ship-type", "Rhea", "--modules", "Nope")
+	for _, want := range []string{`"ship":"Ark"`, `"shipName":"ship [500]"`, `"modules":["Expanded Cargohold II","Expanded Cargohold II"]`, `"cargoUsedM3":40`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output %s lacks %s", got, want)
+		}
+	}
+	// One client for the owner's assets and one for the pilot's skills, the
+	// owner being the pilot.
+	if !slices.Equal(*opened, []int32{7, 7}) {
+		t.Errorf("opened clients for %v, want the owner's only", *opened)
+	}
+}
+
+// --modules is repeatable: each flag is one module by name, in order, and a
+// name with spaces stays one module.
+func TestCLI_ShipModulesRepeat(t *testing.T) {
+	ops, opened := shipOps(t)
+	got := throughCLI(t, cli.DefaultTable(), ops, "ship", "estimate-hold", "--ship-type", "Venture",
+		"--modules", "Expanded Cargohold II", "--modules", "Small Cargohold Optimization I")
+	if !strings.Contains(got, `"modules":["Expanded Cargohold II","Small Cargohold Optimization I"]`) {
+		t.Errorf("output %s lacks both modules in order", got)
+	}
+	if len(*opened) != 0 {
+		t.Errorf("opened clients for %v, want none for an untrained pilot", *opened)
+	}
+}
+
+// ship estimate-cyno lists the skill the lighter lacks and says the generator
+// doesn't fit a hull that can't carry it.
+func TestCLI_ShipEstimateCynoMissingSkill(t *testing.T) {
+	ops, _ := shipOps(t)
+	got := throughCLI(t, cli.DefaultTable(), ops, "ship", "estimate-cyno", "--ship-type", "Ark", "--lighter", "7", "--cyno", "industrial")
+	for _, want := range []string{`"missingSkills":["Cynosural Field Theory I"]`, `"generatorDoesntFit":true`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output %s lacks %s", got, want)
+		}
+	}
+}
+
+// What is wrong with a ship's input is a usage error (exit 2) before a
+// character's client is opened, whichever ship command finds it.
+func TestCLI_ShipUsageErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"hold: no ship", []string{"ship", "estimate-hold"}, "give shipItemId, or shipType with its modules"},
+		{"hold: modules alone", []string{"ship", "estimate-hold", "--modules", "Expanded Cargohold II"}, "give shipItemId, or shipType with its modules"},
+		{"hold: item without an owner or pilot", []string{"ship", "estimate-hold", "--ship-item", "500"}, "needs ownerId or a pilot"},
+		{"hold: unknown module", []string{"ship", "estimate-hold", "--ship-type", "Venture", "--modules", "Nope"}, "unknown type"},
+		{"cyno: unknown kind", []string{"ship", "estimate-cyno", "--ship-type", "Venture", "--lighter", "7", "--cyno", "big"}, "cyno must be standard, industrial or covert, not"},
+		{"cyno: no lighter", []string{"ship", "estimate-cyno", "--ship-type", "Venture", "--cyno", "industrial"}, "--lighter"},
+		{"cyno: no kind", []string{"ship", "estimate-cyno", "--ship-type", "Venture", "--lighter", "7"}, "--cyno"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, opened := shipOps(t)
+			stdout, stderr, code := exitOf(t, ops, tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want 2, nothing and %q", code, stdout, stderr, tc.want)
+			}
+			if len(*opened) != 0 {
+				t.Errorf("opened clients for %v, want none", *opened)
+			}
+		})
+	}
+}
+
+// haulOps builds the haul operations over the fixture SDE and a real config
+// store in a new directory, which it returns, holding character 7's Nomad as a
+// haul profile. opened records which characters' clients were opened.
+func haulOps(t *testing.T) (ops []operation.Operation, dir string, opened *[]int32) {
+	t.Helper()
+	dir, opened = t.TempDir(), new([]int32)
+	store := config.NewStoreAt(filepath.Join(dir, "config.json"))
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot"}},
+		HaulProfiles: []config.HaulProfile{{Name: "JF", ShipTypeID: 28846, PilotID: 7, HoldM3: 158400}}}); err != nil {
+		t.Fatal(err)
+	}
+	trained, err := routeMember{}.CharacterSkills(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return haulAndShipOps(t, func(_ context.Context, id int32) (shipMember, error) {
+		*opened = append(*opened, id)
+		return shipMember{skills: trained}, nil
+	}, store), dir, opened
+}
+
+// readHaulFiles is the files the haul profile commands write, "" for one not
+// written.
+func readHaulFiles(t *testing.T, dir string) string {
+	t.Helper()
+	var all strings.Builder
+	for _, name := range []string{"haul_profiles.yaml", "routes.yaml"} {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&all, "--- %s\n%s", name, raw)
+	}
+	return all.String()
+}
+
+// The haul commands and tools answer the same and leave the same files:
+// through both adapters, over separate config directories.
+func TestCLIAndMCPUseTheSameHaulProfiles(t *testing.T) {
+	cliOps, cliDir, _ := haulOps(t)
+	mcpOps, mcpDir, _ := haulOps(t)
+	const (
+		save    = `{"name":"Main","ship":"Nomad","pilotId":7,"holdM3":158400,"outbound":["Jita","Hakonen","NL6V-7","PF-QHK"],"prefs":{"maxGates":1},"notes":"quiet"}`
+		resave  = `{"name":"main","ship":"Nomad","pilotId":7,"holdM3":160000,"outboundRoute":"main OUTBOUND","prefs":{}}`
+		fromArk = `{"name":"Ark","ship":"","pilotId":7,"shipItemId":500,"prefs":{}}`
+		plan    = `{"haulProfile":"Main","from":"Jita","to":"PF-QHK","items":[{"name":"Tritanium","quantity":10}]}`
+	)
+	for _, tc := range []struct {
+		name string
+		args []string
+		tool string
+		in   string
+		want string
+	}{
+		{"save", []string{"haul", "profile", "save", "--json", save}, "save_haul_profile", save, `"outboundRoute":"Main outbound"`},
+		{"save again", []string{"haul", "profile", "save", "--json", resave}, "save_haul_profile", resave, `{"holdM3":160000,"name":"Main","notes":"quiet"`},
+		{"save from the ship", []string{"haul", "profile", "save", "--json", fromArk}, "save_haul_profile", fromArk, `"shipName":"Ark"`},
+		{"list", []string{"haul", "profile", "list"}, "list_haul_profiles", `{}`, `"name":"Ark"`},
+		{"plan", []string{"haul", "plan", "--json", plan}, "plan_haul", plan, `Jita:Hakonen:NL6V-7:PF-QHK`},
+		{"delete", []string{"haul", "profile", "delete", "--name", "jf"}, "delete_haul_profile", `{"name":"jf"}`, `{"deleted":"jf"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var in map[string]any
+			if err := json.Unmarshal([]byte(tc.in), &in); err != nil {
+				t.Fatal(err)
+			}
+			fromCLI := throughCLI(t, cli.DefaultTable(), cliOps, tc.args...)
+			fromMCP := throughMCP(t, mcpOps, tc.tool, in)
+			if fromCLI != fromMCP {
+				t.Errorf("CLI JSON %s differs from %s's %s", fromCLI, tc.tool, fromMCP)
+			}
+			if !strings.Contains(fromCLI, tc.want) {
+				t.Errorf("JSON %s lacks %s", fromCLI, tc.want)
+			}
+			if cliFiles, mcpFiles := readHaulFiles(t, cliDir), readHaulFiles(t, mcpDir); cliFiles != mcpFiles {
+				t.Errorf("files differ:\nCLI:\n%s\nMCP:\n%s", cliFiles, mcpFiles)
+			}
+		})
+	}
+}
+
+// A saved profile's maxGates comes only through --json: left out it is saved
+// as no limit, and 0 as no gates at all.
+func TestCLI_HaulProfileSaveMaxGates(t *testing.T) {
+	for name, tc := range map[string]struct {
+		prefs string
+		want  *int
+	}{
+		"left out": {`{"optimize":"jumps"}`, nil},
+		"zero":     {`{"maxGates":0}`, new(int)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ops, dir, _ := haulOps(t)
+			throughCLI(t, cli.DefaultTable(), ops, "haul", "profile", "save", "--json", `{"name":"X","ship":"Nomad","pilotId":7,"holdM3":1,"prefs":`+tc.prefs+`}`)
+			cfg, err := config.NewStoreAt(filepath.Join(dir, "config.json")).Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			prof, _ := cfg.HaulProfile("X")
+			if mg := prof.Prefs.MaxGates; (mg == nil) != (tc.want == nil) || mg != nil && *mg != *tc.want {
+				t.Errorf("saved maxGates = %v, want %v", mg, tc.want)
+			}
+		})
+	}
+}
+
+// What is wrong with a haul command's input is a usage error (exit 2) worded
+// with the CLI's commands and flags, before a client is opened or a file is
+// changed.
+func TestCLI_HaulUsageErrors(t *testing.T) {
+	const pair = "list haul ships: --corporation and --character go together"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"plan: nothing", []string{"haul", "plan"}, "--json"},
+		{"plan: a flag", []string{"haul", "plan", "--haul-profile", "JF", "--from", "Jita", "--to", "PF-QHK"}, "--json"},
+		{"plan: unknown profile", []string{"haul", "plan", "--json", `{"haulProfile":"Nope","from":"Jita","to":"PF-QHK","items":[]}`}, `no haul profile named \"Nope\"`},
+		{"save: nothing", []string{"haul", "profile", "save"}, "--json"},
+		{"save: no hold", []string{"haul", "profile", "save", "--json", `{"name":"X","ship":"Nomad","pilotId":7,"prefs":{}}`}, "give ship and holdM3, or shipItemId"},
+		{"save: unknown route", []string{"haul", "profile", "save", "--json", `{"name":"X","ship":"Nomad","pilotId":7,"holdM3":1,"prefs":{},"outboundRoute":"Nope"}`},
+			`save haul profile: no saved route named \"Nope\"; save it with neat route saved save first`},
+		{"delete: unknown profile", []string{"haul", "profile", "delete", "--name", "Nope"}, `no profile named \"Nope\"`},
+		{"delete: no name", []string{"haul", "profile", "delete"}, "--name"},
+		{"ships: corporation only", []string{"haul", "ships", "--corporation", "98000001"}, pair},
+		{"ships: character only", []string{"haul", "ships", "--character", "7"}, pair},
+		{"ships: unknown class", []string{"haul", "ships", "--classes", "Battleship"}, `unknown class \"battleship\"`},
+		{"hulls: unknown hull", []string{"haul", "compare-hulls", "--hulls", "Nomda"}, `unknown hull \"Nomda\"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ops, dir, opened := haulOps(t)
+			before := readHaulFiles(t, dir)
+			stdout, stderr, code := exitOf(t, ops, tc.args...)
+			if code != 2 || stdout != "" || !strings.Contains(stderr, tc.want) {
+				t.Errorf("exit %d, stdout %q, stderr %q, want 2, nothing and %q", code, stdout, stderr, tc.want)
+			}
+			if len(*opened) != 0 {
+				t.Errorf("opened clients for %v, want none", *opened)
+			}
+			if after := readHaulFiles(t, dir); after != before {
+				t.Errorf("files changed to:\n%s", after)
+			}
+		})
+	}
+}
+
+// The errors worded for the CLI above keep the field and tool names in MCP.
+func TestMCP_HaulErrorsNameToolsAndFields(t *testing.T) {
+	ops, _, _ := haulOps(t)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		{"list_haul_ships", map[string]any{"corporationId": 98000001}, "list haul ships: corporationId and corporationCharacterId go together"},
+		{"save_haul_profile", map[string]any{"name": "X", "ship": "Nomad", "pilotId": 7, "holdM3": 1, "prefs": map[string]any{}, "outboundRoute": "Nope"},
+			`save haul profile: no saved route named "Nope"; save it with save_route first`},
+	} {
+		if got := mcpErrorText(t, ops, tc.tool, tc.args); got != tc.want {
+			t.Errorf("%s: error = %q, want %q", tc.tool, got, tc.want)
+		}
+	}
+}
+
+// pairedPilots are two characters labelled as sharing an account.
+type pairedPilots struct{ onePilot }
+
+func (pairedPilots) Load() (config.Config, error) {
+	return config.Config{Characters: []config.Character{{ID: 7, Name: "Test Pilot", Account: "Main"}, {ID: 8, Name: "Alt", Account: "Main"}}}, nil
+}
+
+// The overview and the jump clones tell the caller what to run next with the
+// CLI's commands, and over MCP with the tool names, in otherwise the same
+// result.
+func TestCLIAndMCP_MoveHintsNameTheAdaptersOwnCommands(t *testing.T) {
+	// Both pilots are online since July and docked where neither has a clone.
+	ops := haulAndShipOps(t, func(context.Context, int32) (shipMember, error) { return shipMember{}, nil }, pairedPilots{})
+	const cliSave, mcpSave = "save the answer with neat structure saved save", "save the answer with save_structure"
+	const cliLabel, mcpLabel = "fix the labels with neat character update.", "fix the labels with update_character_details."
+	for _, tc := range []struct {
+		args       []string
+		tool       string
+		inCLI, mcp []string
+	}{
+		{[]string{"logistics", "overview"}, "get_logistics_overview", []string{cliSave, cliLabel}, []string{mcpSave, mcpLabel}},
+		{[]string{"clone", "jump-clones"}, "list_jump_clones", []string{cliSave}, []string{mcpSave}},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			fromCLI := throughCLI(t, cli.DefaultTable(), ops, tc.args...)
+			fromMCP := throughMCP(t, ops, tc.tool, map[string]any{})
+			reworded := fromCLI
+			for i, hint := range tc.inCLI {
+				if !strings.Contains(fromCLI, hint) || !strings.Contains(fromMCP, tc.mcp[i]) {
+					t.Errorf("want %q in the CLI's %s and %q in MCP's %s", hint, fromCLI, tc.mcp[i], fromMCP)
+				}
+				reworded = strings.ReplaceAll(reworded, hint, tc.mcp[i])
+			}
+			if reworded != fromMCP {
+				t.Errorf("beyond the hints, CLI JSON %s differs from MCP's %s", fromCLI, fromMCP)
+			}
+		})
 	}
 }
 
@@ -4146,6 +4714,10 @@ func (fakeStructureSDE) TypeBasics(_ context.Context, _ string, ids []int64) (ma
 	return out, nil
 }
 
+func (fakeStructureSDE) TypeAttributes(context.Context, string, int64) (map[int64]float64, error) {
+	return map[int64]float64{}, nil
+}
+
 func (fakeStructureSDE) RoutingSystems(context.Context, string) ([]sde.RoutingSystem, error) {
 	return []sde.RoutingSystem{{ID: 30000142, Name: "Jita", RegionID: 10000002, RegionName: "The Forge", Security: 0.945913}, {ID: 30002187, Name: "Amarr", RegionID: 10000043, RegionName: "Domain", Security: 1}}, nil
 }
@@ -4163,7 +4735,7 @@ func (fakeStructureSDE) StargateConnections(context.Context, string) ([][2]int64
 }
 
 // fakeRouting is the planners' own routing over fakeStructureSDE.
-func fakeRouting() *mcp.Routing { return mcp.NewRouting("test-agent", fakeStructureSDE{}) }
+func fakeRouting() *route.Routing { return route.NewRouting("test-agent", fakeStructureSDE{}) }
 
 // The saved-structure commands and tools write the same records: through both
 // adapters, over separate config directories, every result is byte-for-byte

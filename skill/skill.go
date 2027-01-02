@@ -101,6 +101,37 @@ func ListCharacter(ctx context.Context, client characterSkillsESI) ([]CharacterS
 	return out, skills.TotalSp, skills.UnallocatedSp, nil
 }
 
+// ActiveLevels returns a logged-in character's active skill levels by skill
+// ID, for the planners, which work out what a pilot can do from them. An
+// unknown character fails with character.ErrNotFound before open is called. It
+// is generic, as New is, so callers pass their own store and client without
+// naming the unexported interfaces.
+func ActiveLevels[C characterSkillsESI, L loader](
+	ctx context.Context, store L, open func(ctx context.Context, characterID int32) (C, error), characterID int32,
+) (map[int64]int, error) {
+	found, err := character.Known(store, characterID)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("character %d: %w", characterID, character.ErrNotFound)
+	}
+	client, err := open(ctx, characterID)
+	if err != nil {
+		// The opener's error already names the character.
+		return nil, fmt.Errorf("read skills: %w", err)
+	}
+	trained, _, _, err := ListCharacter(ctx, client)
+	if err != nil {
+		return nil, fmt.Errorf("skills of %d: %w", characterID, err)
+	}
+	levels := make(map[int64]int, len(trained))
+	for _, s := range trained {
+		levels[s.SkillID] = int(s.ActiveSkillLevel)
+	}
+	return levels, nil
+}
+
 type ListInput struct {
 	CharacterID int32 `json:"characterId" jsonschema:"the character ID to check"`
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/fleet"
 	"github.com/rusher2004/new-eden-agent-toolkit/freelancejob"
 	"github.com/rusher2004/new-eden-agent-toolkit/game"
+	"github.com/rusher2004/new-eden-agent-toolkit/haul"
 	"github.com/rusher2004/new-eden-agent-toolkit/incursion"
 	"github.com/rusher2004/new-eden-agent-toolkit/insurance"
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
@@ -27,7 +28,6 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/logistics"
 	"github.com/rusher2004/new-eden-agent-toolkit/loyalty"
 	"github.com/rusher2004/new-eden-agent-toolkit/mail"
-	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/militarycampaign"
 	"github.com/rusher2004/new-eden-agent-toolkit/mining"
@@ -37,6 +37,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/server"
+	"github.com/rusher2004/new-eden-agent-toolkit/ship"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/skinr"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
@@ -61,7 +62,7 @@ func Operations(d toolDeps) []operation.Operation {
 	types := universe.NewTypeNamer(d.sde, d.userAgent)
 	names := universe.NewNamer(d.sde, d.userAgent)
 	volumes := universe.NewTypeVolumer(d.sde, d.userAgent)
-	routing := func() *mcp.Routing { return mcp.NewRouting(d.userAgent, d.sde) }
+	routing := func() *route.Routing { return route.NewRouting(d.userAgent, d.sde) }
 	login := ssoLogin{clientID: d.clientID, userAgent: d.userAgent}
 	return slices.Concat(
 		accesslist.New(d.openESI, d.store).Operations(),
@@ -69,7 +70,7 @@ func Operations(d toolDeps) []operation.Operation {
 		calendar.New(d.openESI, d.store).Operations(),
 		character.NewAccounts(login, d.store, sso.RemoveCharacter).Operations(),
 		character.NewInfo(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
-		clone.New(d.openESI, d.store).Operations(),
+		clone.New(d.openESI, d.store, names, d.sde, d.userAgent, clone.WithClock(time.Now)).Operations(),
 		contact.New(d.openESI, d.store).Operations(),
 		contract.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 		corporation.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
@@ -78,18 +79,20 @@ func Operations(d toolDeps) []operation.Operation {
 		fitting.New(d.openESI, d.store, types).Operations(),
 		freelancejob.New(d.openESI, d.openPublicESI, d.store).Operations(),
 		game.New(d.openESI, d.store).Operations(),
+		haul.New(d.openESI, d.openPublicESI, d.store, names, d.sde, d.userAgent).Operations(),
 		incursion.New(d.openPublicESI, names).Operations(),
 		insurance.New(d.openPublicESI, types).Operations(),
 		itemstats.New(d.openPublicESI, types).Operations(),
 		killmail.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		location.New(d.openESI, d.store, types, names).Operations(),
-		logistics.New(d.openESI, d.store, types, volumes, names).Operations(),
+		logistics.New(d.openESI, d.store, types, volumes, names, d.sde, routing, d.userAgent, logistics.WithClock(time.Now)).Operations(),
 		loyalty.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 		mail.New(d.openESI, d.store).Operations(),
 		mining.New(d.openESI, d.store, types, names).Operations(),
 		project.New(d.openESI, d.store, types, names).Operations(),
-		route.New(d.openPublicESI, names).Operations(),
+		route.New(d.openESI, d.openPublicESI, d.store, names, d.sde, d.userAgent).Operations(),
 		search.New(d.openESI, d.store, types).Operations(),
+		ship.New(d.openESI, d.store, d.sde, d.userAgent).Operations(),
 		server.New(d.openPublicESI).Operations(),
 		skill.New(d.openESI, d.store).Operations(),
 		skinr.New(d.openESI, d.openPublicESI, d.store, types, d.sde, d.userAgent).Operations(),

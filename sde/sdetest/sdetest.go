@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -42,6 +43,21 @@ CREATE TABLE indTargetFilters (targetFilterID INTEGER PRIMARY KEY, name VARCHAR(
 CREATE TABLE indTargetFilterCategories (targetFilterID INTEGER, categoryID INTEGER);
 CREATE TABLE indTargetFilterGroups (targetFilterID INTEGER, groupID INTEGER);
 `
+
+// Fixture returns the path of a shared SQL fixture in testdata/, by its name
+// without the "_fixture.sql" suffix: "dogma", "industry" or "readiness". The
+// fixtures live here, not in a package's own testdata, so every package that
+// plans from the SDE (ship, route, haul, logistics, build) reads the same
+// data, and none needs to import another's test files. They were once in
+// mcp/testdata, and building them there took that package's tests past go
+// test's 10-minute timeout on Windows CI (see NewStore).
+func Fixture(name string) string {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		panic("sdetest: cannot locate the fixtures directory")
+	}
+	return filepath.Join(filepath.Dir(file), "testdata", name+"_fixture.sql")
+}
 
 // NewStore creates a temp-dir SDE database with Schema, runs each fixture
 // SQL file (one statement per line; lines starting with -- are skipped), and

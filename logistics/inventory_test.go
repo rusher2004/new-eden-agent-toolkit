@@ -16,6 +16,8 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/logistics"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
+	"github.com/rusher2004/new-eden-agent-toolkit/route"
+	"github.com/rusher2004/new-eden-agent-toolkit/sde"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
 )
 
@@ -68,6 +70,7 @@ func (f fakeNames) StationNames(_ context.Context, ids []int64) map[int64]string
 // fakeESI serves asset pages: a character's from characterPages and a
 // corporation's from corporationPages, and records what it was asked.
 type fakeESI struct {
+	*esi.Client     // nil: the inventory makes no other call
 	characterID     int32
 	characterPages  func(characterID, page int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error)
 	corporationPage func(characterID int32, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error)
@@ -83,6 +86,9 @@ func (f fakeESI) CorporationAssets(_ context.Context, corporationID int64, page 
 	*f.calls = append(*f.calls, fmt.Sprintf("CorporationAssets character=%d corporation=%d page=%d", f.characterID, corporationID, page))
 	return f.corporationPage(f.characterID, corporationID, page)
 }
+
+// noRouting is the system lookup of a Service that looks up no system.
+func noRouting() *route.Routing { return nil }
 
 // env is a Service over fakes, with the record of what it opened and called.
 type env struct {
@@ -100,7 +106,7 @@ func newEnv(chars []config.Character, names fakeNames, pages func(characterID, p
 	svc := logistics.New(func(_ context.Context, id int32) (fakeESI, error) {
 		*opened = append(*opened, id)
 		return fakeESI{characterID: id, characterPages: pages, calls: calls}, nil
-	}, registry{chars: chars}, names, names, names)
+	}, registry{chars: chars}, names, names, names, (*sde.Store)(nil), noRouting, "test")
 	return env{svc, opened, calls}
 }
 
@@ -149,8 +155,15 @@ var (
 
 func TestOperations_NameAndKind(t *testing.T) {
 	ops := newEnv(nil, fakeNames{}, nil).svc.Operations()
-	if len(ops) != 1 || ops[0].Name != "list_location_assets" || ops[0].Kind != operation.Read {
-		t.Errorf("operations = %+v, want one Read list_location_assets", ops)
+	var names []string
+	for _, op := range ops {
+		names = append(names, op.Name)
+		if op.Kind != operation.Read {
+			t.Errorf("%s is a %v, want a Read", op.Name, op.Kind)
+		}
+	}
+	if want := []string{"list_location_assets", "get_logistics_overview", "list_character_capabilities"}; !slices.Equal(names, want) {
+		t.Errorf("operations = %v, want %v", names, want)
 	}
 }
 
@@ -284,7 +297,7 @@ func TestInventory_CorporationIsReadThroughTheActingCharacter(t *testing.T) {
 				return []esiapi.CorporationsCorporationIdAssetsGetInner{{ItemId: 99, TypeId: 587, LocationId: 60003760, LocationFlag: "CorpSAG1", LocationType: "station", Quantity: 1, IsSingleton: true}}, 1, nil
 			},
 		}, nil
-	}, registry{chars: twoChars}, sdeNames, sdeNames, sdeNames)
+	}, registry{chars: twoChars}, sdeNames, sdeNames, sdeNames, (*sde.Store)(nil), noRouting, "test")
 	got, err := run(t, svc, `{"locationId":60003760,"characterIds":[1],"corporationId":98000001,"corporationCharacterId":2}`)
 	if err != nil {
 		t.Fatalf("returned error: %v", err)
@@ -313,7 +326,7 @@ func TestInventory_AnUnreadableCorporationIsAWarning(t *testing.T) {
 				return nil, 0, errors.New("403 Forbidden")
 			},
 		}, nil
-	}, registry{chars: twoChars[:1]}, sdeNames, sdeNames, sdeNames)
+	}, registry{chars: twoChars[:1]}, sdeNames, sdeNames, sdeNames, (*sde.Store)(nil), noRouting, "test")
 	got, err := run(t, svc, `{"locationId":60003760,"corporationId":98000001,"corporationCharacterId":1}`)
 	if err != nil {
 		t.Fatalf("returned error: %v", err)
@@ -400,7 +413,7 @@ func TestInventory_CancelledDuringTheVolumeLookupIsAnError(t *testing.T) {
 		return fakeESI{characterID: id, calls: &calls, characterPages: func(_, _ int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error) {
 			return []esiapi.CharactersCharacterIdAssetsGetInner{item(10, 34, 60003760, "Hangar", 100, false)}, 1, nil
 		}}, nil
-	}, registry{chars: twoChars[:1]}, sdeNames, cancellingNames{sdeNames, cancel}, sdeNames)
+	}, registry{chars: twoChars[:1]}, sdeNames, cancellingNames{sdeNames, cancel}, sdeNames, (*sde.Store)(nil), noRouting, "test")
 	got, err := runWith(t, ctx, svc, `{"locationId":60003760}`)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("result = %s, err = %v, want context.Canceled", got, err)
@@ -410,7 +423,7 @@ func TestInventory_CancelledDuringTheVolumeLookupIsAnError(t *testing.T) {
 func TestInventory_UnopenableClientIsAWarningNamingTheCause(t *testing.T) {
 	svc := logistics.New(func(context.Context, int32) (fakeESI, error) {
 		return fakeESI{}, errors.New("no refresh token")
-	}, registry{chars: twoChars[:1]}, sdeNames, sdeNames, sdeNames)
+	}, registry{chars: twoChars[:1]}, sdeNames, sdeNames, sdeNames, (*sde.Store)(nil), noRouting, "test")
 	_, err := run(t, svc, `{"locationId":60003760}`)
 	if err == nil || !strings.Contains(err.Error(), "couldn't read Hauler's assets: no refresh token") {
 		t.Errorf("err = %v, want the open error named", err)
@@ -422,7 +435,7 @@ func TestInventory_ConfigLoadFailureIsWrapped(t *testing.T) {
 	svc := logistics.New(func(context.Context, int32) (fakeESI, error) {
 		t.Error("opened a client after the config failed to load")
 		return fakeESI{}, nil
-	}, registry{err: loadErr}, sdeNames, sdeNames, sdeNames)
+	}, registry{err: loadErr}, sdeNames, sdeNames, sdeNames, (*sde.Store)(nil), noRouting, "test")
 	_, err := run(t, svc, `{"locationId":60003760}`)
 	if !errors.Is(err, loadErr) || err.Error() != "load config: disk on fire" {
 		t.Errorf("err = %v, want \"load config: disk on fire\"", err)
@@ -490,7 +503,7 @@ func TestInventory_PairingErrorIsWordedPerAdapter(t *testing.T) {
 	}
 }
 
-// cliNames words inputs as the CLI's flags.
+// cliNames words inputs as the CLI's flags, and operations as its commands.
 type cliNames struct{}
 
 func (cliNames) Op(name string) string { return "neat " + name }
