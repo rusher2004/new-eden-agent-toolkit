@@ -51,6 +51,7 @@ type world struct {
 	holdings
 	mu        sync.Mutex                // order books are read concurrently
 	fail      map[string]bool           // calls that fail with errUnread
+	failOnce  map[string]bool           // calls that do so the first time only
 	unopened  bool                      // no character's client can be opened
 	opensLeft *int                      // how many more can be; nil is no limit
 	prices    map[int64]float64         // adjusted prices
@@ -70,7 +71,8 @@ func (w *world) call(name string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.calls = append(w.calls, name)
-	if w.fail[name] {
+	if w.fail[name] || w.failOnce[name] {
+		delete(w.failOnce, name)
 		return errUnread
 	}
 	return nil
@@ -440,7 +442,7 @@ func TestResearch_Errors(t *testing.T) {
 		t.Errorf("called %v for bad levels, want nothing", e.world.calls)
 	}
 	e.fails(t, "estimate_research", in("me", "Nothing", "0", "1", ""), `unknown item "Nothing"`, true)
-	e.fails(t, "estimate_research", in("me", "Tritanium", "0", "1", ""), `Tritanium has no industry data: <nil>`, true)
+	e.fails(t, "estimate_research", in("me", "Tritanium", "0", "1", ""), `Tritanium has no industry data`, true)
 	e.fails(t, "estimate_research", in("invent", "Thrasher Blueprint", "0", "1", ""), `kind must be me, te or copy`, true)
 	e.fails(t, "estimate_research", `{"blueprint":"Thrasher Blueprint","kind":"copy","characterId":90000001,"facility":"Nope"}`, `no facility profile named "Nope" (saved: Home Sotiyo, Home Tatara, Jita)`, true)
 	e.fails(t, "estimate_research", `{"blueprint":"Thrasher Blueprint","kind":"copy","characterId":5,"facility":"Home Sotiyo"}`, `character 5: character not found`, false)
@@ -485,7 +487,7 @@ func TestInvention_Errors(t *testing.T) {
 		return `{"product":"` + product + `","characterId":90000001,"facility":"` + facility + `","hub":"` + hub + `"}`
 	}
 	e.fails(t, "estimate_invention", in("Nothing", "Home Sotiyo", ""), `unknown item "Nothing"`, true)
-	e.fails(t, "estimate_invention", in("Tritanium", "Home Sotiyo", ""), `Tritanium isn't manufactured: <nil>`, true)
+	e.fails(t, "estimate_invention", in("Tritanium", "Home Sotiyo", ""), `Tritanium isn't manufactured`, true)
 	e.fails(t, "estimate_invention", in("Thrasher", "Home Sotiyo", ""), `nothing invents the Thrasher blueprint`, true)
 	e.fails(t, "estimate_invention", in("Sabre", "Home Sotiyo", "Nope"), `no hub profile named "Nope"`, true)
 	e.fails(t, "estimate_invention", in("Sabre", "Nope", ""), `no facility profile named "Nope" (saved: Home Sotiyo, Home Tatara, Jita)`, true)
@@ -494,6 +496,9 @@ func TestInvention_Errors(t *testing.T) {
 	// An SDE that can't be read isn't the caller's mistake, whatever was named.
 	e.world.fail = map[string]bool{"blueprints of 22456": true}
 	e.fails(t, "estimate_invention", in("Sabre", "Home Sotiyo", ""), `Sabre isn't manufactured: no scope`, false)
+	if _, err := e.run(t, "estimate_invention", in("Sabre", "Home Sotiyo", "")); !errors.Is(err, errUnread) {
+		t.Errorf("err = %v, want it to wrap its cause", err)
+	}
 }
 
 // --- estimate_reprocessing_yield ---
@@ -531,7 +536,7 @@ func TestReprocessingYield_Errors(t *testing.T) {
 	e.store.edit(t, func(cfg *config.Config) {
 		cfg.UpsertFacilityProfile(config.FacilityProfile{Name: "Gone", Kind: industry.KindNPCStation, StationID: 5})
 	})
-	e.fails(t, "estimate_reprocessing_yield", `{"characterId":90000001,"facility":"Gone","useImplant":false}`, `reprocessing at "Gone": station 5 not found: <nil>`, false)
+	e.fails(t, "estimate_reprocessing_yield", `{"characterId":90000001,"facility":"Gone","useImplant":false}`, `reprocessing at "Gone": station 5 not found`, false)
 }
 
 // --- check_build_skills ---

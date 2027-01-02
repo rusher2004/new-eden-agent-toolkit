@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -186,13 +187,14 @@ func (s *Service) JobCost(ctx context.Context, in EstimateJobCostInput) (Estimat
 	return p.jobFee(ctx, f, prof, r.Activity, pid, industry.EstimatedItemValue(mats, prices, in.Runs), in.Alpha)
 }
 
-// noIndustry returns msg, as bad input when the lookup itself worked (cause is
-// nil), so the item named is what's wrong, and as a plain failure otherwise.
-func noIndustry(cause, msg error) error {
+// noIndustry is the error for a lookup that gave nothing: msg as bad input when
+// the lookup itself worked (cause is nil), since the caller named something
+// without that data, and otherwise msg wrapping cause.
+func noIndustry(cause error, msg string) error {
 	if cause == nil {
-		return operation.BadInput(msg)
+		return operation.BadInput(errors.New(msg))
 	}
-	return msg
+	return fmt.Errorf("%s: %w", msg, cause)
 }
 
 // --- estimate_research ---
@@ -232,7 +234,7 @@ func (s *Service) Research(ctx context.Context, in EstimateResearchInput) (Estim
 	}
 	bp, ok, err := s.sde.Blueprint(ctx, s.userAgent, bid)
 	if err != nil || !ok {
-		return EstimateResearchOutput{}, noIndustry(err, fmt.Errorf("%s has no industry data: %v", in.Blueprint, err))
+		return EstimateResearchOutput{}, noIndustry(err, fmt.Sprintf("%s has no industry data", in.Blueprint))
 	}
 	prof, err := p.facilityProfile(in.Facility)
 	if err != nil {
@@ -333,7 +335,7 @@ func (s *Service) Invention(ctx context.Context, in EstimateInventionInput) (Est
 	}
 	t2, ok, err := p.recipe(ctx, pid)
 	if err != nil || !ok {
-		return EstimateInventionOutput{}, noIndustry(err, fmt.Errorf("%s isn't manufactured: %v", in.Product, err))
+		return EstimateInventionOutput{}, noIndustry(err, fmt.Sprintf("%s isn't manufactured", in.Product))
 	}
 	srcs, err := s.sde.BlueprintSourcesForActivity(ctx, s.userAgent, t2.BlueprintTypeID, sde.ActivityInvention)
 	if err != nil {
@@ -534,8 +536,11 @@ func (p *planner) reprocessYield(ctx context.Context, characterID int32, prof co
 	switch prof.Kind {
 	case industry.KindNPCStation:
 		st, ok, err := p.sde.NPCStationIndustryData(ctx, p.userAgent, prof.StationID)
-		if err != nil || !ok {
-			return nil, "", 0, fmt.Errorf("reprocessing at %q: station %d not found: %v", prof.Name, prof.StationID, err)
+		if err != nil {
+			return nil, "", 0, fmt.Errorf("reprocessing at %q: read station %d: %w", prof.Name, prof.StationID, err)
+		}
+		if !ok {
+			return nil, "", 0, fmt.Errorf("reprocessing at %q: station %d not found", prof.Name, prof.StationID)
 		}
 		return func(skill int64) float64 { return industry.NPCYield(st.ReprocessingEfficiency, rs, skills[skill]) }, implant, industry.NPCReprocessingTax(prof.Standing), nil
 	default:

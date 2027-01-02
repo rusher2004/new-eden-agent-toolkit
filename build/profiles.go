@@ -300,8 +300,11 @@ func (s *Service) CalibrateProfile(ctx context.Context, in CalibrateFacilityProf
 		return CalibrateFacilityProfileOutput{}, fmt.Errorf("calibrate: job %d has no recorded cost", in.JobID)
 	}
 	bp, ok, err := s.sde.Blueprint(ctx, s.userAgent, job.BlueprintTypeID)
-	if err != nil || !ok {
-		return CalibrateFacilityProfileOutput{}, fmt.Errorf("calibrate: blueprint %d not in the SDE: %v", job.BlueprintTypeID, err)
+	if err != nil {
+		return CalibrateFacilityProfileOutput{}, fmt.Errorf("calibrate: read blueprint %d: %w", job.BlueprintTypeID, err)
+	}
+	if !ok {
+		return CalibrateFacilityProfileOutput{}, fmt.Errorf("calibrate: blueprint %d not in the SDE", job.BlueprintTypeID)
 	}
 	act, ok := bp.Activity(job.ActivityID)
 	if !ok {

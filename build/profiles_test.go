@@ -243,7 +243,7 @@ func TestCalibrate_ErrorsSaveNothing(t *testing.T) {
 	e.fails(t, "calibrate_facility_profile", in("90000001", "99", `,"corporationId":98000001`), `job 99 not found`, false)
 	e.fails(t, "calibrate_facility_profile", in("90000001", "1", ""), `calibrate: job 1 has no recorded cost`, false)
 	e.fails(t, "calibrate_facility_profile", in("90000001", "2", ""), `calibrate: job 2 has no recorded cost`, false)
-	e.fails(t, "calibrate_facility_profile", in("90000001", "3", ""), `calibrate: blueprint 5 not in the SDE: <nil>`, false)
+	e.fails(t, "calibrate_facility_profile", in("90000001", "3", ""), `calibrate: blueprint 5 not in the SDE`, false)
 	e.fails(t, "calibrate_facility_profile", in("90000001", "4", ""), `calibrate: blueprint 21040 has no activity 8`, false)
 	e.world.fail = map[string]bool{"indices": true, "character jobs": false}
 	e.fails(t, "calibrate_facility_profile", in("90000001", "6", ""), `cost indices: no scope`, false)

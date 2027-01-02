@@ -176,11 +176,14 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		rxFac = &f
 		out.Warnings = append(out.Warnings, f.Warnings...)
 	}
-	mult := p.multipliersFor(ctx, &buildFac, rxFac)
-	if b, err := p.typeBasics(ctx, []int64{pid}); err == nil {
-		if err := buildFac.CanRun(rootRecipe.Activity, industry.Product{Name: out.Product, CategoryID: b[pid].CategoryID, GroupID: b[pid].GroupID}); err != nil {
-			out.Warnings = append(out.Warnings, err.Error())
-		}
+	var multErr error
+	mult := p.multipliersFor(ctx, &buildFac, rxFac, &multErr)
+	pb, err := p.typeBasics(ctx, []int64{pid})
+	if err != nil {
+		return out, err
+	}
+	if err := buildFac.CanRun(rootRecipe.Activity, industry.Product{Name: out.Product, CategoryID: pb[pid].CategoryID, GroupID: pb[pid].GroupID}); err != nil {
+		out.Warnings = append(out.Warnings, err.Error())
 	}
 
 	// Ownership: copies, active jobs, stock.
@@ -278,6 +281,9 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 	if recipeErr != nil {
 		return out, recipeErr
 	}
+	if multErr != nil {
+		return out, multErr
+	}
 	for _, j := range tree.Jobs {
 		if j.ProductTypeID == pid {
 			out.Units += j.Output
@@ -313,7 +319,7 @@ func (p *planner) planBuild(ctx context.Context, in PlanBuildInput) (PlanBuildOu
 		}
 		st, ok, err := p.sde.NPCStationIndustryData(ctx, p.userAgent, hub.StationID)
 		if err != nil || !ok {
-			return out, noIndustry(err, fmt.Errorf("hub station %d isn't an NPC station in the SDE: %v", hub.StationID, err))
+			return out, noIndustry(err, fmt.Sprintf("hub station %d isn't an NPC station in the SDE", hub.StationID))
 		}
 		hubSystem = st.SystemID
 		pre, err := haul.Plan(ctx, p.haulSources(), []config.HaulProfile{haulProf}, hub, hubSystem, buildProf.SystemID, nil, nil)

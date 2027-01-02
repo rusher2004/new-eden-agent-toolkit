@@ -305,16 +305,19 @@ func (p *planner) facility(ctx context.Context, prof config.FacilityProfile) (in
 }
 
 // multipliersFor returns a function giving facility multipliers per activity
-// and product type, choosing the reaction facility for reactions.
-func (p *planner) multipliersFor(ctx context.Context, mfg, rx *industry.Facility) func(activity string, product int64) industry.Multipliers {
+// and product type, choosing the reaction facility for reactions. The function
+// has no error to give, so the first product the SDE can't be read for is
+// stored in failed, and the caller must check it before using the result.
+func (p *planner) multipliersFor(ctx context.Context, mfg, rx *industry.Facility, failed *error) func(activity string, product int64) industry.Multipliers {
 	return func(activity string, product int64) industry.Multipliers {
 		f := mfg
 		if activity == industry.ActReaction && rx != nil {
 			f = rx
 		}
-		// The function returned has no error to give, so a product the SDE
-		// can't describe gets only the bonuses that apply to everything.
-		b, _ := p.typeBasics(ctx, []int64{product})
+		b, err := p.typeBasics(ctx, []int64{product})
+		if err != nil && *failed == nil {
+			*failed = fmt.Errorf("facility bonuses for type %d: %w", product, err)
+		}
 		return f.Multipliers(activity, b[product].CategoryID, b[product].GroupID)
 	}
 }

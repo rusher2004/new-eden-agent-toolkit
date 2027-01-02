@@ -176,6 +176,20 @@ func reactionBlueprint(w *world) {
 	}}
 }
 
+// An intermediate whose static data can't be read, even just once as its
+// facility bonuses are worked out, fails the plan and saves none: without the
+// bonuses its materials would be wrong, and nothing would say so.
+func TestPlan_UnreadFacilityBonusesAreAnError(t *testing.T) {
+	e := planEnv(t)
+	reactionBlueprint(e.world)
+	e.world.failOnce = map[string]bool{"type 57457": true}
+	e.fails(t, "plan_build", `{"characterId":90000001,"product":"Capital Siege Array","facility":"Home Sotiyo","reactionFacility":"Home Tatara","ignoreStock":true,"quantity":4}`,
+		"plan build: facility bonuses for type 57457: no scope", false)
+	if _, err := os.Stat(e.plansDir()); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the plans directory: %v, want none after a failed plan", err)
+	}
+}
+
 // An intermediate someone can build is built, compared with buying it, and run
 // in the reaction facility when one is named.
 func TestPlan_BuildVersusBuy(t *testing.T) {
@@ -355,7 +369,7 @@ func TestPlan_Errors(t *testing.T) {
 		{"unknown decision", siege(base + `,"decisions":{"Nothing":"buy"}`), `plan build: decisions: unknown item "Nothing"`, true},
 		{"decision is neither", siege(base + `,"decisions":{"Tritanium":"steal"}`), `plan build: decisions: "Tritanium" must be build or buy`, true},
 		{"unknown haul profile", siege(base + `,"haulProfile":"Nope"`), `plan build: no haul profile named "Nope"`, true},
-		{"hauling from a structure", siege(base + `,"haulProfile":"JF Nomad","hub":"Amamake"`), `plan build: hub station 1022167642188 isn't an NPC station in the SDE: <nil>`, true},
+		{"hauling from a structure", siege(base + `,"haulProfile":"JF Nomad","hub":"Amamake"`), `plan build: hub station 1022167642188 isn't an NPC station in the SDE`, true},
 		{"ore without a refinery", siege(base + `,"useCompressedOre":true`), `plan build: useCompressedOre needs refineFacility`, true},
 		{"unknown refinery", siege(base + `,"useCompressedOre":true,"refineFacility":"Nope"`), `plan build: no facility profile named "Nope" (saved: Home Sotiyo, Home Tatara, Jita)`, true},
 		{"unknown builder", siege(base + `,"builderIds":[5]`), `plan build: character 5: character not found`, false},
