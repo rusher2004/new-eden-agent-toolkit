@@ -2,8 +2,10 @@ package character
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 
@@ -86,14 +88,15 @@ type accountStore interface {
 type Accounts struct {
 	login       loginFlow
 	store       accountStore
-	removeCreds func(characterID int32) error
+	removeCreds func(ctx context.Context, characterID int32) error
 }
 
 // NewAccounts returns an Accounts. login is the ESI login flow, and store the
 // config the characters are saved to. removeCreds deletes a character's
 // refresh token from the keychain and evicts its cached authenticated client
-// atomically.
-func NewAccounts(login loginFlow, store accountStore, removeCreds func(characterID int32) error) *Accounts {
+// atomically; it may wait for a token refresh under way in another neat, so it
+// is never called while the store is locked.
+func NewAccounts(login loginFlow, store accountStore, removeCreds func(ctx context.Context, characterID int32) error) *Accounts {
 	return &Accounts{login: login, store: store, removeCreds: removeCreds}
 }
 
@@ -453,35 +456,55 @@ type RemoveInput struct {
 	CharacterID int32 `json:"characterId" jsonschema:"the character ID to remove"`
 }
 
+// errOnlyLooking ends a store update that only meant to read, so nothing is
+// saved.
+var errOnlyLooking = errors.New("only looking")
+
 // Remove forgets a character. Its credentials go first, so a failure there
 // keeps the character saved, and a failure to save the config afterwards says
 // they are already gone.
-func (a *Accounts) Remove(_ context.Context, in RemoveInput) (SavedCharacter, error) {
-	var removed config.Character
-	credsRemoved := false
-	if _, err := a.store.Update(func(cfg *config.Config) error {
-		idx := -1
-		for i, c := range cfg.Characters {
-			if c.ID == in.CharacterID {
-				idx = i
-				break
-			}
-		}
+//
+// Deleting the credentials waits for the character's own lock, which another
+// neat may hold for as long as a token refresh takes, so it happens between two
+// updates rather than inside one: waiting inside would keep every other neat
+// from saving anything. The first update finds the character and proves the
+// config can be read and locked before anything is deleted.
+func (a *Accounts) Remove(ctx context.Context, in RemoveInput) (SavedCharacter, error) {
+	find := func(cfg *config.Config) (int, error) {
+		idx := slices.IndexFunc(cfg.Characters, func(c config.Character) bool { return c.ID == in.CharacterID })
 		if idx == -1 {
-			return fmt.Errorf("remove character %d: %w", in.CharacterID, ErrNotFound)
+			return 0, fmt.Errorf("remove character %d: %w", in.CharacterID, ErrNotFound)
+		}
+		return idx, nil
+	}
+	if _, err := a.store.Update(func(cfg *config.Config) error {
+		if _, err := find(cfg); err != nil {
+			return err
+		}
+		return errOnlyLooking
+	}); err != errOnlyLooking { // not errors.Is: a failure to unlock comes joined to it
+		return SavedCharacter{}, err
+	}
+
+	if err := a.removeCreds(ctx, in.CharacterID); err != nil {
+		return SavedCharacter{}, fmt.Errorf("remove character credentials: %w", err)
+	}
+
+	var removed config.Character
+	if _, err := a.store.Update(func(cfg *config.Config) error {
+		idx, err := find(cfg)
+		if err != nil {
+			return err
 		}
 		removed = cfg.Characters[idx]
-		if err := a.removeCreds(removed.ID); err != nil {
-			return fmt.Errorf("remove character credentials: %w", err)
-		}
-		credsRemoved = true
-		cfg.Characters = append(cfg.Characters[:idx], cfg.Characters[idx+1:]...)
+		cfg.Characters = slices.Delete(cfg.Characters, idx, idx+1)
 		return nil
 	}); err != nil {
-		if credsRemoved {
-			return SavedCharacter{}, fmt.Errorf("save config (character's credentials were already removed): %w", err)
+		// Another neat finished removing it in the meantime.
+		if errors.Is(err, ErrNotFound) {
+			return SavedCharacter{}, err
 		}
-		return SavedCharacter{}, err
+		return SavedCharacter{}, fmt.Errorf("save config (character's credentials were already removed): %w", err)
 	}
 	return savedCharacter(removed), nil
 }

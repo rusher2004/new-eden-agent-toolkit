@@ -10,12 +10,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zalando/go-keyring"
 
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/config"
 	"github.com/rusher2004/new-eden-agent-toolkit/creds"
+	"github.com/rusher2004/new-eden-agent-toolkit/filelock"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 )
 
@@ -156,7 +158,7 @@ func savedCharacters(t *testing.T, store *config.Store) []config.Character {
 // credentials are removed.
 func accounts(t *testing.T, login *fakeLogin, store *config.Store) *character.Accounts {
 	t.Helper()
-	return character.NewAccounts(login, store, func(id int32) error {
+	return character.NewAccounts(login, store, func(_ context.Context, id int32) error {
 		t.Errorf("credentials of character %d removed", id)
 		return nil
 	})
@@ -614,6 +616,8 @@ func TestRemove_NotFound(t *testing.T) {
 	}
 }
 
+func deleteCreds(_ context.Context, id int32) error { return creds.DeleteCharacterRefreshToken(id) }
+
 func TestRemove_RemovesConfigAndCreds(t *testing.T) {
 	keyring.MockInit()
 	store := savedStore(t, config.Character{ID: 1, Name: "Alpha Pilot"}, config.Character{ID: 2, Name: "Beta Pilot"})
@@ -621,7 +625,7 @@ func TestRemove_RemovesConfigAndCreds(t *testing.T) {
 		t.Fatalf("SaveCharacterRefreshToken: %v", err)
 	}
 
-	a := character.NewAccounts(&fakeLogin{}, store, creds.DeleteCharacterRefreshToken)
+	a := character.NewAccounts(&fakeLogin{}, store, deleteCreds)
 	out, err := a.Remove(t.Context(), character.RemoveInput{CharacterID: 1})
 	if err != nil {
 		t.Fatalf("Remove: %v", err)
@@ -639,7 +643,7 @@ func TestRemove_RemovesConfigAndCreds(t *testing.T) {
 
 func TestRemove_CredentialFailureKeepsCharacter(t *testing.T) {
 	store := savedStore(t, config.Character{ID: 5, Name: "Test Pilot"})
-	a := character.NewAccounts(&fakeLogin{}, store, func(int32) error { return errBoom })
+	a := character.NewAccounts(&fakeLogin{}, store, func(context.Context, int32) error { return errBoom })
 
 	_, err := a.Remove(t.Context(), character.RemoveInput{CharacterID: 5})
 	if !errors.Is(err, errBoom) || err.Error() != "remove character credentials: boom" {
@@ -666,7 +670,7 @@ func (u unsavable) Update(change func(*config.Config) error) ([]config.Change, e
 func TestRemove_SaveFailureSaysCredentialsAreGone(t *testing.T) {
 	store := unsavable{fakeLoader{cfg: config.Config{Characters: []config.Character{{ID: 5, Name: "Test Pilot"}}}}}
 	var removed []int32
-	a := character.NewAccounts(&fakeLogin{}, store, func(id int32) error { removed = append(removed, id); return nil })
+	a := character.NewAccounts(&fakeLogin{}, store, func(_ context.Context, id int32) error { removed = append(removed, id); return nil })
 
 	_, err := a.Remove(t.Context(), character.RemoveInput{CharacterID: 5})
 	if !errors.Is(err, errBoom) || err.Error() != "save config (character's credentials were already removed): boom" {
@@ -674,5 +678,74 @@ func TestRemove_SaveFailureSaysCredentialsAreGone(t *testing.T) {
 	}
 	if !slices.Equal(removed, []int32{5}) {
 		t.Errorf("credentials removed for %v, want [5]", removed)
+	}
+}
+
+// Deleting the credentials can wait for another neat's token refresh, so it
+// must not happen while the store is locked: that would keep every other neat
+// from saving. The config can change meanwhile, and that change is kept.
+func TestRemove_DeletesCredentialsWithStoreUnlocked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	store := config.NewStoreAt(path)
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 1, Name: "Alpha"}, {ID: 2, Name: "Beta"}}}); err != nil {
+		t.Fatalf("store.Save: %v", err)
+	}
+	other := config.NewStoreAt(path, config.WithLockTimeout(200*time.Millisecond))
+	a := character.NewAccounts(&fakeLogin{}, store, func(context.Context, int32) error {
+		if _, err := other.Update(func(c *config.Config) error {
+			_, err := c.SetCharacterNotes(1, "leaving")
+			c.UpsertCharacter(config.Character{ID: 3, Name: "Gamma"})
+			return err
+		}); err != nil {
+			t.Errorf("save while credentials are being deleted: %v", err)
+		}
+		return nil
+	})
+
+	out, err := a.Remove(t.Context(), character.RemoveInput{CharacterID: 1})
+	if want := (character.SavedCharacter{CharacterID: 1, CharacterName: "Alpha", Notes: "leaving"}); err != nil || out != want {
+		t.Errorf("Remove = %+v, %v; want %+v", out, err, want)
+	}
+	if got, want := savedCharacters(t, store), []config.Character{{ID: 2, Name: "Beta"}, {ID: 3, Name: "Gamma"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("saved characters = %+v, want %+v", got, want)
+	}
+}
+
+// A store that can't be locked fails the removal before any credential goes.
+func TestRemove_LockedStoreKeepsCredentials(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := config.NewStoreAt(path).Save(config.Config{Characters: []config.Character{{ID: 1, Name: "Alpha"}}}); err != nil {
+		t.Fatalf("store.Save: %v", err)
+	}
+	release, err := filelock.Acquire(t.Context(), filepath.Join(dir, "config.lock"), time.Second)
+	if err != nil {
+		t.Fatalf("hold config.lock: %v", err)
+	}
+	store := config.NewStoreAt(path, config.WithLockTimeout(100*time.Millisecond))
+	// accounts fails the test if credentials are removed.
+	_, removeErr := accounts(t, &fakeLogin{}, store).Remove(t.Context(), character.RemoveInput{CharacterID: 1})
+	if err := release(); err != nil {
+		t.Fatalf("release config.lock: %v", err)
+	}
+	if want := "lock saved state: wait for lock " + filepath.Join(dir, "config.lock") + ": timed out waiting for lock"; !errors.Is(removeErr, filelock.ErrTimeout) || removeErr.Error() != want {
+		t.Errorf("err = %v, want %q", removeErr, want)
+	}
+	if got, want := savedCharacters(t, store), []config.Character{{ID: 1, Name: "Alpha"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("saved characters = %+v, want %+v", got, want)
+	}
+}
+
+// Another neat that removes the character first wins, as when the whole
+// removal held the store's lock.
+func TestRemove_RemovedByAnotherMeanwhile(t *testing.T) {
+	store := savedStore(t, config.Character{ID: 1, Name: "Alpha"})
+	a := character.NewAccounts(&fakeLogin{}, store, func(context.Context, int32) error {
+		_, err := store.Update(func(c *config.Config) error { c.Characters = nil; return nil })
+		return err
+	})
+	out, err := a.Remove(t.Context(), character.RemoveInput{CharacterID: 1})
+	if !errors.Is(err, character.ErrNotFound) || err.Error() != "remove character 1: character not found" || out != (character.SavedCharacter{}) {
+		t.Errorf("Remove = %+v, %v; want \"remove character 1: character not found\"", out, err)
 	}
 }

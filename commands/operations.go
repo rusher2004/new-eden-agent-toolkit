@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -46,7 +47,6 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/skinr"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
-	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
@@ -65,11 +65,19 @@ type toolDeps struct {
 	store     *config.Store
 	sde       *sde.Store
 	clientID  string
+	// lockDir holds the per-character lock files of token refreshes.
+	lockDir string
+}
+
+// lockDir is where a config store's neat processes keep the lock files that
+// aren't config's own: ~/.neat/locks for the default store.
+func lockDir(store *config.Store) string {
+	return filepath.Join(filepath.Dir(store.Path()), "locks")
 }
 
 // openESI builds an authenticated ESI client for a logged-in character.
 func (d toolDeps) openESI(ctx context.Context, characterID int32) (*esi.Client, error) {
-	c, err := esi.NewClient(ctx, d.clientID, characterID, d.userAgent)
+	c, err := esi.NewClient(ctx, d.clientID, characterID, d.userAgent, d.lockDir)
 	if err != nil {
 		return nil, fmt.Errorf("character %d: %w", characterID, err)
 	}
@@ -93,12 +101,12 @@ func Operations(d toolDeps) []operation.Operation {
 	names := universe.NewNamer(d.sde, d.userAgent)
 	volumes := universe.NewTypeVolumer(d.sde, d.userAgent)
 	routing := func() *route.Routing { return route.NewRouting(d.userAgent, d.sde) }
-	login := ssoLogin{clientID: d.clientID, userAgent: d.userAgent}
+	login := ssoLogin{clientID: d.clientID, userAgent: d.userAgent, lockDir: d.lockDir}
 	return slices.Concat(
 		accesslist.New(d.openESI, d.store).Operations(),
 		alliance.New(d.openPublicESI, names).Operations(),
 		calendar.New(d.openESI, d.store).Operations(),
-		character.NewAccounts(login, d.store, sso.RemoveCharacter).Operations(),
+		character.NewAccounts(login, d.store, login.removeCredentials).Operations(),
 		character.NewInfo(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		clone.New(d.openESI, d.store, names, d.sde, d.userAgent, clone.WithClock(time.Now)).Operations(),
 		contact.New(d.openESI, d.store).Operations(),

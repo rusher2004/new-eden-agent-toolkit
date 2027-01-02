@@ -9,11 +9,12 @@ import (
 )
 
 // ssoLogin is the ESI login flow as character.Accounts sees it. It carries the
-// ESI client ID and User-Agent that sso's functions take, and converts between
+// ESI client ID, User-Agent and lock directory that sso's functions take, and converts between
 // character's login types and sso's.
 type ssoLogin struct {
 	clientID  string
 	userAgent string
+	lockDir   string
 }
 
 func (ssoLogin) ScopesFor(groups []string) ([]string, error) { return sso.ScopesFor(groups) }
@@ -21,7 +22,7 @@ func (ssoLogin) ScopesFor(groups []string) ([]string, error) { return sso.Scopes
 func (ssoLogin) GrantedGroups(scopes []string) []string { return sso.GrantedGroups(scopes) }
 
 func (l ssoLogin) GrantedScopes(ctx context.Context, characterID int32) ([]string, error) {
-	return sso.GrantedScopes(ctx, l.clientID, characterID, l.userAgent)
+	return sso.GrantedScopes(ctx, l.clientID, characterID, l.userAgent, l.lockDir)
 }
 
 // ScopeGroups lists every group a login can request, marking the always
@@ -34,8 +35,13 @@ func (ssoLogin) ScopeGroups() []character.ScopeGroupInfo {
 	return out
 }
 
+// removeCredentials deletes a character's refresh token and its cached client.
+func (l ssoLogin) removeCredentials(ctx context.Context, characterID int32) error {
+	return sso.RemoveCharacter(ctx, characterID, l.lockDir)
+}
+
 func (l ssoLogin) AddCharacters(ctx context.Context, opts character.LoginOptions) ([]character.LoginCharacter, error) {
-	ssoOpts := sso.AddOptions{Scopes: opts.Scopes, OnReady: opts.OnReady}
+	ssoOpts := sso.AddOptions{Scopes: opts.Scopes, LockDir: l.lockDir, OnReady: opts.OnReady}
 	if opts.OnAdded != nil {
 		ssoOpts.OnAdded = func(c sso.Character) error { return opts.OnAdded(loginCharacter(c)) }
 	}

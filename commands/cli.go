@@ -47,7 +47,7 @@ func cliSources(_ context.Context, version, clientID string, warn func(string)) 
 		warn(fmt.Sprintf("sde: failed to open cache, names will read through to ESI directly: %v", err))
 		sdeStore = nil
 	}
-	deps := toolDeps{userAgent: sso.UserAgent(version), store: store, sde: sdeStore, clientID: clientID}
+	deps := toolDeps{userAgent: sso.UserAgent(version), store: store, sde: sdeStore, clientID: clientID, lockDir: lockDir(store)}
 	closeFn := func() error {
 		if err := sdeStore.Close(); err != nil {
 			return fmt.Errorf("close sde cache: %w", err)

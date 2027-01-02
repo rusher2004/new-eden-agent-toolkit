@@ -226,8 +226,9 @@ func scopeGroup(name string) (ScopeGroup, bool) {
 // carries, read from the token's scp claim. The token was verified when
 // the character logged in and comes straight from FC's token endpoint
 // over TLS, so it is decoded here without re-verifying its signature.
-func GrantedScopes(ctx context.Context, clientID string, characterID int32, userAgent string) ([]string, error) {
-	if _, err := AuthenticatedClient(ctx, clientID, characterID, userAgent); err != nil {
+// lockDir is as for AuthenticatedClient.
+func GrantedScopes(ctx context.Context, clientID string, characterID int32, userAgent, lockDir string) ([]string, error) {
+	if _, err := AuthenticatedClient(ctx, clientID, characterID, userAgent, lockDir); err != nil {
 		return nil, err
 	}
 	clientCacheMu.Lock()

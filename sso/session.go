@@ -243,7 +243,7 @@ func (s *loginSession) completeLogin(q url.Values, expectedState string) (Charac
 	if err != nil {
 		return Character{}, err
 	}
-	if err := replaceCharacterRefreshToken(characterID, token.RefreshToken); err != nil {
+	if err := replaceCharacterRefreshToken(s.ctx, characterID, token.RefreshToken, s.opts.LockDir); err != nil {
 		return Character{}, err
 	}
 	char := Character{ID: characterID, Name: claims.Name, Scopes: []string(claims.Scopes)}

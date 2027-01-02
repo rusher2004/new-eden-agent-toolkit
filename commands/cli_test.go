@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -36,6 +37,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/contact"
 	"github.com/rusher2004/new-eden-agent-toolkit/contract"
 	"github.com/rusher2004/new-eden-agent-toolkit/corporation"
+	"github.com/rusher2004/new-eden-agent-toolkit/creds"
 	"github.com/rusher2004/new-eden-agent-toolkit/esi"
 	"github.com/rusher2004/new-eden-agent-toolkit/factionwarfare"
 	"github.com/rusher2004/new-eden-agent-toolkit/fitting"
@@ -66,6 +68,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
 	"github.com/rusher2004/new-eden-agent-toolkit/skinr"
 	"github.com/rusher2004/new-eden-agent-toolkit/sovereignty"
+	"github.com/rusher2004/new-eden-agent-toolkit/sso"
 	"github.com/rusher2004/new-eden-agent-toolkit/structure"
 	"github.com/rusher2004/new-eden-agent-toolkit/trade"
 	"github.com/rusher2004/new-eden-agent-toolkit/universe"
@@ -744,7 +747,7 @@ func haulAndShipOps(t *testing.T, open func(context.Context, int32) (shipMember,
 		structure.New(open, public, store, numberedNames{}, numberedNames{}, static, "test-agent", time.Now).Operations(),
 		logistics.New(open, store, numberedNames{}, numberedNames{}, numberedNames{}, static, fixtureRouting(static), "test-agent").Operations(),
 		clone.New(open, store, numberedNames{}, static, "test-agent").Operations(),
-		character.NewAccounts(scopeCatalog{}, store, func(int32) error { return errNoLogin }).Operations(),
+		character.NewAccounts(scopeCatalog{}, store, func(context.Context, int32) error { return errNoLogin }).Operations(),
 		asset.New(open, store, numberedNames{}, numberedNames{}).Operations(),
 	)
 }
@@ -1247,7 +1250,7 @@ func TestCLIAndMCPReturnTheSameJSON_EveryArea(t *testing.T) {
 		killmail.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		search.New(member, onePilot{}, numberedNames{}).Operations(),
 		accesslist.New(member, onePilot{}).Operations(),
-		character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations(),
+		character.NewAccounts(scopeCatalog{}, onePilot{}, func(context.Context, int32) error { return errNoLogin }).Operations(),
 		character.NewInfo(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		corporation.New(member, public, onePilot{}, numberedNames{}, numberedNames{}).Operations(),
 		contract.New(func(context.Context, int32) (*fakeContractESI, error) { return &fakeContractESI{}, nil },
@@ -2110,6 +2113,53 @@ func TestCLI_UnknownCharacterNoESI(t *testing.T) {
 	// 999: ...").
 	if want := "list character loyalty points for character 999: character not found"; e.Error != want {
 		t.Errorf("error = %q, want %q", e.Error, want)
+	}
+}
+
+type refuseTokenRequests struct{}
+
+func (refuseTokenRequests) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("no token requests in this test")
+}
+
+// Refreshing and removing a character take its lock under ~/.neat/locks,
+// beside the config the command uses, where every other neat looks for it.
+func TestCLI_CharacterLocksAreUnderNeatHome(t *testing.T) {
+	keyring.MockInit()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	sso.SetRefreshForTest(refuseTokenRequests{}, time.Second, time.Second)
+	t.Cleanup(sso.ResetRefreshForTest)
+	store, err := config.NewStore()
+	if err != nil {
+		t.Fatalf("config.NewStore: %v", err)
+	}
+	if err := store.Save(config.Config{Characters: []config.Character{{ID: 301, Name: "Refreshed"}, {ID: 302, Name: "Removed"}}}); err != nil {
+		t.Fatalf("store.Save: %v", err)
+	}
+	for _, id := range []int32{301, 302} {
+		if err := creds.SaveCharacterRefreshToken(id, "refresh"); err != nil {
+			t.Fatalf("SaveCharacterRefreshToken: %v", err)
+		}
+	}
+
+	if _, stderr, code := runNeat(t, "loyalty", "points", "--character", "301"); code != 1 || !strings.Contains(stderr, "no token requests in this test") {
+		t.Errorf("loyalty points: exit %d, stderr %q; want 1 and the refused refresh", code, stderr)
+	}
+	if _, stderr, code := runNeat(t, "character", "remove", "--character", "302"); code != 0 {
+		t.Errorf("character remove: exit %d, stderr %q", code, stderr)
+	}
+	entries, err := os.ReadDir(filepath.Join(home, ".neat", "locks"))
+	if err != nil {
+		t.Fatalf("read the lock directory: %v", err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	if want := []string{"character-301.lock", "character-302.lock"}; !slices.Equal(got, want) {
+		t.Errorf("lock files = %q, want %q", got, want)
 	}
 }
 
@@ -3947,7 +3997,7 @@ func TestCLI_UpdateBadInputExits2(t *testing.T) {
 // The same nothing-to-change input through MCP keeps its text and stays an
 // error result.
 func TestMCP_UpdateNothingToChangeText(t *testing.T) {
-	ops := character.NewAccounts(scopeCatalog{}, onePilot{}, func(int32) error { return errNoLogin }).Operations()
+	ops := character.NewAccounts(scopeCatalog{}, onePilot{}, func(context.Context, int32) error { return errNoLogin }).Operations()
 	ctx := context.Background()
 	s := mcpsdk.NewServer(&mcpsdk.Implementation{Name: "neat", Version: "test"}, nil)
 	mcp.Register(s, ops)
