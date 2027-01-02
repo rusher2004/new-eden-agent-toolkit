@@ -19,6 +19,10 @@ type TypeVolume struct {
 	// AssembledVolume is the volume when assembled, which differs from
 	// PackagedVolume for ships and containers.
 	AssembledVolume float64
+	// GroupID and CategoryID say what kind of thing the type is, which
+	// cargo/ needs to tell ships and rigs from cargo; 0 when the SDE has no
+	// group or category for it.
+	GroupID, CategoryID int64
 }
 
 // TypeVolumer resolves type IDs to their volumes from the local SDE.
@@ -62,7 +66,7 @@ func (v *TypeVolumer) TypeVolumes(ctx context.Context, ids []int64) map[int64]Ty
 	}
 	out := make(map[int64]TypeVolume, len(basics))
 	for id, b := range basics {
-		out[id] = TypeVolume{PackagedVolume: b.Volume, AssembledVolume: b.AssembledVolume}
+		out[id] = TypeVolume{PackagedVolume: b.Volume, AssembledVolume: b.AssembledVolume, GroupID: b.GroupID, CategoryID: b.CategoryID}
 	}
 	return out
 }

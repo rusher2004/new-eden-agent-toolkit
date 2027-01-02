@@ -36,8 +36,6 @@ func addLogisticsReadinessTools(s *mcpsdk.Server, d toolDeps) {
 // calculation tools.
 func addIndustryPlanningTools(s *mcpsdk.Server, d toolDeps) {
 	mcp.AddSaveFacilityProfile(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
-	mcp.AddListFacilityProfiles(s, d.store)
-	mcp.AddDeleteFacilityProfile(s, d.store)
 	mcp.AddDescribeFacility(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
 	mcp.AddCalibrateFacilityProfile(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)
 	mcp.AddFindOwnedBlueprints(s, d.userAgent, d.openESI, d.openPublicESI, d.store, d.sde)

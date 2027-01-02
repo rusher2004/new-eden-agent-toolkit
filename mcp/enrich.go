@@ -26,24 +26,6 @@ var resolveTypeNames = func(ctx context.Context, sdeStore typeNameCache, userAge
 	return universe.NewTypeNamer(sdeStore, userAgent).TypeNames(ctx, ids)
 }
 
-// systemNameCache is the minimal read-only view of sde.Store.System() that
-// resolveSystemNames needs.
-type systemNameCache interface {
-	System(ctx context.Context, userAgent string, id int64) (sde.System, bool, error)
-}
-
-// resolveSystemNames looks up solar system names for a set of IDs, following
-// resolveTypeNames's exact contract: dedup, drop a miss or error rather than
-// erroring, never fall back to a live ESI call.
-var resolveSystemNames = func(ctx context.Context, sdeStore systemNameCache, userAgent string, ids []int64) map[int64]string {
-	if sdeStore == nil {
-		return nil
-	}
-	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.System, bool, error) {
-		return sdeStore.System(ctx, userAgent, id)
-	}, func(v sde.System) string { return v.Name })
-}
-
 // regionNameCache is the minimal read-only view of sde.Store.Region() that
 // resolveRegionNames needs.
 type regionNameCache interface {
@@ -75,49 +57,4 @@ var resolveStationNames = func(ctx context.Context, sdeStore stationNameCache, u
 	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Station, bool, error) {
 		return sdeStore.Station(ctx, userAgent, id)
 	}, func(v sde.Station) string { return v.Name })
-}
-
-// moonNameCache is the minimal read-only view of sde.Store.Moon() that
-// resolveMoonNames needs.
-type moonNameCache interface {
-	Moon(ctx context.Context, userAgent string, id int64) (sde.Moon, bool, error)
-}
-
-// resolveMoonNames follows resolveStationNames's plain-string shape --
-// sde.Moon.Name is also a plain string, not a localized map.
-var resolveMoonNames = func(ctx context.Context, sdeStore moonNameCache, userAgent string, ids []int64) map[int64]string {
-	if sdeStore == nil {
-		return nil
-	}
-	return universe.NameMap(ctx, ids, func(ctx context.Context, id int64) (sde.Moon, bool, error) {
-		return sdeStore.Moon(ctx, userAgent, id)
-	}, func(v sde.Moon) string { return v.Name })
-}
-
-// typeBasicsCache is the minimal read-only view of sde.Store.TypeBasics()
-// that resolveTypeBasics needs.
-type typeBasicsCache interface {
-	TypeBasics(ctx context.Context, userAgent string, ids []int64) (map[int64]sde.TypeBasic, error)
-}
-
-// resolveTypeBasics looks up group, category and volumes for a set of type
-// IDs in one batch, deduplicated. Like resolveTypeNames it's additive: a
-// failed lookup returns nothing rather than failing the tool call.
-var resolveTypeBasics = func(ctx context.Context, sdeStore typeBasicsCache, userAgent string, ids []int64) map[int64]sde.TypeBasic {
-	if len(ids) == 0 || sdeStore == nil {
-		return nil
-	}
-	seen := make(map[int64]bool, len(ids))
-	uniq := make([]int64, 0, len(ids))
-	for _, id := range ids {
-		if !seen[id] {
-			seen[id] = true
-			uniq = append(uniq, id)
-		}
-	}
-	basics, err := sdeStore.TypeBasics(ctx, userAgent, uniq)
-	if err != nil {
-		return nil
-	}
-	return basics
 }

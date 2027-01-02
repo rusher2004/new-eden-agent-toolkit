@@ -174,16 +174,29 @@ func (s *Service) enrich(ctx context.Context, assets []AssetItem) {
 	for i := range assets {
 		assets[i].TypeName = names[assets[i].TypeID]
 		if v, ok := volumes[assets[i].TypeID]; ok {
-			assembled := v.AssembledVolume
-			if assembled == 0 {
-				assembled = v.PackagedVolume
-			}
-			assets[i].VolumeM3 = cargo.Item{
-				Quantity: assets[i].Quantity, Singleton: assets[i].IsSingleton,
-				Volume: assembled, PackagedVolume: v.PackagedVolume,
-			}.StackVolume()
+			assets[i].VolumeM3 = CargoItem(assets[i], v, "").StackVolume()
 		}
 	}
+}
+
+// CargoItem pairs an asset with its type's SDE details for cargo/: the
+// assembled volume falls back to the packaged one when the SDE has none. The
+// planners and the location inventory build cargo items through it.
+func CargoItem(a AssetItem, v universe.TypeVolume, owner string) cargo.Item {
+	assembled := v.AssembledVolume
+	if assembled == 0 {
+		assembled = v.PackagedVolume
+	}
+	return cargo.Item{
+		ItemID: a.ItemID, TypeID: a.TypeID, Name: a.TypeName, GroupID: v.GroupID, CategoryID: v.CategoryID,
+		LocationID: a.LocationID, Flag: a.LocationFlag, Quantity: a.Quantity, Singleton: a.IsSingleton,
+		Volume: assembled, PackagedVolume: v.PackagedVolume, Owner: owner,
+	}
+}
+
+// TruncatedWarning says an owner's assets were cut off at MaxPages.
+func TruncatedWarning(owner string) string {
+	return fmt.Sprintf("%s has more than %d pages of assets, so only the first %d were read: items and totals here may be incomplete", owner, MaxPages, MaxPages)
 }
 
 // ListAssets reads one page of a character's assets. The planners read a

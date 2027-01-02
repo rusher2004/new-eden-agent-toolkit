@@ -161,7 +161,7 @@ func listHaulShipsHandler[C plannerClient, P plannerPublicClient](userAgent stri
 				continue
 			}
 			if truncated {
-				warnings = append(warnings, truncatedWarning(c.Name))
+				warnings = append(warnings, asset.TruncatedWarning(c.Name))
 			}
 			owners = append(owners, haulShipOwner{c.ID, c.Name, assets})
 		}
@@ -179,7 +179,7 @@ func listHaulShipsHandler[C plannerClient, P plannerPublicClient](userAgent stri
 				warnings = append(warnings, fmt.Sprintf("couldn't read %s's assets: %v", corp, err))
 			} else {
 				if truncated {
-					warnings = append(warnings, truncatedWarning(corp))
+					warnings = append(warnings, asset.TruncatedWarning(corp))
 				}
 				owners = append(owners, haulShipOwner{0, corp, assets})
 			}

@@ -7,6 +7,7 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/accesslist"
 	"github.com/rusher2004/new-eden-agent-toolkit/alliance"
 	"github.com/rusher2004/new-eden-agent-toolkit/asset"
+	"github.com/rusher2004/new-eden-agent-toolkit/build"
 	"github.com/rusher2004/new-eden-agent-toolkit/calendar"
 	"github.com/rusher2004/new-eden-agent-toolkit/character"
 	"github.com/rusher2004/new-eden-agent-toolkit/clone"
@@ -23,14 +24,17 @@ import (
 	"github.com/rusher2004/new-eden-agent-toolkit/itemstats"
 	"github.com/rusher2004/new-eden-agent-toolkit/killmail"
 	"github.com/rusher2004/new-eden-agent-toolkit/location"
+	"github.com/rusher2004/new-eden-agent-toolkit/logistics"
 	"github.com/rusher2004/new-eden-agent-toolkit/loyalty"
 	"github.com/rusher2004/new-eden-agent-toolkit/mail"
 	"github.com/rusher2004/new-eden-agent-toolkit/mcp"
 	"github.com/rusher2004/new-eden-agent-toolkit/mercenaryden"
 	"github.com/rusher2004/new-eden-agent-toolkit/militarycampaign"
+	"github.com/rusher2004/new-eden-agent-toolkit/mining"
 	"github.com/rusher2004/new-eden-agent-toolkit/operation"
 	"github.com/rusher2004/new-eden-agent-toolkit/planet"
 	"github.com/rusher2004/new-eden-agent-toolkit/project"
+	"github.com/rusher2004/new-eden-agent-toolkit/route"
 	"github.com/rusher2004/new-eden-agent-toolkit/search"
 	"github.com/rusher2004/new-eden-agent-toolkit/server"
 	"github.com/rusher2004/new-eden-agent-toolkit/skill"
@@ -79,9 +83,12 @@ func Operations(d toolDeps) []operation.Operation {
 		itemstats.New(d.openPublicESI, types).Operations(),
 		killmail.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		location.New(d.openESI, d.store, types, names).Operations(),
+		logistics.New(d.openESI, d.store, types, volumes, names).Operations(),
 		loyalty.New(d.openESI, d.openPublicESI, d.store, types).Operations(),
 		mail.New(d.openESI, d.store).Operations(),
+		mining.New(d.openESI, d.store, types, names).Operations(),
 		project.New(d.openESI, d.store, types, names).Operations(),
+		route.New(d.openPublicESI, names).Operations(),
 		search.New(d.openESI, d.store, types).Operations(),
 		server.New(d.openPublicESI).Operations(),
 		skill.New(d.openESI, d.store).Operations(),
@@ -90,6 +97,7 @@ func Operations(d toolDeps) []operation.Operation {
 		planet.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		wallet.New(d.openESI, d.store, types).Operations(),
 		war.New(d.openPublicESI).Operations(),
+		build.New(d.openESI, d.openPublicESI, d.store, types, names).Operations(),
 		asset.New(d.openESI, d.store, types, volumes).Operations(),
 		mercenaryden.New(d.openESI, d.store, types, names).Operations(),
 		militarycampaign.New(d.openESI, d.openPublicESI, d.store).Operations(),

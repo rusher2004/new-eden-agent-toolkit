@@ -53,6 +53,44 @@ type corporationAssetNamesESI interface {
 	CorporationAssetNames(ctx context.Context, corporationID int64, itemIDs []int64) ([]esiapi.CharactersCharacterIdAssetsNamesPostInner, error)
 }
 
+// characterIndustryJobsESI, corporationIndustryJobsESI, characterBlueprintsESI
+// and corporationBlueprintsESI are the ESI calls the planner reads industry
+// jobs and blueprints through; build.ListCharacterIndustryJobs and its
+// siblings make them.
+type characterIndustryJobsESI interface {
+	CharacterIndustryJobs(ctx context.Context, includeCompleted bool) ([]esiapi.CharactersCharacterIdIndustryJobsGetInner, error)
+}
+
+type corporationIndustryJobsESI interface {
+	CorporationIndustryJobs(ctx context.Context, corporationID int64, includeCompleted bool, page int32) ([]esiapi.CorporationsCorporationIdIndustryJobsGetInner, int32, error)
+}
+
+type characterBlueprintsESI interface {
+	CharacterBlueprints(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdBlueprintsGetInner, int32, error)
+}
+
+type corporationBlueprintsESI interface {
+	CorporationBlueprints(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdBlueprintsGetInner, int32, error)
+}
+
+// industrySystemsESI is the public ESI call the planner reads cost indices
+// through; build.ListIndustrySystems makes it.
+type industrySystemsESI interface {
+	IndustrySystems(ctx context.Context) ([]esiapi.IndustrySystemsGetInner, error)
+}
+
+// assetsESI is the ESI call that reads a character's assets; the planner
+// family reads them through asset.ListAssets.
+type assetsESI interface {
+	Assets(ctx context.Context, page int32) ([]esiapi.CharactersCharacterIdAssetsGetInner, int32, error)
+}
+
+// corporationAssetsESI is the ESI call that reads a corporation's assets; the
+// planner family reads them through asset.ListCorporationAssets.
+type corporationAssetsESI interface {
+	CorporationAssets(ctx context.Context, corporationID int64, page int32) ([]esiapi.CorporationsCorporationIdAssetsGetInner, int32, error)
+}
+
 // plannerClient is the authenticated ESI calls the planner's reads make:
 // skills, contacts for standings, structure markets, implants,
 // industry jobs, blueprints and assets, each interface declared beside the
